@@ -1164,6 +1164,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			IsMetricAllowed:            a.metricFilter.IsAllowedAndNotDeniedMap,
 			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
+			ConfigWarnings:             func() []error { return a.getWarnings() },
 		})
 		if err != nil {
 			logger.Printf("unable to start Bleemeo SAAS connector: %v", err)
@@ -1319,12 +1320,13 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			ApplyDynamicRelabel: true,
 		},
 		miscAppenderMinute{
-			containerRuntime:  a.containerRuntime,
-			discovery:         a.discovery,
-			store:             a.store,
-			runner:            a.commandRunner,
-			getConfigWarnings: a.getWarnings,
-			queueSizeState:    queueState,
+			containerRuntime:       a.containerRuntime,
+			discovery:              a.discovery,
+			store:                  a.store,
+			runner:                 a.commandRunner,
+			getConfigWarnings:      a.getWarnings,
+			emitConfigWarningCheck: a.emitConfigWarningCheck,
+			queueSizeState:         queueState,
 		},
 	)
 	if err != nil {
@@ -2918,6 +2920,16 @@ func (a *agent) removeWarning(warning error) {
 	}
 
 	a.configWarnings = a.configWarnings[:i]
+}
+
+// emitConfigWarningCheck tells whether the agent_config_warning metric is emitted: not once
+// Bleemeo reads the configuration warnings from the config status the connector sends.
+func (a *agent) emitConfigWarningCheck() bool {
+	a.l.Lock()
+	connector := a.bleemeoConnector
+	a.l.Unlock()
+
+	return connector == nil || !connector.SendsConfigStatus()
 }
 
 // Get configuration warnings.

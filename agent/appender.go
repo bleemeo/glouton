@@ -115,7 +115,9 @@ type miscAppenderMinute struct {
 	store             *store.Store
 	runner            *gloutonexec.Runner
 	getConfigWarnings func() prometheus.MultiError
-	queueSizeState    *queueSizeState
+	// emitConfigWarningCheck tells whether to emit agent_config_warning.
+	emitConfigWarningCheck func() bool
+	queueSizeState         *queueSizeState
 }
 
 func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registry.GatherState, app storage.Appender) error {
@@ -172,27 +174,9 @@ func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registr
 
 	ma.queueSizeState.set(queueErrors)
 
-	desc := ma.getConfigWarnings().Error()
-	status := types.StatusWarning
-
-	if len(desc) == 0 {
-		status = types.StatusOk
-		desc = "configuration returned no warnings."
+	if ma.emitConfigWarningCheck == nil || ma.emitConfigWarningCheck() {
+		points = append(points, configWarningPoint(state.T0, ma.getConfigWarnings()))
 	}
-
-	points = append(points, types.MetricPoint{
-		Value: float64(status.NagiosCode()),
-		Time:  state.T0,
-		Labels: map[string]string{
-			types.LabelName: "agent_config_warning",
-		},
-		Annotations: types.MetricAnnotations{
-			Status: types.StatusDescription{
-				StatusDescription: desc,
-				CurrentStatus:     status,
-			},
-		},
-	})
 
 	// Add SMART status and UPSD battery status metrics.
 	points = append(
@@ -210,6 +194,31 @@ func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registr
 	}
 
 	return app.Commit()
+}
+
+// configWarningPoint returns the agent_config_warning point of the configuration warnings.
+func configWarningPoint(now time.Time, warnings prometheus.MultiError) types.MetricPoint {
+	desc := warnings.Error()
+	status := types.StatusWarning
+
+	if len(desc) == 0 {
+		status = types.StatusOk
+		desc = "configuration returned no warnings."
+	}
+
+	return types.MetricPoint{
+		Value: float64(status.NagiosCode()),
+		Time:  now,
+		Labels: map[string]string{
+			types.LabelName: "agent_config_warning",
+		},
+		Annotations: types.MetricAnnotations{
+			Status: types.StatusDescription{
+				StatusDescription: desc,
+				CurrentStatus:     status,
+			},
+		},
+	}
 }
 
 // statusFromLastPoint returns points for the targetMetric based on the last point from baseMetricName.

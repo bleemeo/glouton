@@ -64,6 +64,8 @@ type data struct {
 	// RegistrationStatusSent was added without a cacheVersion bump: an older cache has none (one extra
 	// send), and an older Glouton ignores it, where a bump would discard its whole cache.
 	RegistrationStatusSent bleemeoTypes.RegistrationStatusSent
+	// ConfigStatusSent was added without a cacheVersion bump, as RegistrationStatusSent.
+	ConfigStatusSent bleemeoTypes.ConfigStatusSent
 }
 
 // SetAccountID update the AccountID.
@@ -93,6 +95,23 @@ func (c *Cache) SetRegistrationStatusSent(sent bleemeoTypes.RegistrationStatusSe
 
 	sent.Services = slices.Clone(sent.Services)
 	c.data.RegistrationStatusSent = sent
+	c.dirty = true
+}
+
+// ConfigStatusSent returns what was last sent of the config status.
+func (c *Cache) ConfigStatusSent() bleemeoTypes.ConfigStatusSent {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	return c.data.ConfigStatusSent
+}
+
+// SetConfigStatusSent records what was last sent of the config status.
+func (c *Cache) SetConfigStatusSent(sent bleemeoTypes.ConfigStatusSent) {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	c.data.ConfigStatusSent = sent
 	c.dirty = true
 }
 
@@ -364,6 +383,8 @@ func buildGloutonAccountConfig(configs []bleemeoTypes.Config, agentTypes []bleem
 			result.MaxCustomMetrics = configInt(cfg.Value)
 		case bleemeoTypes.ConfigTypeGloutonSendRegistrationStatus:
 			result.SendRegistrationStatus = configBool(cfg.Value)
+		case bleemeoTypes.ConfigTypeGloutonSendConfigStatus:
+			result.SendConfigStatus = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeSuspended:
 			result.Suspended = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeAgentMetricsResolution:

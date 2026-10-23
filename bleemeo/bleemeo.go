@@ -995,6 +995,18 @@ func (c *Connector) AgentIsClusterLeader() bool {
 	return c.cache.Agent().IsClusterLeader
 }
 
+// SendsConfigStatus tells whether the configuration warnings are sent as the Agent's
+// config_status, which Bleemeo then reads instead of the agent_config_warning metric.
+func (c *Connector) SendsConfigStatus() bool {
+	if c.option.ConfigWarnings == nil {
+		return false
+	}
+
+	config, ok := c.cache.CurrentAccountConfig()
+
+	return ok && config.SendConfigStatus
+}
+
 // RegistrationAt returns the date of registration with Bleemeo API.
 func (c *Connector) RegistrationAt() time.Time {
 	agent := c.cache.Agent()

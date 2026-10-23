@@ -117,9 +117,12 @@ const (
 	// ConfigTypeGloutonSendRegistrationStatus allows sending the Agent's registration_status. It
 	// lets Bleemeo turn the feature off, as on a Glouton version that misbehaves, without an upgrade.
 	ConfigTypeGloutonSendRegistrationStatus = 2001
-	ConfigTypeAgentMetricsAllowlist         = 10000
-	ConfigTypeAgentMetricsResolution        = 11000
-	ConfigTypeSuspended                     = 100000
+	// ConfigTypeGloutonSendConfigStatus allows sending the Agent's config_status. Once allowed,
+	// Glouton stops emitting the agent_config_warning metric, Bleemeo reading config_status instead.
+	ConfigTypeGloutonSendConfigStatus = 2002
+	ConfigTypeAgentMetricsAllowlist   = 10000
+	ConfigTypeAgentMetricsResolution  = 11000
+	ConfigTypeSuspended               = 100000
 )
 
 // Application is a group of services.
@@ -351,6 +354,22 @@ type RegistrationStatusSent struct {
 	Hash string
 	// Services are the services that value listed as settled. See syncregistrationstatus.NeedSend.
 	Services []discovery.NameInstance
+	// AcceptedAt is when the API accepted that value, the generated_at it holds.
+	AcceptedAt time.Time
+	// LastAttemptAt is when a send was last attempted, accepted or not.
+	LastAttemptAt time.Time
+	// LastAttemptFailed tells whether that attempt was refused or failed.
+	LastAttemptFailed bool
+}
+
+// ConfigStatusSent is what Glouton remembers of the last config status it sent, kept in the
+// cache so that a restart does not re-send an unchanged value before its day.
+type ConfigStatusSent struct {
+	// AgentID is the agent the value was sent to: the cache, in state.cache.json, survives
+	// deleting state.json to register again.
+	AgentID string
+	// Hash identifies the value last accepted by the API. Empty when none was.
+	Hash string
 	// AcceptedAt is when the API accepted that value, the generated_at it holds.
 	AcceptedAt time.Time
 	// LastAttemptAt is when a send was last attempted, accepted or not.

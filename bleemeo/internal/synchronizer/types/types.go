@@ -40,6 +40,7 @@ type EntityName string
 
 const (
 	EntityConfig             EntityName = "config"
+	EntityConfigStatus       EntityName = "configstatus"
 	EntityAgent              EntityName = "agent"
 	EntityApplication        EntityName = "application"
 	EntityGloutonConfig      EntityName = "gloutonconfig"
@@ -241,6 +242,8 @@ type AgentClient interface {
 	UpdateAgent(ctx context.Context, id string, data any) (bleemeoTypes.Agent, error)
 	// UpdateAgentRegistrationStatus sets the Agent's registration_status.
 	UpdateAgentRegistrationStatus(ctx context.Context, id string, state any) error
+	// UpdateAgentConfigStatus sets the Agent's config_status.
+	UpdateAgentConfigStatus(ctx context.Context, id string, status any) error
 	UpdateAgentLastDuplicationDate(ctx context.Context, agentID string, lastDuplicationDate time.Time) error
 }
 

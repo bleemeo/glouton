@@ -77,6 +77,12 @@ var (
 	ErrMissconfiguration      = errors.New("config issue")
 )
 
+// IsDeprecation tells whether a configuration warning is only about a deprecated setting or
+// environment variable: its value is still applied, so nothing is broken.
+func IsDeprecation(err error) bool {
+	return errors.Is(err, errSettingsDeprecated) || errors.Is(err, errDeprecatedEnv)
+}
+
 // ResolvePaths returns the config files and directories to use, from the paths
 // given with the command line flags.
 // The environment variable GLOUTON_CONFIG_FILES has priority over the flags,
