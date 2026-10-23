@@ -47,9 +47,9 @@ func (a *failingArchive) Create(filename string) (io.Writer, error) {
 
 func (a *failingArchive) CurrentFileName() string { return "" }
 
-// TestDiagnosticArchiveFiles checks the synchronizer writes its sync state and the registration
-// status, and that failing to write the registration status keeps neither the sync state out
-// of the archive nor the error from the caller.
+// TestDiagnosticArchiveFiles checks the synchronizer writes its sync state, the config status and
+// the registration status, and that failing to write one of the status files keeps neither the
+// other files out of the archive nor the error from the caller.
 func TestDiagnosticArchiveFiles(t *testing.T) {
 	state := newStateMock()
 	s := newWithNow(types.Option{Cache: cache.Load(state), State: state}, time.Now)
@@ -60,7 +60,7 @@ func TestDiagnosticArchiveFiles(t *testing.T) {
 		t.Fatalf("DiagnosticArchive() failed: %v", err)
 	}
 
-	for _, name := range []string{"bleemeo-sync-state.json", "bleemeo-registration-status.json"} {
+	for _, name := range []string{"bleemeo-sync-state.json", "bleemeo-config-status.json", "bleemeo-registration-status.json"} {
 		if archive.files[name] == nil || archive.files[name].Len() == 0 {
 			t.Errorf("%s is missing from the archive", name)
 		}
@@ -74,5 +74,15 @@ func TestDiagnosticArchiveFiles(t *testing.T) {
 
 	if archive.files["bleemeo-sync-state.json"] == nil {
 		t.Error("failing to write the registration status left the sync state out of the archive")
+	}
+
+	archive = &failingArchive{files: make(map[string]*bytes.Buffer), failOn: "bleemeo-config-status.json"}
+
+	if err := s.DiagnosticArchive(t.Context(), archive); !errors.Is(err, errArchiveFull) {
+		t.Errorf("DiagnosticArchive() = %v, want %v", err, errArchiveFull)
+	}
+
+	if archive.files["bleemeo-registration-status.json"] == nil {
+		t.Error("failing to write the config status left the registration status out of the archive")
 	}
 }

@@ -153,19 +153,20 @@ func severityRank(severity Severity) int {
 	return 1
 }
 
-// truncate cuts s to at most maxLength bytes, on a rune boundary.
+// truncate cuts s to at most maxLength bytes, without splitting a rune. Only the rune the cut
+// falls in is dropped: invalid bytes before it are kept, the JSON encoding replaces them.
 func truncate(s string, maxLength int) string {
 	if len(s) <= maxLength {
 		return s
 	}
 
-	s = s[:maxLength]
+	cut := maxLength
 
-	for len(s) > 0 && !utf8.ValidString(s) {
-		s = s[:len(s)-1]
+	for i := 0; i < utf8.UTFMax && cut > 0 && !utf8.RuneStart(s[cut]); i++ {
+		cut--
 	}
 
-	return s
+	return s[:cut]
 }
 
 // hashPayload identifies a payload from all it holds but GeneratedAt. The version is part of

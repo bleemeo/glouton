@@ -623,6 +623,28 @@ func TestGetWarningsWithReloadError(t *testing.T) {
 	}
 }
 
+// TestGetWarningsIsACopy checks that removeWarning, which rewrites the warnings in place, does
+// not change what getWarnings returned: the synchronizer reads it without the lock.
+//
+//nolint:err113
+func TestGetWarningsIsACopy(t *testing.T) {
+	t.Parallel()
+
+	first := errors.New("first warning")
+	second := errors.New("second warning")
+
+	a := &agent{reloadState: reloadStateStub{}}
+	a.addWarnings(first, second)
+
+	got := a.getWarnings()
+
+	a.removeWarning(first)
+
+	if len(got) != 2 || !errors.Is(got[0], first) || !errors.Is(got[1], second) {
+		t.Errorf("getWarnings() = %v after removeWarning, want the first and second warnings", got)
+	}
+}
+
 // TestParseLogLevel checks the logging.level values documented for users:
 // "INFO", "VERBOSE" and "DEBUG". They must be accepted whatever their case,
 // since the documentation writes them in upper case while the switch compares

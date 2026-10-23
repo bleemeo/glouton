@@ -125,6 +125,29 @@ func TestNewPayload(t *testing.T) {
 	}
 }
 
+func TestTruncate(t *testing.T) {
+	tests := []struct {
+		name string
+		s    string
+		want string
+	}{
+		{name: "short enough", s: "abcdef", want: "abcdef"},
+		{name: "ascii", s: "abcdefgh", want: "abcdef"},
+		{name: "cut inside a rune", s: "abcdeé", want: "abcde"},
+		{name: "cut after a rune", s: "abcdéfg", want: "abcdé"},
+		// An invalid byte before the cut is kept: the message must not shrink to it.
+		{name: "invalid byte before the cut", s: "a\xffcdefgh", want: "a\xffcdef"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := truncate(tt.s, 6); got != tt.want {
+				t.Errorf("truncate(%q, 6) = %q, want %q", tt.s, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestNewPayloadLimits checks that a long list keeps its errors and its status, and that a long
 // message is cut on a rune boundary.
 func TestNewPayloadLimits(t *testing.T) {

@@ -32,6 +32,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2932,14 +2933,15 @@ func (a *agent) emitConfigWarningCheck() bool {
 	return connector == nil || !connector.SendsConfigStatus()
 }
 
-// Get configuration warnings.
+// Get configuration warnings. The result is the caller's own.
 func (a *agent) getWarnings() prometheus.MultiError {
 	a.l.Lock()
 	defer a.l.Unlock()
 
 	reloadErr := a.reloadState.ReloadError()
 	if reloadErr == nil {
-		return a.configWarnings
+		// A copy: callers read it without the lock, while removeWarning rewrites it in place.
+		return slices.Clone(a.configWarnings)
 	}
 
 	// The agent runs with a configuration older than the files on disk: tell

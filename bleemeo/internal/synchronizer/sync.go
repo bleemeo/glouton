@@ -247,11 +247,11 @@ func (s *Synchronizer) DiagnosticArchive(_ context.Context, archive gloutonTypes
 		return err
 	}
 
-	if err := s.configStatus.DiagnosticArchive(archive, s.option); err != nil {
-		return err
-	}
-
-	return s.registrationStatus.DiagnosticArchive(archive, s.option)
+	// Both, so that one failing does not keep the other out either.
+	return errors.Join(
+		s.configStatus.DiagnosticArchive(archive, s.option),
+		s.registrationStatus.DiagnosticArchive(archive, s.option),
+	)
 }
 
 func (s *Synchronizer) diagnosticSyncState(archive gloutonTypes.ArchiveWriter) error {
