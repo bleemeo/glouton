@@ -60,7 +60,7 @@ default:
 # actual change moves.
 .go-test:
   extends: [.go, .ui-placeholder]
-  image: docker.io/golangci/golangci-lint:v2.13.2
+  image: docker.io/golangci/golangci-lint:v2.15.0
   needs: []
   before_script:
     - !reference [.ui-placeholder, before_script]
@@ -120,7 +120,7 @@ test-race:
 lint:
   stage: check
   extends: [.go, .ui-placeholder]
-  image: docker.io/golangci/golangci-lint:v2.13.2
+  image: docker.io/golangci/golangci-lint:v2.15.0
   needs: []
   variables:
     CACHE_NAME: lint-$GOOS
@@ -144,7 +144,7 @@ build:
   stage: build
   extends: .go
   image:
-    name: docker.io/goreleaser/goreleaser:v2.18.0
+    name: docker.io/goreleaser/goreleaser:v2.19.0
     entrypoint: [""]
   needs: [webui]
   variables:
