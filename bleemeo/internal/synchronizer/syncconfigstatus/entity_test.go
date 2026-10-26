@@ -17,10 +17,12 @@
 package syncconfigstatus
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -337,5 +339,51 @@ func TestEntityFailure(t *testing.T) {
 				t.Error("not retried after failedRetryInterval")
 			}
 		})
+	}
+}
+
+// bufferArchive is an archive holding a single file.
+type bufferArchive struct {
+	bytes.Buffer
+}
+
+func (a *bufferArchive) Create(string) (io.Writer, error) { return &a.Buffer, nil }
+func (a *bufferArchive) CurrentFileName() string          { return "" }
+
+// TestDiagnosticArchiveOtherAgent checks that a value accepted for a previous agent is not
+// reported as accepted once Glouton registered again, as the cache outlives it.
+func TestDiagnosticArchiveOtherAgent(t *testing.T) {
+	test := newEntityTest(testAgent)
+
+	if _, err := test.run(t, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		agentID      string
+		wantAccepted bool
+	}{
+		{agentID: testAgent, wantAccepted: true},
+		{agentID: "new-agent-id", wantAccepted: false},
+	} {
+		test.execution.option.State = fakeState{agentID: tt.agentID}
+
+		archive := &bufferArchive{}
+		if err := test.entity.DiagnosticArchive(archive, test.execution.option); err != nil {
+			t.Fatal(err)
+		}
+
+		var got struct {
+			CurrentAccepted bool      `json:"current_accepted"`
+			LastAttemptAt   time.Time `json:"last_attempt_at"`
+		}
+
+		if err := json.Unmarshal(archive.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+
+		if got.CurrentAccepted != tt.wantAccepted || got.LastAttemptAt.IsZero() != !tt.wantAccepted {
+			t.Errorf("agent %s: archive holds %+v, want accepted: %v", tt.agentID, got, tt.wantAccepted)
+		}
 	}
 }

@@ -180,6 +180,20 @@ func TestNewPayloadLimits(t *testing.T) {
 	}
 }
 
+// TestNewPayloadLongMessagesDifferingOnceCut checks that two warnings are both counted when
+// they only differ past maxMessageLength.
+func TestNewPayloadLongMessagesDifferingOnceCut(t *testing.T) {
+	prefix := strings.Repeat("x", maxMessageLength)
+	payload := NewPayload([]error{
+		fmt.Errorf("%w: %s first", config.ErrInvalidValue, prefix),
+		fmt.Errorf("%w: %s second", config.ErrInvalidValue, prefix),
+	})
+
+	if len(payload.Issues) != 2 || payload.IssuesTotal != 2 {
+		t.Errorf("got %d issues out of %d, want 2 out of 2", len(payload.Issues), payload.IssuesTotal)
+	}
+}
+
 // TestPayloadHash checks that the hash ignores when the payload was built, but not its content.
 func TestPayloadHash(t *testing.T) {
 	invalid := fmt.Errorf("%w: bad value", config.ErrInvalidValue)

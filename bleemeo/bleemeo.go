@@ -36,6 +36,7 @@ import (
 	"github.com/bleemeo/glouton/bleemeo/internal/filter"
 	"github.com/bleemeo/glouton/bleemeo/internal/mqtt"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncconfigstatus"
 	synchronizerTypes "github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	"github.com/bleemeo/glouton/bleemeo/types"
 	"github.com/bleemeo/glouton/crashreport"
@@ -998,13 +999,7 @@ func (c *Connector) AgentIsClusterLeader() bool {
 // SendsConfigStatus tells whether the configuration warnings are sent as the Agent's
 // config_status, which Bleemeo then reads instead of the agent_config_warning metric.
 func (c *Connector) SendsConfigStatus() bool {
-	if c.option.ConfigWarnings == nil {
-		return false
-	}
-
-	config, ok := c.cache.CurrentAccountConfig()
-
-	return ok && config.SendConfigStatus
+	return syncconfigstatus.SendEnabled(synchronizerTypes.Option{GlobalOption: c.option, Cache: c.cache})
 }
 
 // RegistrationAt returns the date of registration with Bleemeo API.

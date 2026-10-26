@@ -370,7 +370,8 @@ type ConfigStatusSent struct {
 	AgentID string
 	// Hash identifies the value last accepted by the API. Empty when none was.
 	Hash string
-	// AcceptedAt is when the API accepted that value, the generated_at it holds.
+	// AcceptedAt is when the API accepted that value: when it was sent, a little after the
+	// generated_at it holds.
 	AcceptedAt time.Time
 	// LastAttemptAt is when a send was last attempted, accepted or not.
 	LastAttemptAt time.Time

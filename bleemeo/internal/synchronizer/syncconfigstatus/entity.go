@@ -149,7 +149,9 @@ func (s *SyncConfigStatus) DiagnosticArchive(archive gloutonTypes.ArchiveWriter,
 		return err
 	}
 
-	last := option.Cache.ConfigStatusSent()
+	// What was sent to the current agent only: the cache outlives registering again.
+	agentID, _ := option.State.BleemeoCredentials()
+	last := forAgent(option.Cache.ConfigStatusSent(), agentID)
 
 	obj := struct {
 		SendEnabled bool `json:"send_enabled"`

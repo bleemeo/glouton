@@ -105,13 +105,15 @@ func NewPayload(warnings []error) Payload {
 			continue
 		}
 
-		issue := Issue{Severity: SeverityOf(warning), Message: truncate(warning.Error(), maxMessageLength)}
+		// Repetitions are dropped on the whole message: two long ones may only differ once cut.
+		issue := Issue{Severity: SeverityOf(warning), Message: warning.Error()}
 		if seen[issue] {
 			continue
 		}
 
 		seen[issue] = true
 
+		issue.Message = truncate(issue.Message, maxMessageLength)
 		issues = append(issues, issue)
 
 		if issue.Severity == SeverityError || status == SeverityOK {
