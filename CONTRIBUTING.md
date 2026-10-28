@@ -92,21 +92,34 @@ Glouton uses prettier too. You may run it with:
 
 ### Developing the Windows installer
 
-`packaging/windows` contains two folders:
+`packaging/windows` contains three folders:
 
-- `installer` contains a [WiX](https://wixtoolset.org/) project
-  to build the MSI installer.
+- `installer` contains the WiX sources of the MSI installer. They are built with
+  [wixl](https://gitlab.gnome.org/GNOME/msitools) (GNOME msitools), a WiX-like compiler that runs on Linux,
+  so they use the WiX v3 document layout (`<Product>` root, `TARGETDIR` directory tree) and only the WiX
+  features wixl supports. The standard dialogs (Welcome, Browse, Progress...) come from wixl's UI extension.
+- `wixl` contains the Dockerfile of the image with wixl, built from a pinned msitools commit.
 - `chocolatey` contains a [Chocolatey](https://docs.chocolatey.org/en-us/) project.
 
-If you are working on Windows, the folder `packaging/windows/installer` contains a Visual Studio project.
-Visual Studio has a WiX extension that brings auto-completion and WiX templates for easier development.
-For the extension you will need to install [.NET 3.5](https://www.microsoft.com/fr-fr/download/details.aspx?id=21)
-and [WiX toolset](https://wixtoolset.org/releases/).
+`build.sh` builds the MSI and the Chocolatey package when the Windows binary is built, on amd64 and arm64
+(Linux or macOS with Docker):
 
-If you want to edit the UI to add or modify a dialog, you can use [WiXEdit](https://github.com/WixEdit/WixEdit)
-on Windows.
+```sh
+GOOS=windows GOARCH=amd64 ./build.sh
+```
 
-On Linux, the `build.sh` script will build the MSI and the chocolatey package.
+Without `GOARCH=amd64` on an arm64 host, the binary and the MSI are built for Windows arm64. This MSI is
+named `glouton_<version>_arm64.msi` and is for testing only. The Chocolatey package is only built on amd64
+hosts, because the `chocolatey/choco` image is amd64-only.
+
+To inspect an MSI, use the msitools commands of the same image, for instance:
+
+```sh
+docker build -t glouton-wixl packaging/windows/wixl
+docker run --rm -v "$(pwd)/dist:/dist" glouton-wixl msiinfo export /dist/glouton_<version>.msi CustomAction
+mkdir -p dist/tables
+docker run --rm -v "$(pwd)/dist:/dist" glouton-wixl msidump -t -d /dist/tables /dist/glouton_<version>.msi
+```
 
 ## Build a release
 
@@ -117,7 +130,7 @@ The release build will
 * Build the local UI written in ReactJS using pnpm and webpack.
 * Compile the Go binary for supported systems
 * Build Docker image using Docker buildx
-* Build an Windows installer using NSIS
+* Build a Windows installer (MSI) using wixl
 
 A builder needs to be created to build multi-arch images if it doesn't exist.
 
