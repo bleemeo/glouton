@@ -72,10 +72,6 @@
 				<File Id="___var.AssetsPath_post_install.ps1" Source="$(var.AssetsPath)post_install.ps1" KeyPath="yes" />
 			</Component>
 
-			<Component Id="WriteCredentialsScript" Guid="A7D038EB-AD52-4DD2-A885-32CFE25865D1">
-				<File Id="___var.AssetsPath_write_credentials.ps1" Source="$(var.AssetsPath)write_credentials.ps1" KeyPath="yes" />
-			</Component>
-
 			<Component Id="PreInstallScript" Guid="96665693-905F-4F25-94DF-06830B02DAAE">
 				<File Id="___var.AssetsPath_pre_uninstall.ps1" Source="$(var.AssetsPath)pre_uninstall.ps1" KeyPath="yes" />
 			</Component>
@@ -85,7 +81,7 @@
 			</Component>
 		</ComponentGroup>
 
-		<!-- credentials.xml is written by write_credentials.ps1, it's not part of the installed files -->
+		<!-- credentials.xml is written by the WriteCredentials custom action, it's not part of the installed files -->
 		<ComponentGroup Id="ConfigFolderFiles" Directory="ConfigFolder">
 			<Component Id="SystemConfig" Guid="741C2E8E-C3D3-4105-A40A-FF144FC41540">
 				<File Id="_05_system.conf" Source="$(var.AssetsPath)glouton.conf" Name="05-system.conf" />
@@ -107,13 +103,17 @@
 		<!-- The scripts are run by powershell.exe directly, WixQuietExec lives in a WiX DLL that wixl doesn't have -->
 		<SetProperty Id="POWERSHELLEXE" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" Before="CostFinalize" />
 
-		<!-- write_credentials.ps1 writes credentials.xml. Its arguments are only set when not empty, so the script never gets an empty argument. -->
-		<!-- Hidden and HideTarget keep the registration key out of the MSI logs -->
-		<Property Id="ACCOUNTARG" Hidden="yes" />
-		<Property Id="REGKEYARG" Hidden="yes" />
-		<SetProperty Id="ACCOUNTARG" Value="-AccountId &quot;[ACCOUNT]&quot;" Before="CostFinalize" Condition="ACCOUNT" />
-		<SetProperty Id="REGKEYARG" Value="-RegistrationKey &quot;[REGKEY]&quot;" Before="CostFinalize" Condition="REGKEY" />
-		<CustomAction Id="WriteCredentials" Property="POWERSHELLEXE" ExeCommand="-ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]write_credentials.ps1&quot; [ACCOUNTARG] [REGKEYARG]" Execute="deferred" Impersonate="no" Return="ignore" HideTarget="yes" />
+		<!-- credentials.xml is written by write_credentials.dll, built from customaction/write_credentials.c by generate_installer.sh -->
+		<!-- The CustomActionData are set after CostFinalize, which resolves [ConfigFolder] -->
+		<!-- The hidden property named after the action and HideTarget keep the credentials out of the MSI logs -->
+		<Binary Id="WriteCredentialsDll" SourceFile="$(var.AssetsPath)write_credentials.dll" />
+		<Property Id="WriteCredentials" Hidden="yes" />
+		<SetProperty Id="WriteCredentials" Value="[ConfigFolder]|[ACCOUNT];[REGKEY]" After="CostFinalize" />
+		<SetProperty Id="WriteCredentialsRollback" Value="[ConfigFolder]" After="CostFinalize" />
+		<SetProperty Id="WriteCredentialsCommit" Value="[ConfigFolder]" After="CostFinalize" />
+		<CustomAction Id="WriteCredentials" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentials" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+		<CustomAction Id="WriteCredentialsRollback" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentialsRollback" Execute="rollback" Impersonate="no" Return="ignore" />
+		<CustomAction Id="WriteCredentialsCommit" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentialsCommit" Execute="commit" Impersonate="no" Return="ignore" />
 
 		<!-- Post install script, with -AutoUpdate when auto update is enabled -->
 		<SetProperty Id="AUTOUPDATEARG" Value="-AutoUpdate" Before="CostFinalize" Condition="ENABLEAUTOUPDATE" />
@@ -127,8 +127,11 @@
 
 		<InstallExecuteSequence>
 			<!-- Skip the credentials on upgrades because we don't ask users for their credentials -->
+			<!-- A rollback action comes before the action it undoes -->
+			<Custom Action="WriteCredentialsRollback" Before="WriteCredentials" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
 			<Custom Action="WriteCredentials" After="InstallFiles" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
-			<Custom Action="PostInstall" After="WriteCredentials" Condition="NOT _UNINSTALL" />
+			<Custom Action="WriteCredentialsCommit" After="WriteCredentials" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
+			<Custom Action="PostInstall" After="WriteCredentialsCommit" Condition="NOT _UNINSTALL" />
 
 			<Custom Action="PreUninstall" After="InstallInitialize" Condition="_UNINSTALL" />
 		</InstallExecuteSequence>

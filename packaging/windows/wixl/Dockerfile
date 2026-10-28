@@ -12,8 +12,15 @@
 # hide-target.patch makes wixl honour CustomAction/@HideTarget, which keeps the
 # registration key out of the MSI logs. Drop it once upstream supports it.
 #
+# The base image is pinned by digest so the toolchain building wixl only changes with a commit.
+#
+# The image also has the mingw-w64 compiler, generate_installer.sh uses it to build the
+# custom action DLL of the installer (installer/customaction).
+#
 
-FROM debian:trixie-slim AS build
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:89c1ea91e897f0fe0a3731595330bc45b8bdef4047464a07116f891a94054b31
+
+FROM ${DEBIAN_IMAGE} AS build
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -38,10 +45,11 @@ RUN cd /src && \
     ninja -C build && \
     DESTDIR=/out ninja -C build install
 
-FROM debian:trixie-slim
+FROM ${DEBIAN_IMAGE}
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends libglib2.0-0t64 libgsf-1-114 libgcab-1.0-0 libxml2 && \
+    apt-get install -y --no-install-recommends libglib2.0-0t64 libgsf-1-114 libgcab-1.0-0 libxml2 \
+        gcc-mingw-w64-x86-64-win32 && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/usr /usr

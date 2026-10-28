@@ -98,7 +98,9 @@ Glouton uses prettier too. You may run it with:
   [wixl](https://gitlab.gnome.org/GNOME/msitools) (GNOME msitools), a WiX-like compiler that runs on Linux,
   so they use the WiX v3 document layout (`<Product>` root, `TARGETDIR` directory tree) and only the WiX
   features wixl supports. The standard dialogs (Welcome, Browse, Progress...) come from wixl's UI extension.
-- `wixl` contains the Dockerfile of the image with wixl, built from a pinned msitools commit.
+  `installer/customaction` contains the C source of the DLL custom action that writes the credentials.
+- `wixl` contains the Dockerfile of the image with wixl, built from a pinned msitools commit, and the mingw-w64
+  compiler that builds the custom action DLL.
 - `chocolatey` contains a [Chocolatey](https://docs.chocolatey.org/en-us/) project.
 
 `build.sh` builds the MSI and the Chocolatey package when the Windows binary is built, on amd64 and arm64
@@ -118,7 +120,7 @@ To inspect an MSI, use the msitools commands of the same image, for instance:
 docker build -t glouton-wixl packaging/windows/wixl
 docker run --rm -v "$(pwd)/dist:/dist" glouton-wixl msiinfo export /dist/glouton_<version>.msi CustomAction
 mkdir -p dist/tables
-docker run --rm -v "$(pwd)/dist:/dist" glouton-wixl msidump -t -d /dist/tables /dist/glouton_<version>.msi
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)/dist:/dist" -w /dist/tables glouton-wixl msidump -t -d /dist/tables /dist/glouton_<version>.msi
 ```
 
 ## Build a release
