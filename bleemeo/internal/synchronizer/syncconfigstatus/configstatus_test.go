@@ -17,7 +17,6 @@
 package syncconfigstatus
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -26,7 +25,6 @@ import (
 
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	"github.com/bleemeo/glouton/config"
-	"github.com/google/go-cmp/cmp"
 )
 
 const testAgent = "agent-id"
@@ -47,82 +45,6 @@ func deprecationWarning(t *testing.T) error {
 	}
 
 	return warnings[0]
-}
-
-func TestSeverityOf(t *testing.T) {
-	deprecated := deprecationWarning(t)
-
-	tests := []struct {
-		name string
-		err  error
-		want Severity
-	}{
-		{name: "deprecated setting", err: deprecated, want: SeverityWarning},
-		{name: "invalid value", err: fmt.Errorf("%w: bad value", config.ErrInvalidValue), want: SeverityError},
-		{name: "misconfiguration", err: fmt.Errorf("%w: conflicting settings", config.ErrMissconfiguration), want: SeverityError},
-		{name: "unknown error", err: errors.New("unable to start receiver"), want: SeverityError}, //nolint:err113
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := SeverityOf(tt.err); got != tt.want {
-				t.Errorf("SeverityOf(%v) = %q, want %q", tt.err, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestNewPayload(t *testing.T) {
-	deprecated := deprecationWarning(t)
-	invalid := fmt.Errorf("%w: bad value", config.ErrInvalidValue)
-	unknown := errors.New("unable to start receiver") //nolint:err113
-
-	tests := []struct {
-		name       string
-		warnings   []error
-		wantStatus Severity
-		wantIssues []Issue
-	}{
-		{
-			name:       "no warning",
-			wantStatus: SeverityOK,
-			wantIssues: []Issue{},
-		},
-		{
-			name:       "only deprecations",
-			warnings:   []error{deprecated},
-			wantStatus: SeverityWarning,
-			wantIssues: []Issue{{Severity: SeverityWarning, Message: deprecated.Error()}},
-		},
-		{
-			name:       "errors come first, each kind in order, repetitions dropped",
-			warnings:   []error{deprecated, unknown, nil, invalid, unknown},
-			wantStatus: SeverityError,
-			wantIssues: []Issue{
-				{Severity: SeverityError, Message: unknown.Error()},
-				{Severity: SeverityError, Message: invalid.Error()},
-				{Severity: SeverityWarning, Message: deprecated.Error()},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			payload := NewPayload(tt.warnings)
-
-			if payload.Status != tt.wantStatus {
-				t.Errorf("Status = %q, want %q", payload.Status, tt.wantStatus)
-			}
-
-			if diff := cmp.Diff(tt.wantIssues, payload.Issues); diff != "" {
-				t.Errorf("Issues mismatch (-want +got):\n%s", diff)
-			}
-
-			if payload.IssuesTotal != len(tt.wantIssues) {
-				t.Errorf("IssuesTotal = %d, want %d", payload.IssuesTotal, len(tt.wantIssues))
-			}
-		})
-	}
 }
 
 func TestTruncate(t *testing.T) {
@@ -162,8 +84,8 @@ func TestNewPayloadLimits(t *testing.T) {
 
 	payload := NewPayload(warnings)
 
-	if payload.Status != SeverityError {
-		t.Errorf("Status = %q, want %q", payload.Status, SeverityError)
+	if payload.Status != config.SeverityError {
+		t.Errorf("Status = %q, want %q", payload.Status, config.SeverityError)
 	}
 
 	if len(payload.Issues) != maxIssues || payload.IssuesTotal != maxIssues+1 {
@@ -171,7 +93,7 @@ func TestNewPayloadLimits(t *testing.T) {
 	}
 
 	message := payload.Issues[0].Message
-	if payload.Issues[0].Severity != SeverityError || !strings.HasPrefix(message, config.ErrInvalidValue.Error()) {
+	if payload.Issues[0].Severity != config.SeverityError || !strings.HasPrefix(message, config.ErrInvalidValue.Error()) {
 		t.Errorf("first issue = %v, want the invalid value", payload.Issues[0])
 	}
 

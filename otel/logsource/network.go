@@ -207,8 +207,7 @@ var errUndefinedNetworkListener = errors.New("network receiver referenced but no
 // active Consumer, so a receiver with a typo'd listener name still gets
 // warned about even when it has nothing else (no metrics, no shipping)
 // asking for its logs -- for the caller to surface as a config warning
-// instead of a log-only message a user has no way to see in
-// agent_config_warning.
+// instead of a log-only message a user may never see.
 func PlanSharedNetworkListeners(receivers map[string]config.NetworkListener, wants []NetworkWant) ([]PlannedReceiver, []error) {
 	consumersByName := make(map[string][]consumer.Logs)
 	referencedNames := make(map[string]bool)

@@ -117,8 +117,7 @@ const (
 	// ConfigTypeGloutonSendRegistrationStatus allows sending the Agent's registration_status. It
 	// lets Bleemeo turn the feature off, as on a Glouton version that misbehaves, without an upgrade.
 	ConfigTypeGloutonSendRegistrationStatus = 2001
-	// ConfigTypeGloutonSendConfigStatus allows sending the Agent's config_status. Once allowed,
-	// Glouton stops emitting the agent_config_warning metric, Bleemeo reading config_status instead.
+	// ConfigTypeGloutonSendConfigStatus allows sending the Agent's config_status.
 	ConfigTypeGloutonSendConfigStatus = 2002
 	ConfigTypeAgentMetricsAllowlist   = 10000
 	ConfigTypeAgentMetricsResolution  = 11000

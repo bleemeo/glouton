@@ -32,7 +32,6 @@ import (
 	"github.com/bleemeo/glouton/types"
 	"github.com/bleemeo/glouton/utils/gloutonexec"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/prometheus/storage"
 )
 
@@ -110,14 +109,11 @@ func (ma miscAppender) CollectWithState(ctx context.Context, state registry.Gath
 
 // miscAppenderMinute collects various metrics every minutes.
 type miscAppenderMinute struct {
-	containerRuntime  crTypes.RuntimeInterface
-	discovery         *discovery.Discovery
-	store             *store.Store
-	runner            *gloutonexec.Runner
-	getConfigWarnings func() prometheus.MultiError
-	// emitConfigWarningCheck tells whether to emit agent_config_warning.
-	emitConfigWarningCheck func() bool
-	queueSizeState         *queueSizeState
+	containerRuntime crTypes.RuntimeInterface
+	discovery        *discovery.Discovery
+	store            *store.Store
+	runner           *gloutonexec.Runner
+	queueSizeState   *queueSizeState
 }
 
 func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registry.GatherState, app storage.Appender) error {
@@ -174,10 +170,6 @@ func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registr
 
 	ma.queueSizeState.set(queueErrors)
 
-	if ma.emitConfigWarningCheck == nil || ma.emitConfigWarningCheck() {
-		points = append(points, configWarningPoint(state.T0, ma.getConfigWarnings()))
-	}
-
 	// Add SMART status and UPSD battery status metrics.
 	points = append(
 		points,
@@ -194,31 +186,6 @@ func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registr
 	}
 
 	return app.Commit()
-}
-
-// configWarningPoint returns the agent_config_warning point of the configuration warnings.
-func configWarningPoint(now time.Time, warnings prometheus.MultiError) types.MetricPoint {
-	desc := warnings.Error()
-	status := types.StatusWarning
-
-	if len(desc) == 0 {
-		status = types.StatusOk
-		desc = "configuration returned no warnings."
-	}
-
-	return types.MetricPoint{
-		Value: float64(status.NagiosCode()),
-		Time:  now,
-		Labels: map[string]string{
-			types.LabelName: "agent_config_warning",
-		},
-		Annotations: types.MetricAnnotations{
-			Status: types.StatusDescription{
-				StatusDescription: desc,
-				CurrentStatus:     status,
-			},
-		},
-	}
 }
 
 // statusFromLastPoint returns points for the targetMetric based on the last point from baseMetricName.

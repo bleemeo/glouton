@@ -15,15 +15,13 @@
 // limitations under the License.
 
 // Package syncconfigstatus builds the config status Glouton reports on its Agent object, so
-// that Bleemeo can tell a user about the issues of the configuration through a health check,
-// rather than through the agent_config_warning metric.
+// that Bleemeo can tell a user about the issues of the configuration through a health check.
 package syncconfigstatus
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -49,25 +47,6 @@ const (
 	maxMessageLength = 1000
 )
 
-// Severity tells how much an issue matters.
-type Severity string
-
-const (
-	// SeverityOK is only used as the Payload's Status, when there is no issue.
-	SeverityOK Severity = "ok"
-	// SeverityWarning is an issue that breaks nothing, such as a deprecated setting.
-	SeverityWarning Severity = "warning"
-	// SeverityError is an issue that keeps part of the configuration from being applied, such
-	// as an unreadable file or an invalid value.
-	SeverityError Severity = "error"
-)
-
-// Issue is one configuration warning.
-type Issue struct {
-	Severity Severity `json:"severity"`
-	Message  string   `json:"message"`
-}
-
 // Payload is the config status as sent to Bleemeo, the value of the Agent's config_status field.
 type Payload struct {
 	// GloutonVersion is the version of the Glouton that built the value.
@@ -76,60 +55,30 @@ type Payload struct {
 	// differ: an unchanged value is only sent again unchangedSendInterval after the API accepted it.
 	GeneratedAt time.Time `json:"generated_at"`
 	// Status is the most severe of all issues, those the limits left out included.
-	Status Severity `json:"status"`
+	Status config.Severity `json:"status"`
 	// Issues are the errors first, then the warnings, each in the order Glouton found them.
-	Issues []Issue `json:"issues"`
+	Issues []config.Issue `json:"issues"`
 	// IssuesTotal is how many issues there are, those the limits left out included.
 	IssuesTotal int `json:"issues_total"`
 
 	hash string
 }
 
-// SeverityOf returns the severity of a configuration warning: only a deprecation breaks nothing.
-func SeverityOf(err error) Severity {
-	if config.IsDeprecation(err) {
-		return SeverityWarning
-	}
-
-	return SeverityError
-}
-
-// NewPayload builds the payload of the configuration warnings. A warning repeated is only listed once.
+// NewPayload builds the payload of the configuration warnings, within the limits of the API.
 func NewPayload(warnings []error) Payload {
-	issues := make([]Issue, 0, len(warnings))
-	seen := make(map[Issue]bool, len(warnings))
-	status := SeverityOK
+	status := config.NewStatus(warnings)
+	issues := status.Issues[:min(len(status.Issues), maxIssues)]
 
-	for _, warning := range warnings {
-		if warning == nil {
-			continue
-		}
-
-		// Repetitions are dropped on the whole message: two long ones may only differ once cut.
-		issue := Issue{Severity: SeverityOf(warning), Message: warning.Error()}
-		if seen[issue] {
-			continue
-		}
-
-		seen[issue] = true
-
-		issue.Message = truncate(issue.Message, maxMessageLength)
-		issues = append(issues, issue)
-
-		if issue.Severity == SeverityError || status == SeverityOK {
-			status = issue.Severity
-		}
+	for i := range issues {
+		// After config.NewStatus dropped the repetitions: two long ones may only differ once cut.
+		issues[i].Message = truncate(issues[i].Message, maxMessageLength)
 	}
-
-	slices.SortStableFunc(issues, func(a, b Issue) int {
-		return severityRank(a.Severity) - severityRank(b.Severity)
-	})
 
 	payload := Payload{
 		GloutonVersion: version.Version,
-		Status:         status,
-		Issues:         issues[:min(len(issues), maxIssues)],
-		IssuesTotal:    len(issues),
+		Status:         status.Status,
+		Issues:         issues,
+		IssuesTotal:    len(status.Issues),
 	}
 
 	payload.hash = hashPayload(payload)
@@ -144,15 +93,6 @@ func stampedPayload(warnings []error, now time.Time) Payload {
 	payload.GeneratedAt = now.UTC().Truncate(time.Second)
 
 	return payload
-}
-
-// severityRank orders the errors before the warnings.
-func severityRank(severity Severity) int {
-	if severity == SeverityError {
-		return 0
-	}
-
-	return 1
 }
 
 // truncate cuts s to at most maxLength bytes, without splitting a rune. Only the rune the cut

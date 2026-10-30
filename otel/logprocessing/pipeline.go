@@ -327,7 +327,7 @@ func (p *pipelineContext) init(
 				p.l.Lock()
 
 				for i, rcvr := range p.receivers {
-					// logWarnings, not addWarnings, so agent_config_warning's description doesn't grow indefinitely.
+					// logWarnings, not addWarnings, so the config warnings don't grow indefinitely.
 					err := rcvr.update(ctx, p, logWarnings)
 					if err != nil {
 						logger.V(1).Printf("Failed to update log receiver n°%d: %v", i+1, err)

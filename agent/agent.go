@@ -1321,13 +1321,11 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			ApplyDynamicRelabel: true,
 		},
 		miscAppenderMinute{
-			containerRuntime:       a.containerRuntime,
-			discovery:              a.discovery,
-			store:                  a.store,
-			runner:                 a.commandRunner,
-			getConfigWarnings:      a.getWarnings,
-			emitConfigWarningCheck: a.emitConfigWarningCheck,
-			queueSizeState:         queueState,
+			containerRuntime: a.containerRuntime,
+			discovery:        a.discovery,
+			store:            a.store,
+			runner:           a.commandRunner,
+			queueSizeState:   queueState,
 		},
 	)
 	if err != nil {
@@ -2450,6 +2448,7 @@ func (a *agent) writeDiagnosticArchive(ctx context.Context, archive types.Archiv
 		a.taskRegistry.DiagnosticArchive,
 		a.store.DiagnosticArchive,
 		a.diagnosticConfig,
+		a.diagnosticConfigStatus,
 		a.discovery.DiagnosticArchive,
 		a.diagnosticContainers,
 		a.diagnosticSNMP,
@@ -2748,6 +2747,19 @@ func (a *agent) diagnosticConfig(_ context.Context, archive types.ArchiveWriter)
 	return nil
 }
 
+// diagnosticConfigStatus writes the configuration warnings, with their severity.
+func (a *agent) diagnosticConfigStatus(_ context.Context, archive types.ArchiveWriter) error {
+	file, err := archive.Create("config-status.json")
+	if err != nil {
+		return err
+	}
+
+	enc := json.NewEncoder(file)
+	enc.SetIndent("", "  ")
+
+	return enc.Encode(config.NewStatus(a.getWarnings()))
+}
+
 func (a *agent) diagnosticFilterResult(_ context.Context, archive types.ArchiveWriter) error {
 	file, err := archive.Create("metric-filter-result.txt")
 	if err != nil {
@@ -2921,16 +2933,6 @@ func (a *agent) removeWarning(warning error) {
 	}
 
 	a.configWarnings = a.configWarnings[:i]
-}
-
-// emitConfigWarningCheck tells whether the agent_config_warning metric is emitted: not once
-// Bleemeo reads the configuration warnings from the config status the connector sends.
-func (a *agent) emitConfigWarningCheck() bool {
-	a.l.Lock()
-	connector := a.bleemeoConnector
-	a.l.Unlock()
-
-	return connector == nil || !connector.SendsConfigStatus()
 }
 
 // Get configuration warnings. The result is the caller's own.

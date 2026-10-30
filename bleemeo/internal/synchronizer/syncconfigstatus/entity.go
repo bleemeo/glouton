@@ -141,8 +141,8 @@ func (s *SyncConfigStatus) FinishExecution(_ context.Context) {
 	s.payload = nil
 }
 
-// DiagnosticArchive writes the payload built from the current warnings, whether or not
-// Bleemeo allows sending it, along with what was last attempted.
+// DiagnosticArchive writes how sending the config status goes. The status itself is in the
+// agent's config-status.json.
 func (s *SyncConfigStatus) DiagnosticArchive(archive gloutonTypes.ArchiveWriter, option types.Option) error {
 	file, err := archive.Create("bleemeo-config-status.json")
 	if err != nil {
@@ -155,23 +155,20 @@ func (s *SyncConfigStatus) DiagnosticArchive(archive gloutonTypes.ArchiveWriter,
 
 	obj := struct {
 		SendEnabled bool `json:"send_enabled"`
-		// Current is null when Glouton has no access to its configuration warnings.
-		Current *Payload `json:"current"`
-		// CurrentAccepted tells whether Current is the value the API last accepted.
+		// CurrentAccepted tells whether the current warnings are the value the API last accepted.
 		CurrentAccepted   bool      `json:"current_accepted"`
+		AcceptedAt        time.Time `json:"accepted_at"`
 		LastAttemptAt     time.Time `json:"last_attempt_at"`
 		LastAttemptFailed bool      `json:"last_attempt_failed"`
 	}{
 		SendEnabled:       SendEnabled(option),
+		AcceptedAt:        last.AcceptedAt,
 		LastAttemptAt:     last.LastAttemptAt,
 		LastAttemptFailed: last.LastAttemptFailed,
 	}
 
 	if option.ConfigWarnings != nil {
-		payload := stampedPayload(option.ConfigWarnings(), s.now())
-
-		obj.Current = &payload
-		obj.CurrentAccepted = last.Hash != "" && payload.hash == last.Hash
+		obj.CurrentAccepted = last.Hash != "" && NewPayload(option.ConfigWarnings()).hash == last.Hash
 	}
 
 	enc := json.NewEncoder(file)
@@ -180,8 +177,7 @@ func (s *SyncConfigStatus) DiagnosticArchive(archive gloutonTypes.ArchiveWriter,
 	return enc.Encode(obj)
 }
 
-// SendEnabled tells whether Bleemeo allows sending the config status, and so reads it instead
-// of the agent_config_warning metric. It can turn the feature off without an upgrade.
+// SendEnabled tells whether Bleemeo allows sending the config status.
 func SendEnabled(option types.Option) bool {
 	if option.ConfigWarnings == nil {
 		return false

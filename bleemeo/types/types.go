@@ -202,7 +202,7 @@ type GloutonAccountConfig struct {
 	// missing config disables the feature.
 	SendRegistrationStatus bool
 	// SendConfigStatus is true only when the account's config is the boolean true: a missing
-	// config disables the feature, and Glouton keeps emitting agent_config_warning.
+	// config disables the feature.
 	SendConfigStatus bool
 }
 
