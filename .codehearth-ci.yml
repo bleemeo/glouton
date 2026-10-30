@@ -138,6 +138,51 @@ lint:
   script:
     - golangci-lint run ${LINT_TAGS:+--build-tags "$LINT_TAGS"}
 
+# The vulnerabilities of the dependencies the lock files name, as SARIF:
+# a pull request shows those it brings, on the line of its lock file, and
+# the merge check "No new security findings" can hold it on them. Every
+# push to main is scanned too, which is what a pull request is compared
+# with. The images themselves are the forge's to scan (Administration >
+# Server settings > Scan the registry's images): every tag pushed, and
+# every live one again each day, new findings mailed to whoever can act.
+dependency-scan:
+  stage: check
+  image:
+    name: aquasec/trivy:0.76.1
+    entrypoint: [""]
+  needs: []
+  variables:
+    TRIVY_CACHE_DIR: .cache/trivy
+    TRIVY_NO_PROGRESS: "true"
+  # The vulnerability database, kept between runs.
+  cache:
+    key: trivy
+    paths: [.cache/trivy]
+    when: always
+  script:
+    - trivy fs --scanners vuln --skip-dirs .cache,.pnpm-store,node_modules --format sarif --output trivy.sarif .
+  artifacts:
+    when: always
+    reports:
+      sarif: trivy.sarif
+
+# What of the Go dependencies' vulnerabilities the code actually calls,
+# as SARIF: govulncheck says HIGH for a vulnerable function called, and
+# LOW for a vulnerable module nobody calls.
+govulncheck:
+  extends: [.go, .ui-placeholder]
+  stage: check
+  image: docker.io/golangci/golangci-lint:v2.15.0
+  needs: []
+  variables:
+    CACHE_NAME: govulncheck
+  script:
+    - go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -format sarif ./... > govulncheck.sarif
+  artifacts:
+    when: always
+    reports:
+      sarif: govulncheck.sarif
+
 # build_inner.sh, which build.sh runs inside this same image: one target
 # per job, tests skipped (they run once, above).
 build:
