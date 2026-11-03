@@ -49,12 +49,15 @@ cp "${BINARY}" "${INSTALLER_PATH}/assets/glouton.exe"
 WIXL_IMAGE=$(docker build -q packaging/windows/wixl)
 WIXL_RUN=(docker run --rm --user "$(id -u):$(id -g)" -v "${INSTALLER_PATH}:/installer" -w /installer)
 
-# The custom action DLL is x64 for both MSIs: Debian has no arm64 Windows compiler and the arm64 MSI is for testing only.
-# --no-insert-timestamp and --disable-auto-image-base (the automatic base depends on the output path) keep the DLL
+# The custom action DLLs are x64 for both MSIs: Debian has no arm64 Windows compiler and the arm64 MSI is for testing only.
+# --no-insert-timestamp and --disable-auto-image-base (the automatic base depends on the output path) keep the DLLs
 # the same for the same sources.
-"${WIXL_RUN[@]}" "${WIXL_IMAGE}" \
-    x86_64-w64-mingw32-gcc -shared -O2 -Wall -Wextra -Werror -s -Wl,--no-insert-timestamp,--disable-auto-image-base \
-        -o assets/write_credentials.dll customaction/write_credentials.c -lmsi
+for CUSTOM_ACTION in write_credentials quiet_exec
+do
+    "${WIXL_RUN[@]}" "${WIXL_IMAGE}" \
+        x86_64-w64-mingw32-gcc -shared -O2 -Wall -Wextra -Werror -s -Wl,--no-insert-timestamp,--disable-auto-image-base \
+            -o "assets/${CUSTOM_ACTION}.dll" "customaction/${CUSTOM_ACTION}.c" -lmsi
+done
 
 # The Bleemeo bitmaps are mounted over the ones of the UI extension shipped with wixl.
 "${WIXL_RUN[@]}" \

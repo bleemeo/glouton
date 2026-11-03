@@ -98,16 +98,17 @@ Glouton uses prettier too. You may run it with:
   [wixl](https://gitlab.gnome.org/GNOME/msitools) (GNOME msitools), a WiX-like compiler that runs on Linux,
   so they use the WiX v3 document layout (`<Product>` root, `TARGETDIR` directory tree) and only the WiX
   features wixl supports. The standard dialogs (Welcome, Browse, Progress...) come from wixl's UI extension.
-  `installer/customaction` contains the C source of the DLL custom action that writes the credentials.
+  `installer/customaction` contains the C sources of the DLL custom actions: one writes the credentials, the other
+  runs the install and uninstall scripts without a console window.
 - `wixl` contains the Dockerfile of the image with wixl, built from a pinned msitools commit, and the mingw-w64
-  compiler that builds the custom action DLL.
+  compiler that builds the custom action DLLs.
 - `chocolatey` contains a [Chocolatey](https://docs.chocolatey.org/en-us/) project.
 
 `build.sh` builds the MSI and the Chocolatey package when the Windows binary is built, on amd64 and arm64
 (Linux or macOS with Docker):
 
 ```sh
-GOOS=windows GOARCH=amd64 ./build.sh
+GOOS=windows GOARCH=amd64 ./build.sh skip-test
 ```
 
 Without `GOARCH=amd64` on an arm64 host, the binary and the MSI are built for Windows arm64. This MSI is

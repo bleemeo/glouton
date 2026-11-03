@@ -12,10 +12,14 @@
 # hide-target.patch makes wixl honour CustomAction/@HideTarget, which keeps the
 # registration key out of the MSI logs. Drop it once upstream supports it.
 #
+# signature-table.patch makes wixl write the Signature table, even empty, when there are
+# searches (AppSearch), like WiX. Without it, the AppSearch of the InstallDir registry
+# search fails with error 2228 on Windows. Drop it once upstream does the same.
+#
 # The base image is pinned by digest so the toolchain building wixl only changes with a commit.
 #
 # The image also has the mingw-w64 compiler, generate_installer.sh uses it to build the
-# custom action DLL of the installer (installer/customaction).
+# custom action DLLs of the installer (installer/customaction).
 #
 
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:89c1ea91e897f0fe0a3731595330bc45b8bdef4047464a07116f891a94054b31
@@ -37,10 +41,10 @@ RUN git init /src && \
     git checkout FETCH_HEAD && \
     git submodule update --init --recursive --depth 1
 
-COPY hide-target.patch /hide-target.patch
+COPY hide-target.patch signature-table.patch /
 
 RUN cd /src && \
-    git apply /hide-target.patch && \
+    git apply /hide-target.patch /signature-table.patch && \
     meson setup build --prefix=/usr && \
     ninja -C build && \
     DESTDIR=/out ninja -C build install

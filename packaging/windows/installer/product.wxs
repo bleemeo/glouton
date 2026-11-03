@@ -100,8 +100,10 @@
 		<SetProperty Id="EXPLOREREXE" Value="[WindowsFolder]explorer.exe" Before="CostFinalize" />
 		<CustomAction Id="OpenDashboard" Property="EXPLOREREXE" ExeCommand="http://localhost:8015" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
-		<!-- The scripts are run by powershell.exe directly, WixQuietExec lives in a WiX DLL that wixl doesn't have -->
-		<SetProperty Id="POWERSHELLEXE" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" Before="CostFinalize" />
+		<!-- The scripts are run without a console window by quiet_exec.dll, built from customaction/quiet_exec.c by
+		     generate_installer.sh, which replaces the WixQuietExec of WiX. Its CustomActionData is the command line,
+		     set after CostFinalize, which resolves [INSTALLFOLDER] -->
+		<Binary Id="QuietExecDll" SourceFile="$(var.AssetsPath)quiet_exec.dll" />
 
 		<!-- credentials.xml is written by write_credentials.dll, built from customaction/write_credentials.c by generate_installer.sh -->
 		<!-- The CustomActionData are set after CostFinalize, which resolves [ConfigFolder] -->
@@ -116,11 +118,15 @@
 		<CustomAction Id="WriteCredentialsCommit" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentialsCommit" Execute="commit" Impersonate="no" Return="ignore" />
 
 		<!-- Post install script, with -AutoUpdate when auto update is enabled -->
-		<SetProperty Id="AUTOUPDATEARG" Value="-AutoUpdate" Before="CostFinalize" Condition="ENABLEAUTOUPDATE" />
-		<CustomAction Id="PostInstall" Property="POWERSHELLEXE" ExeCommand="-ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]post_install.ps1&quot; [AUTOUPDATEARG] &quot;[INSTALLFOLDER]&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+		<!-- wixl also sets the property in the UI sequence, before the dialogs: it's private so the value set there,
+		     before the auto update checkbox can be unchecked, isn't passed to the execute sequence, which sets it again -->
+		<SetProperty Id="AutoUpdateArg" Value="-AutoUpdate" Before="CostFinalize" Condition="ENABLEAUTOUPDATE" />
+		<SetProperty Id="PostInstall" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]post_install.ps1&quot; [AutoUpdateArg] &quot;[INSTALLFOLDER]&quot;" After="CostFinalize" />
+		<CustomAction Id="PostInstall" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
 		<!-- Pre uninstall script -->
-		<CustomAction Id="PreUninstall" Property="POWERSHELLEXE" ExeCommand="-ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]pre_uninstall.ps1&quot;" Execute="deferred" Impersonate="no" Return="ignore" />
+		<SetProperty Id="PreUninstall" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]pre_uninstall.ps1&quot;" After="CostFinalize" />
+		<CustomAction Id="PreUninstall" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
 		<!-- _UNINSTALL is only true during uninstallation: https://stackoverflow.com/a/731700 -->
 		<SetProperty Id="_UNINSTALL" After="FindRelatedProducts" Value="1" Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
