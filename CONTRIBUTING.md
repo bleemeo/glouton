@@ -99,7 +99,7 @@ Glouton uses prettier too. You may run it with:
   so they use the WiX v3 document layout (`<Product>` root, `TARGETDIR` directory tree) and only the WiX
   features wixl supports. The standard dialogs (Welcome, Browse, Progress...) come from wixl's UI extension.
   `installer/customaction` contains the C sources of the DLL custom actions: one writes the credentials, the other
-  runs the install and uninstall scripts without a console window.
+  runs the install and uninstall scripts and `sc.exe` without a console window.
 - `wixl` contains the Dockerfile of the image with wixl, built from a pinned msitools commit, and the mingw-w64
   compiler that builds the custom action DLLs.
 - `chocolatey` contains a [Chocolatey](https://docs.chocolatey.org/en-us/) project.

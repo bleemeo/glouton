@@ -6,15 +6,16 @@
 # docker build -t glouton-wixl packaging/windows/wixl
 #
 # msitools is built from a pinned commit of its main branch because the last release
-# (0.106) lacks features our installer needs: WixUI_InstallDir dialogs, SetProperty
-# and util:ServiceConfig. Switch to a released version once one ships with them.
+# (0.106) lacks features our installer needs: WixUI_InstallDir dialogs and SetProperty.
+# Switch to a released version once one ships with them.
 #
 # hide-target.patch makes wixl honour CustomAction/@HideTarget, which keeps the
 # registration key out of the MSI logs. Drop it once upstream supports it.
 #
-# signature-table.patch makes wixl write the Signature table, even empty, when there are
-# searches (AppSearch), like WiX. Without it, the AppSearch of the InstallDir registry
-# search fails with error 2228 on Windows. Drop it once upstream does the same.
+# empty-tables.patch makes wixl write two tables even empty, like WiX: Signature when there
+# are searches (AppSearch), without which the AppSearch of the InstallDir registry search
+# fails with error 2228 on Windows, and ListBox with the UI, without which a repair from the
+# UI fails with error 2205. Drop it once upstream does the same.
 #
 # The base image is pinned by digest so the toolchain building wixl only changes with a commit.
 #
@@ -41,10 +42,10 @@ RUN git init /src && \
     git checkout FETCH_HEAD && \
     git submodule update --init --recursive --depth 1
 
-COPY hide-target.patch signature-table.patch /
+COPY hide-target.patch empty-tables.patch /
 
 RUN cd /src && \
-    git apply /hide-target.patch /signature-table.patch && \
+    git apply /hide-target.patch /empty-tables.patch && \
     meson setup build --prefix=/usr && \
     ninja -C build && \
     DESTDIR=/out ninja -C build install

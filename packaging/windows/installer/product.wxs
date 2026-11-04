@@ -1,5 +1,5 @@
 ﻿<!-- Built with wixl (GNOME msitools), which needs the WiX v3 document layout: <Product> root, TARGETDIR tree, one ComponentGroup per directory. -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 	<Product Id="*" Name="Glouton" Language="1033" Version="$(var.Version)" Manufacturer="Bleemeo" UpgradeCode="9A2085DA-6D2E-4D89-938C-625F94EEE312">
 		<Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
 		<MajorUpgrade AllowDowngrades="no" AllowSameVersionUpgrades="no" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
@@ -52,10 +52,8 @@
 				<RegistryValue Root="HKLM" Key="Software\Bleemeo\Glouton" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
 
 				<!-- Create the Glouton service -->
+				<!-- The failure actions are set by the ServiceFailureActions custom action -->
 				<ServiceInstall Id="InstallGloutonService" Name="glouton" DisplayName="Glouton monitoring agent" Description="Bleemeo monitoring agent for servers, containers, and applications" Vital="yes" Account="NT AUTHORITY\LocalService" Interactive="no" ErrorControl="normal" Start="auto" Type="ownProcess">
-
-					<!-- wixl turns this into a "sc.exe failure" custom action -->
-					<util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="60" />
 
 					<!-- glouton depends on Windows Management Instrumentation Service Provider -->
 					<ServiceDependency Id="wmiApSrv" />
@@ -100,7 +98,7 @@
 		<SetProperty Id="EXPLOREREXE" Value="[WindowsFolder]explorer.exe" Before="CostFinalize" />
 		<CustomAction Id="OpenDashboard" Property="EXPLOREREXE" ExeCommand="http://localhost:8015" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
-		<!-- The scripts are run without a console window by quiet_exec.dll, built from customaction/quiet_exec.c by
+		<!-- The scripts and sc.exe are run without a console window by quiet_exec.dll, built from customaction/quiet_exec.c by
 		     generate_installer.sh, which replaces the WixQuietExec of WiX. Its CustomActionData is the command line,
 		     set after CostFinalize, which resolves [INSTALLFOLDER] -->
 		<Binary Id="QuietExecDll" SourceFile="$(var.AssetsPath)quiet_exec.dll" />
@@ -124,6 +122,11 @@
 		<SetProperty Id="PostInstall" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]post_install.ps1&quot; [AutoUpdateArg] &quot;[INSTALLFOLDER]&quot;" After="CostFinalize" />
 		<CustomAction Id="PostInstall" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
+		<!-- Restart the service 60 s after each failure. wixl turns util:ServiceConfig into sc.exe run from a property,
+		     whose console window flashes, so sc.exe is run by quiet_exec.dll too -->
+		<SetProperty Id="ServiceFailureActions" Value="&quot;[System64Folder]sc.exe&quot; failure glouton reset= 0 actions= restart/60000/restart/60000/restart/60000" After="CostFinalize" />
+		<CustomAction Id="ServiceFailureActions" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="check" />
+
 		<!-- Pre uninstall script -->
 		<SetProperty Id="PreUninstall" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]pre_uninstall.ps1&quot;" After="CostFinalize" />
 		<CustomAction Id="PreUninstall" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
@@ -138,6 +141,10 @@
 			<Custom Action="WriteCredentials" After="InstallFiles" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
 			<Custom Action="WriteCredentialsCommit" After="WriteCredentials" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
 			<Custom Action="PostInstall" After="WriteCredentialsCommit" Condition="NOT _UNINSTALL" />
+			<!-- When the service is installed or reinstalled. wixl drops a $ that isn't followed by ( or $, and the
+			     default VersionNT condition of a standard action named in After, which is set again -->
+			<Custom Action="ServiceFailureActions" After="InstallServices" Condition="$$GloutonExecutable&gt;2" />
+			<InstallServices Condition="VersionNT" />
 
 			<Custom Action="PreUninstall" After="InstallInitialize" Condition="_UNINSTALL" />
 		</InstallExecuteSequence>
