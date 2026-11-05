@@ -194,3 +194,48 @@ func TestRunErrorHasFullStderr(t *testing.T) {
 		t.Errorf("Run() error %v does not wrap the exit error", err)
 	}
 }
+
+// TestRunDoesNotWaitForLeftoverProcess checks Run returns soon after its deadline even when a
+// process started by the command outlives it and keeps its output open, like the command sudo
+// runs when sudo is killed.
+func TestRunDoesNotWaitForLeftoverProcess(t *testing.T) {
+	t.Parallel()
+
+	runner := &Runner{hostRootPath: "/", waitDelay: 200 * time.Millisecond}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+
+	_, err := runner.Run(ctx, Option{}, "sh", "-c", "sleep 3; true")
+	if err == nil {
+		t.Error("Run() = nil, want an error as the command was killed")
+	}
+
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("Run() returned after %s, want shortly after the 500ms deadline", elapsed)
+	}
+}
+
+// TestRunSuccessWithLeftoverProcess checks a command that succeeded is still a success when a
+// process it started in the background keeps its output open: Run stops waiting for it.
+func TestRunSuccessWithLeftoverProcess(t *testing.T) {
+	t.Parallel()
+
+	runner := &Runner{hostRootPath: "/", waitDelay: 200 * time.Millisecond}
+	start := time.Now()
+
+	out, err := runner.Run(t.Context(), Option{}, "sh", "-c", "sleep 3 & echo done")
+	if err != nil {
+		t.Errorf("Run() error = %v, want nil", err)
+	}
+
+	if string(out) != "done\n" {
+		t.Errorf("Run() output = %q, want %q", out, "done\n")
+	}
+
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("Run() returned after %s, want shortly after the command exited", elapsed)
+	}
+}
