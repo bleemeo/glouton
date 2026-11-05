@@ -2,9 +2,11 @@ import { Box, SimpleGrid, Text, VStack } from "@chakra-ui/react";
 import { useMemo } from "react";
 
 import { usePromQLRange } from "../api/hooks";
+import type { Service } from "../api/types";
 import { formatBytes, formatNumber, formatPercent } from "./format";
 import { lastValue, samplesOf } from "./promql";
 import { keyMetricsFor, type ServiceKeyMetric } from "./keyMetricsCatalog";
+import { serviceMetricSelector } from "./serviceSelectors";
 import { Sparkline } from "./Sparkline";
 
 // Range used for the sparkline + current value (last sample within the
@@ -29,11 +31,12 @@ function formatValue(metric: ServiceKeyMetric, v: number | null): string {
 }
 
 type Props = {
-  serviceName: string;
+  service: Service;
 };
 
-export function ServiceKeyMetrics({ serviceName }: Props) {
-  const metrics = keyMetricsFor(serviceName);
+export function ServiceKeyMetrics({ service }: Props) {
+  const metrics = keyMetricsFor(service.name);
+  const selector = serviceMetricSelector(service);
 
   if (metrics.length === 0) {
     // The service type doesn't have a curated key-metric set; nothing
@@ -53,21 +56,23 @@ export function ServiceKeyMetrics({ serviceName }: Props) {
       </Text>
       <SimpleGrid columns={{ base: 1, sm: metrics.length > 2 ? 3 : 2 }} gap="2">
         {metrics.map((m) => (
-          <MetricCard key={m.metric} metric={m} />
+          <MetricCard key={m.metric} metric={m} selector={selector} />
         ))}
       </SimpleGrid>
     </VStack>
   );
 }
 
-function MetricCard({ metric }: { metric: ServiceKeyMetric }) {
-  // Glouton's per-service metrics are already scoped to a single
-  // service (one input per service instance), so a bare metric name
-  // is all that's needed — no {service="..."} selector required.
-  const baseQuery = metric.metric;
-  // For counters we want a per-second rate. The [1m] window matches
-  // glouton's typical scrape interval and stays cheap.
-  const query = metric.format === "rate" ? `rate(${baseQuery}[1m])` : baseQuery;
+function MetricCard({
+  metric,
+  selector,
+}: {
+  metric: ServiceKeyMetric;
+  selector: string;
+}) {
+  // Glouton stores counters as per-second values already, so every
+  // metric is read as is, including the "rate" ones.
+  const query = `${metric.metric}${selector}`;
 
   const res = usePromQLRange(query, RANGE_SECONDS, STEP_SECONDS);
   const series = res.data?.data?.result?.[0];

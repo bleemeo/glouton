@@ -26,8 +26,11 @@ import (
 	"time"
 
 	"github.com/bleemeo/glouton/discovery"
+	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/threshold"
 	"github.com/bleemeo/glouton/types"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 const (
@@ -301,5 +304,66 @@ func TestServicesNilDB(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("Services() status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
+// TestServiceFromDiscovery checks that the service instance is returned: the web UI needs it to
+// tell apart two services of the same type in its queries.
+func TestServiceFromDiscovery(t *testing.T) {
+	t.Parallel()
+
+	got := serviceFromDiscovery(discovery.Service{
+		Name:            "redis",
+		Instance:        "redis-cache",
+		ContainerID:     "1234",
+		IPAddress:       "172.17.0.2",
+		ListenAddresses: []facts.ListenAddress{{NetworkFamily: "tcp", Address: "172.17.0.2", Port: 6379}},
+		ExePath:         "/usr/local/bin/redis-server",
+		Active:          true,
+	})
+
+	want := &Service{
+		Name:            "redis",
+		Instance:        "redis-cache",
+		ContainerID:     "1234",
+		IPAddress:       "172.17.0.2",
+		ListenAddresses: []string{"172.17.0.2:6379"},
+		ExePath:         "/usr/local/bin/redis-server",
+		Active:          true,
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("serviceFromDiscovery() mismatch (-want +got):\n%s", diff)
+	}
+
+	body, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var decoded map[string]any
+
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if decoded["instance"] != "redis-cache" {
+		t.Errorf("JSON instance = %v, want %q", decoded["instance"], "redis-cache")
+	}
+
+	// A host service has no instance: the field is still sent, empty.
+	body, err = json.Marshal(serviceFromDiscovery(discovery.Service{Name: "nginx"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decoded = nil
+
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if v, ok := decoded["instance"]; !ok || v != "" {
+		t.Errorf("JSON instance = %v (present: %v), want an empty string", v, ok)
 	}
 }

@@ -136,7 +136,10 @@ type Process struct {
 }
 
 type Service struct {
-	Name              string   `json:"name"`
+	Name string `json:"name"`
+	// Instance tells apart two services of the same type, e.g. the container name.
+	// It's empty for a service running on the host.
+	Instance          string   `json:"instance"`
 	ContainerID       string   `json:"containerId"`
 	IPAddress         string   `json:"ipAddress"`
 	ListenAddresses   []string `json:"listenAddresses"`

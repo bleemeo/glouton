@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/bleemeo/glouton/config"
+	"github.com/bleemeo/glouton/discovery"
 	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/logger"
 	"github.com/bleemeo/glouton/types"
@@ -404,20 +405,7 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 
 	for _, service := range services {
 		if !isActive || service.Active {
-			netAddrs := []string{}
-
-			for _, addr := range service.ListenAddresses {
-				netAddrs = append(netAddrs, addr.String())
-			}
-
-			s := &Service{
-				Name:            service.Name,
-				ContainerID:     service.ContainerID,
-				IPAddress:       service.IPAddress,
-				ListenAddresses: netAddrs,
-				ExePath:         service.ExePath,
-				Active:          service.Active,
-			}
+			s := serviceFromDiscovery(service)
 
 			metrics, err := d.api.DB.Metrics(map[string]string{types.LabelName: types.MetricServiceStatus, types.LabelService: service.Name, types.LabelServiceInstance: service.Instance})
 			if err != nil {
@@ -446,6 +434,25 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 	err = render.RenderList(w, r, servicesRes)
 	if err != nil {
 		logger.V(2).Printf("Can not render error: %v", err)
+	}
+}
+
+// serviceFromDiscovery converts a discovered service to its API model, without its status.
+func serviceFromDiscovery(service discovery.Service) *Service {
+	netAddrs := make([]string, 0, len(service.ListenAddresses))
+
+	for _, addr := range service.ListenAddresses {
+		netAddrs = append(netAddrs, addr.String())
+	}
+
+	return &Service{
+		Name:            service.Name,
+		Instance:        service.Instance,
+		ContainerID:     service.ContainerID,
+		IPAddress:       service.IPAddress,
+		ListenAddresses: netAddrs,
+		ExePath:         service.ExePath,
+		Active:          service.Active,
 	}
 }
 
