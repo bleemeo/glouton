@@ -38,9 +38,9 @@ export function ServiceKeyMetrics({ service }: Props) {
   const metrics = keyMetricsFor(service.name);
   const selector = serviceMetricSelector(service);
 
-  if (metrics.length === 0) {
-    // The service type doesn't have a curated key-metric set; nothing
-    // sensible to show.
+  if (metrics.length === 0 || selector === null) {
+    // The service type doesn't have a curated key-metric set, or the
+    // service has no metric yet; nothing sensible to show.
     return null;
   }
 
@@ -72,7 +72,8 @@ function MetricCard({
 }) {
   // Glouton stores counters as per-second values already, so every
   // metric is read as is, including the "rate" ones.
-  const query = `${metric.metric}${selector}`;
+  const selected = `${metric.metric}${selector}`;
+  const query = metric.sum ? `sum(${selected})` : selected;
 
   const res = usePromQLRange(query, RANGE_SECONDS, STEP_SECONDS);
   const series = res.data?.data?.result?.[0];

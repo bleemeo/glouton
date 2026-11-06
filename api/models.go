@@ -147,6 +147,10 @@ type Service struct {
 	Active            bool     `json:"active"`
 	Status            float64  `json:"status"`
 	StatusDescription *string  `json:"statusDescription,omitempty"`
+	// MetricItems lists the item label values of the service's own metrics (redis_memory,
+	// haproxy_act...), "" standing for metrics without item. The web UI selects the
+	// service's series with them: metrics only carry the service as annotations.
+	MetricItems []string `json:"metricItems"`
 }
 
 func (s *Service) Render(_ http.ResponseWriter, _ *http.Request) error {

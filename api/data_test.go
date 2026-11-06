@@ -330,6 +330,7 @@ func TestServiceFromDiscovery(t *testing.T) {
 		ListenAddresses: []string{"172.17.0.2:6379"},
 		ExePath:         "/usr/local/bin/redis-server",
 		Active:          true,
+		MetricItems:     []string{},
 	}
 
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -365,5 +366,58 @@ func TestServiceFromDiscovery(t *testing.T) {
 
 	if v, ok := decoded["instance"]; !ok || v != "" {
 		t.Errorf("JSON instance = %v (present: %v), want an empty string", v, ok)
+	}
+}
+
+type fakeServiceMetric struct {
+	labels      map[string]string
+	annotations types.MetricAnnotations
+}
+
+func (m fakeServiceMetric) Labels() map[string]string                          { return m.labels }
+func (m fakeServiceMetric) Annotations() types.MetricAnnotations               { return m.annotations }
+func (m fakeServiceMetric) Points(time.Time, time.Time) ([]types.Point, error) { return nil, nil }
+func (m fakeServiceMetric) LastPointReceivedAt() time.Time                     { return time.Time{} }
+
+// TestServiceMetricItems checks that each service gets the items of its own metrics, found
+// through their annotations, so the web UI can select them without guessing.
+func TestServiceMetricItems(t *testing.T) {
+	t.Parallel()
+
+	metric := func(name, item, service, instance string) types.Metric {
+		labels := map[string]string{types.LabelName: name}
+		if item != "" {
+			labels[types.LabelItem] = item
+		}
+
+		return fakeServiceMetric{
+			labels:      labels,
+			annotations: types.MetricAnnotations{ServiceName: service, ServiceInstance: instance},
+		}
+	}
+
+	got := serviceMetricItems([]types.Metric{
+		// A host service: its metrics have no item.
+		metric("nginx_requests", "", "nginx", ""),
+		metric("nginx_connections_active", "", "nginx", ""),
+		// Two instances of a service, with metrics split per sub-item.
+		metric("haproxy_act", "web_be1", "haproxy", "web"),
+		metric("haproxy_act", "web_be2", "haproxy", "web"),
+		metric("haproxy_act", "be1", "haproxy", ""),
+		// service_status has no item even for a service with an instance: it must not add "".
+		metric(types.MetricServiceStatus, "", "haproxy", "web"),
+		// Metrics of no service are ignored.
+		metric("cpu_used", "", "", ""),
+		metric("container_cpu_used", "web", "", ""),
+	})
+
+	want := map[discovery.NameInstance][]string{
+		{Name: "nginx", Instance: ""}:      {""},
+		{Name: "haproxy", Instance: "web"}: {"web_be1", "web_be2"},
+		{Name: "haproxy", Instance: ""}:    {"be1"},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("serviceMetricItems() mismatch (-want +got):\n%s", diff)
 	}
 }

@@ -2,8 +2,8 @@
 // service drawer. Each name must be one Glouton emits for that service
 // by default (agent/metric-filter/metric.go, checked by
 // TestKeyMetricsCatalogNames) and have a single series per service
-// instance. If a metric is not present for a given install, the
-// corresponding card silently doesn't render.
+// instance, unless `sum` is set. If a metric is not present for a given
+// install, the corresponding card silently doesn't render.
 
 export type ServiceKeyMetric = {
   // PromQL metric name (without the service filter, which is added at
@@ -14,6 +14,9 @@ export type ServiceKeyMetric = {
   // How to format the value. "rate" is for metrics Glouton already
   // stores per second: it only adds the "/s" unit.
   format: "percent" | "bytes" | "count" | "rate";
+  // The metric has one series per sub-item of the service (e.g. per
+  // haproxy proxy): the card shows their sum.
+  sum?: boolean;
   // Optional Y-axis cap for the sparkline (only useful for bounded
   // metrics like memory used %).
   yMax?: number;
@@ -171,6 +174,24 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
       label: "Reads/s",
       format: "rate",
       color: ACCENT_VIOLET,
+    },
+  ],
+  haproxy: [
+    // Split per proxy. Only backends report act and qcur, so their sum
+    // doesn't count frontends a second time.
+    {
+      metric: "haproxy_act",
+      label: "Active servers",
+      format: "count",
+      sum: true,
+      color: ACCENT_GREEN,
+    },
+    {
+      metric: "haproxy_qcur",
+      label: "Queued requests",
+      format: "count",
+      sum: true,
+      color: "#F59E0B",
     },
   ],
   memcached: [

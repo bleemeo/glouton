@@ -18,8 +18,10 @@ package api
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -400,12 +402,30 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	allMetrics, err := d.api.DB.Metrics(map[string]string{})
+	if err != nil {
+		logger.V(2).Printf("Can not retrieve services: %v", err)
+
+		err := render.Render(w, r, ErrInternalServerError(errServices))
+		if err != nil {
+			logger.V(2).Printf("Can not render error: %v", err)
+		}
+
+		return
+	}
+
+	metricItems := serviceMetricItems(allMetrics)
+
 	services, _ := d.api.Discovery.GetLatestDiscovery()
 	servicesRes := []render.Renderer{}
 
 	for _, service := range services {
 		if !isActive || service.Active {
 			s := serviceFromDiscovery(service)
+
+			if items, ok := metricItems[discovery.NameInstance{Name: service.Name, Instance: service.Instance}]; ok {
+				s.MetricItems = items
+			}
 
 			metrics, err := d.api.DB.Metrics(map[string]string{types.LabelName: types.MetricServiceStatus, types.LabelService: service.Name, types.LabelServiceInstance: service.Instance})
 			if err != nil {
@@ -453,7 +473,44 @@ func serviceFromDiscovery(service discovery.Service) *Service {
 		ListenAddresses: netAddrs,
 		ExePath:         service.ExePath,
 		Active:          service.Active,
+		MetricItems:     []string{},
 	}
+}
+
+// serviceMetricItems returns, for each service, the sorted item label values of its metrics.
+// A metric belongs to the service named in its annotations, the link Bleemeo uses too:
+// service metrics don't carry the service as labels. service_status is left out,
+// it's selected by its service and service_instance labels.
+func serviceMetricItems(metrics []types.Metric) map[discovery.NameInstance][]string {
+	itemSets := make(map[discovery.NameInstance]map[string]struct{})
+
+	for _, metric := range metrics {
+		annotations := metric.Annotations()
+		if annotations.ServiceName == "" {
+			continue
+		}
+
+		labels := metric.Labels()
+		if labels[types.LabelName] == types.MetricServiceStatus {
+			continue
+		}
+
+		key := discovery.NameInstance{Name: annotations.ServiceName, Instance: annotations.ServiceInstance}
+
+		if itemSets[key] == nil {
+			itemSets[key] = make(map[string]struct{})
+		}
+
+		itemSets[key][labels[types.LabelItem]] = struct{}{}
+	}
+
+	result := make(map[discovery.NameInstance][]string, len(itemSets))
+
+	for key, set := range itemSets {
+		result[key] = slices.Sorted(maps.Keys(set))
+	}
+
+	return result
 }
 
 // AgentInformation returns some information about agent registration to Bleemeo Cloud.
