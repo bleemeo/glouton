@@ -589,6 +589,29 @@ type MQTTReloadState interface {
 	PendingMessagesCount() int
 }
 
+// MQTTConnectionStatus describes the attempts to connect to an MQTT broker. It tells
+// when the client last tried to connect and when it will try again, which is what
+// matters when the connection stays down.
+type MQTTConnectionStatus struct {
+	// LastAttemptAt is when the last finished attempt to connect started.
+	// It's zero when no attempt finished yet.
+	LastAttemptAt time.Time
+	// LastAttemptErr is why the last finished attempt failed. It's nil when it succeeded.
+	LastAttemptErr error
+	// AttemptInProgress is true while an attempt to connect is running.
+	AttemptInProgress bool
+	// ConnectionLostAt is when the last established connection was lost, and
+	// ConnectionLostErr why. ConnectionLostAt is zero when no connection was lost yet.
+	ConnectionLostAt  time.Time
+	ConnectionLostErr error
+	// NextAttemptAt is the earliest date of the next attempt to connect, not
+	// taking DisabledUntil into account. It's zero when no attempt is planned:
+	// the connection is established, or an attempt is in progress.
+	NextAttemptAt time.Time
+	// DisabledUntil is the date until which no attempt to connect is made.
+	DisabledUntil time.Time
+}
+
 // Message contains all information to send a message to MQTT.
 type Message struct {
 	Token   paho.Token

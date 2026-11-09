@@ -247,6 +247,7 @@ type MQTTClient interface {
 	LastReport() time.Time
 	Disable(until time.Time)
 	DisabledUntil() time.Time
+	ConnectionStatus() types.MQTTConnectionStatus
 	Disconnect(timeout time.Duration)
 	ForceReconnect()
 }

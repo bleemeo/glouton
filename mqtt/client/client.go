@@ -62,7 +62,10 @@ const (
 	maxReconnectSpread = 15 * time.Second
 )
 
-var ErrPayloadTooLarge = errors.New("payload is too large")
+var (
+	ErrPayloadTooLarge   = errors.New("payload is too large")
+	errConnectionTimeout = errors.New("timed out waiting for the broker to accept the connection")
+)
 
 type Client struct {
 	opts           Options
@@ -79,6 +82,14 @@ type Client struct {
 	consecutiveErrors   int
 	lastReport          time.Time
 	disabledUntil       time.Time
+
+	// Those fields describe the attempts to connect, see ConnectionStatus().
+	lastAttemptAt     time.Time
+	lastAttemptErr    error
+	attemptInProgress bool
+	connectionLostAt  time.Time
+	connectionLostErr error
+	nextAttemptAt     time.Time
 }
 
 type Options struct {
@@ -238,7 +249,46 @@ func isAuthenticationError(err error) bool {
 func (c *Client) onConnectionLost(err error) {
 	logger.Printf("%s MQTT connection lost: %v", c.opts.ID, err)
 
+	c.l.Lock()
+	c.connectionLostAt = time.Now()
+	c.connectionLostErr = err
+	c.l.Unlock()
+
 	c.connectionLost <- nil
+}
+
+// attemptStarted records that an attempt to connect is running.
+func (c *Client) attemptStarted() {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	c.attemptInProgress = true
+	c.nextAttemptAt = time.Time{}
+}
+
+// attemptFinished records the outcome of the attempt to connect started at startedAt.
+// nextAttemptAt is when the next attempt may start, it's ignored when the attempt succeeded.
+func (c *Client) attemptFinished(startedAt time.Time, err error, nextAttemptAt time.Time) {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	c.lastAttemptAt = startedAt
+	c.lastAttemptErr = err
+	c.attemptInProgress = false
+
+	if err == nil {
+		c.nextAttemptAt = time.Time{}
+	} else {
+		c.nextAttemptAt = nextAttemptAt
+	}
+}
+
+// setNextAttempt records when the next attempt to connect may start.
+func (c *Client) setNextAttempt(nextAttemptAt time.Time) {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	c.nextAttemptAt = nextAttemptAt
 }
 
 func (c *Client) connectionManager(ctx context.Context) { //nolint:maintidx
@@ -290,7 +340,8 @@ mainLoop:
 			}
 
 			if length == 0 || time.Since(lastConnectionTimes[length-1]) > currentConnectDelay {
-				lastConnectionTimes = append(lastConnectionTimes, time.Now())
+				attemptAt := time.Now()
+				lastConnectionTimes = append(lastConnectionTimes, attemptAt)
 
 				if len(lastConnectionTimes) > 20 {
 					lastConnectionTimes = lastConnectionTimes[len(lastConnectionTimes)-20:]
@@ -310,9 +361,13 @@ mainLoop:
 					}
 				}
 
+				c.attemptStarted()
+
 				mqtt, err := c.setupMQTT(ctx)
 				if err != nil {
-					delay := currentConnectDelay - time.Since(lastConnectionTimes[len(lastConnectionTimes)-1])
+					c.attemptFinished(attemptAt, err, attemptAt.Add(currentConnectDelay))
+
+					delay := currentConnectDelay - time.Since(attemptAt)
 					logger.V(1).Printf("Unable to connect to %s MQTT (retry in %v): %v", c.opts.ID, delay, err)
 
 					continue
@@ -339,11 +394,18 @@ mainLoop:
 				}
 
 				if token.Error() != nil || connectionTimeout {
-					delay := currentConnectDelay - time.Since(lastConnectionTimes[len(lastConnectionTimes)-1])
+					err := token.Error()
+					if err == nil {
+						err = errConnectionTimeout
+					}
 
-					logger.V(1).Printf("Unable to connect to %s MQTT (retry in %v): %v", c.opts.ID, delay, token.Error())
+					c.attemptFinished(attemptAt, err, attemptAt.Add(currentConnectDelay))
 
-					if isAuthenticationError(token.Error()) && c.opts.AuthenticationErrorHandler != nil {
+					delay := currentConnectDelay - time.Since(attemptAt)
+
+					logger.V(1).Printf("Unable to connect to %s MQTT (retry in %v): %v", c.opts.ID, delay, err)
+
+					if isAuthenticationError(err) && c.opts.AuthenticationErrorHandler != nil {
 						c.opts.AuthenticationErrorHandler(ctx)
 					}
 
@@ -354,6 +416,8 @@ mainLoop:
 					c.l.Lock()
 					c.mqtt = mqtt
 					c.l.Unlock()
+
+					c.attemptFinished(attemptAt, nil, time.Time{})
 
 					logger.Printf("%s MQTT connection established", c.opts.ID)
 				}
@@ -403,11 +467,15 @@ mainLoop:
 				spread := delay.JitterMs(maxReconnectSpread/2, 1)
 				logger.V(2).Printf("Reconnecting to %s MQTT in %v", c.opts.ID, spread)
 
+				c.setNextAttempt(time.Now().Add(spread))
+
 				select {
 				case <-time.After(spread):
 				case <-ctx.Done():
 				}
 			} else if length > 0 {
+				c.setNextAttempt(lastConnectionTimes[length-1].Add(currentConnectDelay))
+
 				delay := currentConnectDelay - time.Since(lastConnectionTimes[len(lastConnectionTimes)-1])
 				if delay > 0 {
 					logger.V(1).Printf("Retry to connection to %s MQTT in %v", c.opts.ID, delay)
@@ -575,6 +643,12 @@ func (c *Client) DiagnosticArchive(_ context.Context, archive types.ArchiveWrite
 		ConsecutiveErrors   int
 		LastReport          time.Time
 		DisabledUntil       time.Time
+		LastAttemptAt       time.Time
+		LastAttemptError    string
+		AttemptInProgress   bool
+		ConnectionLostAt    time.Time
+		ConnectionLostError string
+		NextAttemptAt       time.Time
 	}{
 		ConnectionOpen:      c.isConnectionOpen(),
 		PendingMessageCount: c.opts.ReloadState.PendingMessagesCount(),
@@ -583,12 +657,27 @@ func (c *Client) DiagnosticArchive(_ context.Context, archive types.ArchiveWrite
 		ConsecutiveErrors:   c.consecutiveErrors,
 		LastReport:          c.lastReport,
 		DisabledUntil:       c.disabledUntil,
+		LastAttemptAt:       c.lastAttemptAt,
+		LastAttemptError:    errorString(c.lastAttemptErr),
+		AttemptInProgress:   c.attemptInProgress,
+		ConnectionLostAt:    c.connectionLostAt,
+		ConnectionLostError: errorString(c.connectionLostErr),
+		NextAttemptAt:       c.nextAttemptAt,
 	}
 
 	enc := json.NewEncoder(file)
 	enc.SetIndent("", "  ")
 
 	return enc.Encode(obj)
+}
+
+// errorString returns the message of err, or an empty string when err is nil.
+func errorString(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return err.Error()
 }
 
 // LastReport returns the date of last acknowledgment received.
@@ -642,6 +731,22 @@ func (c *Client) DisabledUntil() time.Time {
 	defer c.l.Unlock()
 
 	return c.disabledUntil
+}
+
+// ConnectionStatus tells when the client last tried to connect and when it will try again.
+func (c *Client) ConnectionStatus() types.MQTTConnectionStatus {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	return types.MQTTConnectionStatus{
+		LastAttemptAt:     c.lastAttemptAt,
+		LastAttemptErr:    c.lastAttemptErr,
+		AttemptInProgress: c.attemptInProgress,
+		ConnectionLostAt:  c.connectionLostAt,
+		ConnectionLostErr: c.connectionLostErr,
+		NextAttemptAt:     c.nextAttemptAt,
+		DisabledUntil:     c.disabledUntil,
+	}
 }
 
 func (c *Client) Disconnect(timeout time.Duration) {
