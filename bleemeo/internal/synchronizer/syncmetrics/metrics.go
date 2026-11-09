@@ -62,6 +62,9 @@ var (
 	errIgnore         = errors.New("metric registration fail but can be ignored (because it registration will be retried automatically)")
 	errAttemptToSpoof = errors.New("attempt to spoof another agent (or missing label)")
 	errNotImplemented = errors.New("not implemented")
+	// errLimitReached is returned for a metric of an agent the API refused a metric of with "Too
+	// many metrics" during this registration: the metric isn't sent.
+	errLimitReached = errors.New("the agent reached its metric limit")
 )
 
 type needRegisterError struct {
@@ -978,6 +981,14 @@ type metricRegisterer struct {
 	needReregisterMetrics []gloutonTypes.Metric
 	// Metric that should be re-tried (likely because they depend on another metric)
 	retryMetrics []gloutonTypes.Metric
+	// limitReached holds the agents the API refused a metric of with "Too many metrics": the
+	// limit is per agent, so their other metrics aren't created nor activated until the next
+	// registration.
+	limitReached map[string]bool
+	// customLimitCapReached ends the registration after too many "Too many non standard
+	// metrics" refusals. The remaining metrics are tried on the next synchronization, which
+	// is requested right away.
+	customLimitCapReached bool
 
 	regCountBeforeUpdate int
 	registerFailCount    int
@@ -1007,6 +1018,7 @@ func newMetricRegisterer(s *syncMetricsExecution, apiClient types.MetricClient) 
 		regCountBeforeUpdate:    30,
 		needReregisterMetrics:   make([]gloutonTypes.Metric, 0),
 		retryMetrics:            make([]gloutonTypes.Metric, 0),
+		limitReached:            make(map[string]bool),
 	}
 }
 
@@ -1046,6 +1058,11 @@ func (mr *metricRegisterer) registerMetrics(ctx context.Context, localMetrics []
 		}
 
 		failedRegistrations = append(failedRegistrations, failedRegistration)
+	}
+
+	if mr.customLimitCapReached {
+		// The metrics not tried yet are tried on the next synchronization.
+		minRetryAt = now
 	}
 
 	mr.s.l.Lock()
@@ -1137,6 +1154,10 @@ func (mr *metricRegisterer) do(ctx context.Context, localMetrics []gloutonTypes.
 		if err := mr.doOnePass(ctx, currentList, state); err != nil {
 			return err
 		}
+
+		if mr.customLimitCapReached {
+			break
+		}
 	}
 
 	return mr.pendingErr
@@ -1166,6 +1187,21 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 		}
 
 		err := mr.metricRegisterAndUpdateOne(ctx, metric)
+		if errors.Is(err, errLimitReached) {
+			// Recorded without asking the API. A previous failure keeps its kind: a metric
+			// refused as a custom metric would be refused again once the agent is under its limit.
+			if !hadPreviousFailure {
+				registration.LastFailKind = bleemeoTypes.FailureTooManyStandardMetrics
+			}
+
+			// The metric is still there: its failure mustn't expire.
+			registration.LastFailAt = mr.s.now()
+			registration.LabelsText = key
+			mr.failedRegistrationByKey[key] = registration
+
+			continue
+		}
+
 		if err != nil && errors.Is(err, types.ErrRetryLater) && state < metricPassRetry {
 			mr.retryMetrics = append(mr.retryMetrics, metric)
 
@@ -1199,15 +1235,32 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 				mr.s.retryableMetricFailure[registration.LastFailKind] = false
 				mr.s.l.Unlock()
 
+				if registration.LastFailKind == bleemeoTypes.FailureTooManyStandardMetrics {
+					// The agent's other metrics are no longer sent during this registration
+					// (see markLimitReached): that's one refusal per agent, it isn't counted.
+					continue
+				}
+
 				mr.registerFailCount++
 				// Normally retry for them is correctly handled by mr.s.retryableMetricFailure
 				// but if we have way too much, abort with an error. This avoid issue where a Glouton
 				// would try to register thousands of metrics and fail for all of thems.
+				// TODO: once the API exposes the standard metric names, record the custom metrics
+				// not tried yet as too-many-custom-metrics after the first refusal, like the total
+				// limit.
 				if mr.registerFailCount > 100 {
+					if registration.LastFailKind == bleemeoTypes.FailureTooManyCustomMetrics {
+						// Reaching the custom metric limit isn't a failure of the synchronization:
+						// the other metrics are tried on the next one.
+						mr.customLimitCapReached = true
+
+						return nil
+					}
+
 					return err
 				}
 
-				time.Sleep(time.Duration(10*mr.registerFailCount) * time.Millisecond)
+				mr.s.sleep(time.Duration(10*mr.registerFailCount) * time.Millisecond)
 			} else if mr.pendingErr == nil {
 				mr.pendingErr = err
 
@@ -1216,7 +1269,7 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 					return err
 				}
 
-				time.Sleep(time.Duration(mr.unexpectedErrorCount/2) * time.Second)
+				mr.s.sleep(time.Duration(mr.unexpectedErrorCount/2) * time.Second)
 			}
 
 			continue
@@ -1248,6 +1301,9 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 	return ctx.Err()
 }
 
+// metricRegisterAndUpdateOne registers the metric, or activates it when it's registered but
+// deactivated and received points. It doesn't call the API for an agent which reached its metric
+// limit during this registration: it returns errLimitReached.
 func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metric gloutonTypes.Metric) error {
 	labels := metric.Labels()
 	annotations := metric.Annotations()
@@ -1255,13 +1311,23 @@ func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metr
 	remoteMetric, remoteFound := mr.registeredMetricsByKey[key]
 
 	if remoteFound {
-		result, err := mr.s.metricUpdateOne(ctx, mr.apiClient, metric, remoteMetric)
-		if err != nil {
-			return err
+		if mr.s.needActivation(metric, remoteMetric) {
+			if mr.limitReached[remoteMetric.AgentID] {
+				return errLimitReached
+			}
+
+			result, err := mr.s.activateMetric(ctx, mr.apiClient, remoteMetric)
+			if err != nil {
+				mr.markLimitReached(remoteMetric.AgentID, err)
+
+				return err
+			}
+
+			remoteMetric = result
 		}
 
-		mr.registeredMetricsByKey[key] = result
-		mr.registeredMetricsByUUID[result.ID] = result
+		mr.registeredMetricsByKey[key] = remoteMetric
+		mr.registeredMetricsByUUID[remoteMetric.ID] = remoteMetric
 		mr.doneAtLeastOne = true
 
 		return nil
@@ -1276,8 +1342,14 @@ func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metr
 		return err
 	}
 
+	if mr.limitReached[payload.AgentID] {
+		return errLimitReached
+	}
+
 	result, err := mr.apiClient.RegisterMetric(ctx, payload)
 	if err != nil {
+		mr.markLimitReached(payload.AgentID, err)
+
 		return err
 	}
 
@@ -1287,6 +1359,14 @@ func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metr
 	mr.doneAtLeastOne = true
 
 	return nil
+}
+
+// markLimitReached records that the agent reached its metric limit when the API refused its
+// metric with "Too many metrics": the limit is per agent, its other metrics are no longer sent.
+func (mr *metricRegisterer) markLimitReached(agentID string, err error) {
+	if types.IsBadRequest(err) && httpResponseToMetricFailureKind(types.APIErrorContent(err)) == bleemeoTypes.FailureTooManyStandardMetrics {
+		mr.limitReached[agentID] = true
+	}
 }
 
 func (s *syncMetricsExecution) prepareMetricPayload(
@@ -1398,42 +1478,41 @@ func (s *syncMetricsExecution) prepareMetricPayloadOtherAgent(payload *bleemeoap
 	return errIgnore
 }
 
-func (s *syncMetricsExecution) metricUpdateOne(ctx context.Context, apiClient types.MetricClient, metric gloutonTypes.Metric, remoteMetric bleemeoTypes.Metric) (bleemeoTypes.Metric, error) {
-	shouldMarkActive := false
+// needActivation returns whether the registered metric is deactivated and received points since
+// its deactivation: it must be marked active on the API.
+func (s *syncMetricsExecution) needActivation(metric gloutonTypes.Metric, remoteMetric bleemeoTypes.Metric) bool {
+	if remoteMetric.DeactivatedAt.IsZero() {
+		return false
+	}
 
-	if !remoteMetric.DeactivatedAt.IsZero() {
-		points, err := metric.Points(s.now().Add(-10*time.Minute), s.now())
-		if err != nil {
-			return remoteMetric, nil //nolint:nilerr // assume not seen, we don't re-activate this metric
-		}
+	points, err := metric.Points(s.now().Add(-10*time.Minute), s.now())
+	if err != nil || len(points) == 0 {
+		// Assume not seen, we don't re-activate this metric.
+		return false
+	}
 
-		if len(points) == 0 {
-			return remoteMetric, nil
-		}
+	maxTime := points[0].Time
 
-		maxTime := points[0].Time
-
-		for _, p := range points {
-			if p.Time.After(maxTime) {
-				maxTime = p.Time
-			}
-		}
-
-		if maxTime.After(remoteMetric.DeactivatedAt.Add(10 * time.Second)) {
-			logger.V(2).Printf("Mark active the metric %v (uuid %s)", remoteMetric.LabelsText, remoteMetric.ID)
-
-			shouldMarkActive = true
-			remoteMetric.DeactivatedAt = time.Time{}
+	for _, p := range points {
+		if p.Time.After(maxTime) {
+			maxTime = p.Time
 		}
 	}
 
-	if shouldMarkActive {
-		err := apiClient.SetMetricActive(ctx, remoteMetric.ID, true)
-		if err != nil && types.IsNotFound(err) {
-			return remoteMetric, needRegisterError{remoteMetric: remoteMetric}
-		} else if err != nil {
-			return remoteMetric, err
-		}
+	return maxTime.After(remoteMetric.DeactivatedAt.Add(10 * time.Second))
+}
+
+// activateMetric marks the metric active on the API.
+func (s *syncMetricsExecution) activateMetric(ctx context.Context, apiClient types.MetricClient, remoteMetric bleemeoTypes.Metric) (bleemeoTypes.Metric, error) {
+	logger.V(2).Printf("Mark active the metric %v (uuid %s)", remoteMetric.LabelsText, remoteMetric.ID)
+
+	remoteMetric.DeactivatedAt = time.Time{}
+
+	err := apiClient.SetMetricActive(ctx, remoteMetric.ID, true)
+	if err != nil && types.IsNotFound(err) {
+		return remoteMetric, needRegisterError{remoteMetric: remoteMetric}
+	} else if err != nil {
+		return remoteMetric, err
 	}
 
 	return remoteMetric, nil
