@@ -1394,7 +1394,7 @@ func Test_RebuildDefaultMetrics(t *testing.T) {
 
 	metricsMap := make(map[string]struct{})
 
-	metricFilter.rebuildServicesMetrics(services, metricsMap)
+	metricFilter.rebuildServicesMetrics(services, metricsMap, make(map[string]bool))
 
 	metricsNames := make([]string, 0, len(metricsMap))
 	for k := range metricsMap {
@@ -1462,6 +1462,7 @@ func Test_MergeMetricFilters(t *testing.T) {
 		denyList: map[labels.Matcher][]matcher.Matchers{
 			*labels.MustNewMatcher(labels.MatchEqual, types.LabelName, testMetricNo1): {mustMatchers(testMetricNo1)},
 		},
+		customMetrics: map[string]bool{},
 	}
 
 	cmpOpts := cmp.Options{cmp.AllowUnexported(Filter{}), cmpopts.IgnoreTypes(sync.Mutex{}), cmpopts.IgnoreFields(labels.Matcher{}, "re")}
@@ -1517,7 +1518,8 @@ func Test_MergeMetricFiltersMutation(t *testing.T) {
 			*labels.MustNewMatcher(labels.MatchEqual, types.LabelName, "m3"): {mustMatchers("m3")},
 			*labels.MustNewMatcher(labels.MatchEqual, types.LabelName, "m4"): {mustMatchers("m4")},
 		},
-		denyList: map[labels.Matcher][]matcher.Matchers{},
+		denyList:      map[labels.Matcher][]matcher.Matchers{},
+		customMetrics: map[string]bool{},
 	}
 
 	cmpOpts := cmp.Options{cmp.AllowUnexported(Filter{}), cmpopts.IgnoreTypes(sync.Mutex{}), cmpopts.IgnoreFields(labels.Matcher{}, "re")}
@@ -1604,4 +1606,56 @@ func Benchmark_MultipleFilters(b *testing.B) {
 			}
 		}
 	})
+}
+
+// TestIsCustomMetric checks the metrics created by the configuration are custom, the scraped
+// ones and the custom JMX and log metrics, and that the metrics of Glouton's collectors aren't.
+func TestIsCustomMetric(t *testing.T) {
+	t.Parallel()
+
+	metricFilter, err := New(config.Metric{IncludeDefaultMetrics: true}, false, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	services := []discovery.Service{
+		{
+			Name:        "myapplication",
+			ServiceType: discovery.CustomService,
+			Active:      true,
+			Config:      config.Service{JMXMetrics: []config.JmxMetric{{Name: "heap_size_mb"}}},
+		},
+	}
+
+	if err := metricFilter.RebuildDynamicLists(nil, services, nil, []string{"app_errors"}); err != nil {
+		t.Fatal(err)
+	}
+
+	otherFilter, _ := New(config.Metric{}, false, true, true)
+	merged := MergeMetricFilters(metricFilter, otherFilter)
+
+	tests := []struct {
+		labels map[string]string
+		want   bool
+	}{
+		{labels: map[string]string{types.LabelName: "cpu_used"}, want: false},
+		// Allowed by the configuration, but collected by Glouton.
+		{labels: map[string]string{types.LabelName: "mysql_commands_select"}, want: false},
+		{labels: map[string]string{types.LabelName: "process_cpu_seconds_total", types.LabelScrapeJob: "app"}, want: true},
+		{labels: map[string]string{types.LabelName: "requests", types.LabelScrapeInstance: "app:8080"}, want: true},
+		{labels: map[string]string{types.LabelName: "myapplication_heap_size_mb"}, want: true},
+		{labels: map[string]string{types.LabelName: "myapplication_heap_size_mb_status"}, want: true},
+		{labels: map[string]string{types.LabelName: "app_errors"}, want: true},
+		{labels: map[string]string{types.LabelName: "app_errors_status"}, want: true},
+	}
+
+	for _, tt := range tests {
+		if got := metricFilter.IsCustomMetric(tt.labels); got != tt.want {
+			t.Errorf("IsCustomMetric(%v) = %v, want %v", tt.labels, got, tt.want)
+		}
+
+		if got := merged.IsCustomMetric(tt.labels); got != tt.want {
+			t.Errorf("merged filter: IsCustomMetric(%v) = %v, want %v", tt.labels, got, tt.want)
+		}
+	}
 }

@@ -1163,6 +1163,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 				return !deleteAt.IsZero() && time.Since(deleteAt) < 5*time.Minute
 			},
 			IsMetricAllowed:            a.metricFilter.IsAllowedAndNotDeniedMap,
+			IsCustomMetric:             a.metricFilter.IsCustomMetric,
 			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
 		})

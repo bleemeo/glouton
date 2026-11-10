@@ -200,6 +200,7 @@ func (helper *syncTestHelper) initSynchronizer(t *testing.T) {
 		VSphereEndpointsInError:    func() map[string]bool { return map[string]bool{} },
 		IsContainerEnabled:         facts.ContainerFilter{}.ContainerEnabled,
 		IsMetricAllowed:            helper.isMetricAllowed,
+		IsCustomMetric:             func(map[string]string) bool { return false },
 		BlackboxScraperName:        helper.cfg.Blackbox.ScraperName,
 		LastMetricAnnotationChange: func() time.Time { return time.Time{} },
 		PushAppender:               model.NewBufferAppender(),

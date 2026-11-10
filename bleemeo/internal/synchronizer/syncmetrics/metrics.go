@@ -65,6 +65,10 @@ var (
 	// errLimitReached is returned for a metric of an agent the API refused a metric of with "Too
 	// many metrics" during this registration: the metric isn't sent.
 	errLimitReached = errors.New("the agent reached its metric limit")
+	// errCustomLimitReached is returned for a custom metric, created by the config files, of an
+	// agent the API refused a metric of with "Too many non standard metrics" during this
+	// registration: the metric isn't sent.
+	errCustomLimitReached = errors.New("the agent reached its custom metric limit")
 )
 
 type needRegisterError struct {
@@ -985,6 +989,11 @@ type metricRegisterer struct {
 	// limit is per agent, so their other metrics aren't created nor activated until the next
 	// registration.
 	limitReached map[string]bool
+	// customLimitReached holds the agents the API refused a metric of with "Too many non standard
+	// metrics": their other custom metrics, created by the config files, aren't created nor
+	// activated until the next registration. The metrics of Glouton's collectors are still sent:
+	// the API counts most of them as standard.
+	customLimitReached map[string]bool
 	// customLimitCapReached ends the registration after too many "Too many non standard
 	// metrics" refusals. The remaining metrics are tried on the next synchronization, which
 	// is requested right away.
@@ -1019,6 +1028,7 @@ func newMetricRegisterer(s *syncMetricsExecution, apiClient types.MetricClient) 
 		needReregisterMetrics:   make([]gloutonTypes.Metric, 0),
 		retryMetrics:            make([]gloutonTypes.Metric, 0),
 		limitReached:            make(map[string]bool),
+		customLimitReached:      make(map[string]bool),
 	}
 }
 
@@ -1187,11 +1197,15 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 		}
 
 		err := mr.metricRegisterAndUpdateOne(ctx, metric)
-		if errors.Is(err, errLimitReached) {
+		if errors.Is(err, errLimitReached) || errors.Is(err, errCustomLimitReached) {
 			// Recorded without asking the API. A previous failure keeps its kind: a metric
 			// refused as a custom metric would be refused again once the agent is under its limit.
-			if !hadPreviousFailure {
+			switch {
+			case hadPreviousFailure:
+			case errors.Is(err, errLimitReached):
 				registration.LastFailKind = bleemeoTypes.FailureTooManyStandardMetrics
+			default:
+				registration.LastFailKind = bleemeoTypes.FailureTooManyCustomMetrics
 			}
 
 			// The metric is still there: its failure mustn't expire.
@@ -1245,9 +1259,8 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 				// Normally retry for them is correctly handled by mr.s.retryableMetricFailure
 				// but if we have way too much, abort with an error. This avoid issue where a Glouton
 				// would try to register thousands of metrics and fail for all of thems.
-				// TODO: once the API exposes the standard metric names, record the custom metrics
-				// not tried yet as too-many-custom-metrics after the first refusal, like the total
-				// limit.
+				// After a "Too many non standard metrics" refusal, only the metrics of Glouton's
+				// collectors are still sent (see customLimitReached): the API refuses a few of them.
 				if mr.registerFailCount > 100 {
 					if registration.LastFailKind == bleemeoTypes.FailureTooManyCustomMetrics {
 						// Reaching the custom metric limit isn't a failure of the synchronization:
@@ -1303,7 +1316,7 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 
 // metricRegisterAndUpdateOne registers the metric, or activates it when it's registered but
 // deactivated and received points. It doesn't call the API for an agent which reached its metric
-// limit during this registration: it returns errLimitReached.
+// limit during this registration: it returns errLimitReached or errCustomLimitReached.
 func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metric gloutonTypes.Metric) error {
 	labels := metric.Labels()
 	annotations := metric.Annotations()
@@ -1312,8 +1325,8 @@ func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metr
 
 	if remoteFound {
 		if mr.s.needActivation(metric, remoteMetric) {
-			if mr.limitReached[remoteMetric.AgentID] {
-				return errLimitReached
+			if err := mr.limitError(remoteMetric.AgentID, labels); err != nil {
+				return err
 			}
 
 			result, err := mr.s.activateMetric(ctx, mr.apiClient, remoteMetric)
@@ -1342,8 +1355,8 @@ func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metr
 		return err
 	}
 
-	if mr.limitReached[payload.AgentID] {
-		return errLimitReached
+	if err := mr.limitError(payload.AgentID, labels); err != nil {
+		return err
 	}
 
 	result, err := mr.apiClient.RegisterMetric(ctx, payload)
@@ -1361,11 +1374,32 @@ func (mr *metricRegisterer) metricRegisterAndUpdateOne(ctx context.Context, metr
 	return nil
 }
 
+// limitError returns the error for a metric of an agent which reached its metric limit during
+// this registration, or nil when the metric can be sent.
+func (mr *metricRegisterer) limitError(agentID string, labels map[string]string) error {
+	switch {
+	case mr.limitReached[agentID]:
+		return errLimitReached
+	case mr.customLimitReached[agentID] && mr.s.option.IsCustomMetric(labels):
+		return errCustomLimitReached
+	default:
+		return nil
+	}
+}
+
 // markLimitReached records that the agent reached its metric limit when the API refused its
-// metric with "Too many metrics": the limit is per agent, its other metrics are no longer sent.
+// metric with "Too many metrics" or "Too many non standard metrics": the limits are per agent,
+// its other metrics, or its other custom ones, are no longer sent.
 func (mr *metricRegisterer) markLimitReached(agentID string, err error) {
-	if types.IsBadRequest(err) && httpResponseToMetricFailureKind(types.APIErrorContent(err)) == bleemeoTypes.FailureTooManyStandardMetrics {
+	if !types.IsBadRequest(err) {
+		return
+	}
+
+	switch httpResponseToMetricFailureKind(types.APIErrorContent(err)) { //nolint:exhaustive
+	case bleemeoTypes.FailureTooManyStandardMetrics:
 		mr.limitReached[agentID] = true
+	case bleemeoTypes.FailureTooManyCustomMetrics:
+		mr.customLimitReached[agentID] = true
 	}
 }
 

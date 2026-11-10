@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,8 @@ import (
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	gloutonTypes "github.com/bleemeo/glouton/types"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 const (
@@ -39,22 +42,25 @@ const (
 	bodyTooManyCust = `{"label":["Too many non standard metrics"]}`
 )
 
-// registerClient registers up to limit metrics per agent, then refuses them with a 400 and body.
-// Any other call panics.
+// registerClient registers up to limit metrics per agent, then refuses them with a 400 and body,
+// except the metrics named in standard. Any other call panics.
 type registerClient struct {
 	types.Client
 
-	limit   int
-	body    string
-	byAgent map[string]int
-	calls   int
-	refused int
+	limit    int
+	body     string
+	standard map[string]bool
+	byAgent  map[string]int
+	calls    int
+	refused  int
+	sent     []string
 }
 
 func (c *registerClient) RegisterMetric(_ context.Context, payload bleemeoapi.MetricPayload) (bleemeoapi.MetricPayload, error) {
 	c.calls++
+	c.sent = append(c.sent, payload.Name)
 
-	if c.byAgent[payload.AgentID] >= c.limit {
+	if c.byAgent[payload.AgentID] >= c.limit && !c.standard[payload.Name] {
 		c.refused++
 
 		return bleemeoapi.MetricPayload{}, &bleemeo.APIError{StatusCode: http.StatusBadRequest, Response: []byte(c.body)}
@@ -75,7 +81,8 @@ func otherAgentMetric(name string) labelsMetric {
 }
 
 // newRegisterer returns a registerer whose account config is complete, which knows the other
-// agent, and doesn't wait between the refused registrations.
+// agent, and doesn't wait between the refused registrations. The custom metrics, created by the
+// config files, are the ones whose name starts with "custom".
 func newRegisterer(client *registerClient, fails []bleemeoTypes.MetricRegistration) (*metricRegisterer, *cache.Cache) {
 	c := &cache.Cache{}
 	c.SetAccountID(testAccountID)
@@ -87,7 +94,11 @@ func newRegisterer(client *registerClient, fails []bleemeoTypes.MetricRegistrati
 	c.SetAgentList([]bleemeoTypes.Agent{{ID: testOtherAgent, AccountID: testAccountID}})
 	c.SetMetricRegistrationsFail(fails)
 
-	s, _ := newExecution(types.Option{Cache: c}, time.Time{})
+	isCustomMetric := func(lbls map[string]string) bool {
+		return strings.HasPrefix(lbls[gloutonTypes.LabelName], "custom")
+	}
+
+	s, _ := newExecution(types.Option{Cache: c, IsCustomMetric: isCustomMetric}, time.Time{})
 	s.sleep = func(time.Duration) {}
 
 	client.byAgent = make(map[string]int)
@@ -176,10 +187,18 @@ func TestRegistrationCap(t *testing.T) {
 	tests := []struct {
 		name    string
 		body    string
+		metrics []gloutonTypes.Metric
 		wantErr bool
 	}{
-		{name: "custom metric limit", body: bodyTooManyCust, wantErr: false},
-		{name: "unknown refusal", body: `{"label":["Invalid metric"]}`, wantErr: true},
+		{
+			// Metrics of Glouton's collectors which the API counts as custom metrics: they're still
+			// sent after the first refusal.
+			name:    "custom metric limit",
+			body:    bodyTooManyCust,
+			metrics: metricsNamed("metric", 150),
+			wantErr: false,
+		},
+		{name: "unknown refusal", body: `{"label":["Invalid metric"]}`, metrics: metricsNamed("metric", 150), wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -190,7 +209,7 @@ func TestRegistrationCap(t *testing.T) {
 			client := &registerClient{limit: 1, body: tt.body}
 			mr, c := newRegisterer(client, nil)
 
-			err := mr.registerMetrics(t.Context(), metricsNamed("metric", 150))
+			err := mr.registerMetrics(t.Context(), tt.metrics)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("registerMetrics() = %v, want an error: %v", err, tt.wantErr)
 			}
@@ -210,5 +229,70 @@ func TestRegistrationCap(t *testing.T) {
 				t.Errorf("retry at %v, want it now: %v", mr.s.metricRetryAt, !tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestRegistrationCustomLimit checks that once the API refused a metric of an agent with "Too many
+// non standard metrics", the agent's other custom metrics are no longer sent, while the metrics
+// of Glouton's collectors and the metrics of other agents still are.
+func TestRegistrationCustomLimit(t *testing.T) {
+	t.Parallel()
+
+	// Only agent_status registers, then the API accepts its standard metrics only.
+	client := &registerClient{
+		limit:    1,
+		body:     bodyTooManyCust,
+		standard: map[string]bool{"cpu_used": true, "mem_used": true},
+	}
+	mr, c := newRegisterer(client, nil)
+
+	metrics := []gloutonTypes.Metric{
+		fakeMetric{label: "custom1"},
+		fakeMetric{label: "cpu_used"},
+		fakeMetric{label: "custom2"},
+		// A metric of Glouton's collectors which the API counts as a custom metric.
+		fakeMetric{label: "mysql_queries"},
+		fakeMetric{label: "mem_used"},
+		fakeMetric{label: "custom3"},
+		otherAgentMetric("custom4"),
+	}
+
+	if err := mr.registerMetrics(t.Context(), metrics); err != nil {
+		t.Fatalf("registerMetrics() = %v, want nil", err)
+	}
+
+	wantSent := []string{
+		types.AgentStatusName, "custom1", "cpu_used", "mysql_queries", "mem_used", "custom4",
+	}
+	if diff := cmp.Diff(wantSent, client.sent); diff != "" {
+		t.Errorf("metrics sent mismatch (-want +got)\n%s", diff)
+	}
+
+	wantFailures := map[string]int{"custom1": 1, "custom2": 0, "mysql_queries": 1, "custom3": 0}
+	gotFailures := make(map[string]int)
+
+	for key, fail := range c.MetricRegistrationsFailByKey() {
+		if fail.LastFailKind != bleemeoTypes.FailureTooManyCustomMetrics {
+			t.Errorf("%s: %v, want too-many-custom-metrics", key, fail.LastFailKind)
+		}
+
+		if !fail.LastFailAt.Equal(testNow()) {
+			t.Errorf("%s: last failure at %v, want now", key, fail.LastFailAt)
+		}
+
+		gotFailures[fail.LabelsText] = fail.FailCounter
+	}
+
+	for name, counter := range wantFailures {
+		key := fmt.Sprintf(`__name__=%q,instance_uuid=%q`, name, testAgentID)
+
+		got, ok := gotFailures[key]
+		if !ok || got != counter {
+			t.Errorf("%s: recorded %v with %d refusals, want %d refusals", name, ok, got, counter)
+		}
+	}
+
+	if len(gotFailures) != len(wantFailures) {
+		t.Errorf("%d registration failures, want %d: %v", len(gotFailures), len(wantFailures), gotFailures)
 	}
 }

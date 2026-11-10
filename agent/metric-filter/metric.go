@@ -362,6 +362,9 @@ type Filter struct {
 	// Lists used while filtering.
 	allowList map[labels.Matcher][]matcher.Matchers
 	denyList  map[labels.Matcher][]matcher.Matchers
+	// customMetrics holds the names of the metrics created by the configuration, besides the
+	// scraped ones: the custom JMX metrics and the log metrics, and their status.
+	customMetrics map[string]bool
 }
 
 func getServicesMetrics() map[discovery.ServiceName][]string { //nolint:maintidx
@@ -1265,6 +1268,9 @@ func (m *Filter) MergeInPlace(f1, f2 *Filter) {
 	m.staticDenyList = staticDenyList
 	m.allowList = mergeMaps(f1.allowList, f2.allowList)
 	m.denyList = denyList
+	m.customMetrics = make(map[string]bool, len(f1.customMetrics)+len(f2.customMetrics))
+	maps.Copy(m.customMetrics, f1.customMetrics)
+	maps.Copy(m.customMetrics, f2.customMetrics)
 }
 
 func matchersEqual(m1, m2 matcher.Matchers) bool {
@@ -1393,6 +1399,20 @@ func (m *Filter) IsMetricAllowed(lbls labels.Labels) bool {
 	return m.isAllowedAndNotDeniedNoLock(lbls.Map())
 }
 
+// IsCustomMetric returns whether the metric was created by the configuration: scraped from a
+// Prometheus target, or a custom JMX or log metric. The other metrics come from Glouton's own
+// collectors, by default or allowed by the configuration.
+func (m *Filter) IsCustomMetric(lbls map[string]string) bool {
+	if lbls[types.LabelScrapeJob] != "" || lbls[types.LabelScrapeInstance] != "" {
+		return true
+	}
+
+	m.l.Lock()
+	defer m.l.Unlock()
+
+	return m.customMetrics[lbls[types.LabelName]]
+}
+
 // IsAllowedAndNotDeniedMap returns whether this metric is in the allow list and not in the deny list.
 func (m *Filter) IsAllowedAndNotDeniedMap(lbls map[string]string) bool {
 	m.l.Lock()
@@ -1497,6 +1517,7 @@ type dynamicScrapper interface {
 func (m *Filter) rebuildServicesMetrics(
 	services []discovery.Service,
 	allowedMetrics map[string]struct{},
+	customMetrics map[string]bool,
 ) {
 	defaultServiceMetrics := getServicesMetrics()
 
@@ -1507,6 +1528,10 @@ func (m *Filter) rebuildServicesMetrics(
 
 		for _, jmxMetric := range jmxtrans.GetJMXMetrics(service) {
 			allowedMetrics[service.Name+"_"+jmxMetric.Name] = struct{}{}
+		}
+
+		for _, jmxMetric := range service.Config.JMXMetrics {
+			customMetrics[service.Name+"_"+jmxMetric.Name] = true
 		}
 
 		if m.includeDefaultMetrics {
@@ -1521,21 +1546,30 @@ func (m *Filter) RebuildDynamicLists(
 	scrapper dynamicScrapper,
 	services []discovery.Service,
 	thresholdMetricNames []string,
-	alertMetrics []string,
+	logMetrics []string,
 ) error {
 	m.l.Lock()
 	defer m.l.Unlock()
 
 	// Use a map of metric names to deduplicate them.
-	allowedMetricMap := make(map[string]struct{}, len(thresholdMetricNames)+len(alertMetrics))
+	allowedMetricMap := make(map[string]struct{}, len(thresholdMetricNames)+len(logMetrics))
+	customMetrics := make(map[string]bool, len(logMetrics))
 
-	// Allow alert metrics.
-	for _, metric := range alertMetrics {
+	// Allow log metrics.
+	for _, metric := range logMetrics {
 		allowedMetricMap[metric] = struct{}{}
+		customMetrics[metric] = true
 	}
 
-	m.rebuildServicesMetrics(services, allowedMetricMap)
+	m.rebuildServicesMetrics(services, allowedMetricMap, customMetrics)
 	m.rebuildThresholdsMetrics(thresholdMetricNames, allowedMetricMap)
+
+	m.customMetrics = make(map[string]bool, 2*len(customMetrics))
+
+	for metric := range customMetrics {
+		m.customMetrics[metric] = true
+		m.customMetrics[metric+"_status"] = true
+	}
 
 	// Convert allowed metric map to a matchers list.
 	allowedMetric := make([]string, 0, len(allowedMetricMap))
