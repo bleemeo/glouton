@@ -53,9 +53,9 @@
             <Publish Dialog="MyInstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" />
             <Publish Dialog="MyInstallDirDlg" Control="Cancel" Event="SpawnDialog" Value="CancelDlg" />
 
-			<!-- Skip the credentials input on upgrades -->
-			<Publish Dialog="MyInstallDirDlg" Control="Next" Event="NewDialog" Value="CredentialsDlg" Order="2" Condition="NOT WIX_UPGRADE_DETECTED" />
-			<Publish Dialog="MyInstallDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" Condition="WIX_UPGRADE_DETECTED" />
+			<!-- Skip the credentials input on upgrades, and while Glouton is installed (GLOUTONINSTALLED in product.wxs) -->
+			<Publish Dialog="MyInstallDirDlg" Control="Next" Event="NewDialog" Value="CredentialsDlg" Order="2" Condition="NOT WIX_UPGRADE_DETECTED AND NOT GLOUTONINSTALLED" />
+			<Publish Dialog="MyInstallDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" Condition="WIX_UPGRADE_DETECTED OR GLOUTONINSTALLED" />
 			
 			<Publish Dialog="CredentialsDlg" Control="Back" Event="NewDialog" Value="MyInstallDirDlg" />
 			<Publish Dialog="CredentialsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />

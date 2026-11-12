@@ -30,6 +30,11 @@
 			<RegistrySearch Id="SearchRegInstallDir" Type="raw" Root="HKLM" Key="Software\Bleemeo\Glouton" Name="InstallDir" />
 		</Property>
 
+		<!-- Same registry value without a default, only set while Glouton is installed: the UI doesn't ask the credentials again -->
+		<Property Id="GLOUTONINSTALLED">
+			<RegistrySearch Id="SearchRegGloutonInstalled" Type="raw" Root="HKLM" Key="Software\Bleemeo\Glouton" Name="InstallDir" />
+		</Property>
+
 		<!-- Directory layout -->
 		<Directory Id="TARGETDIR" Name="SourceDir">
 			<Directory Id="ProgramFiles64Folder">
