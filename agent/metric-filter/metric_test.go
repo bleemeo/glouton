@@ -1462,6 +1462,7 @@ func Test_MergeMetricFilters(t *testing.T) {
 		denyList: map[labels.Matcher][]matcher.Matchers{
 			*labels.MustNewMatcher(labels.MatchEqual, types.LabelName, testMetricNo1): {mustMatchers(testMetricNo1)},
 		},
+		customTargets: map[scrapeTarget]bool{},
 		customMetrics: map[string]bool{},
 	}
 
@@ -1519,6 +1520,7 @@ func Test_MergeMetricFiltersMutation(t *testing.T) {
 			*labels.MustNewMatcher(labels.MatchEqual, types.LabelName, "m4"): {mustMatchers("m4")},
 		},
 		denyList:      map[labels.Matcher][]matcher.Matchers{},
+		customTargets: map[scrapeTarget]bool{},
 		customMetrics: map[string]bool{},
 	}
 
@@ -1608,12 +1610,22 @@ func Benchmark_MultipleFilters(b *testing.B) {
 	})
 }
 
-// TestIsCustomMetric checks the metrics created by the configuration are custom, the scraped
-// ones and the custom JMX and log metrics, and that the metrics of Glouton's collectors aren't.
+// TestIsCustomMetric checks the metrics created by the configuration are custom: the scraped
+// ones, the custom JMX and log metrics, and their status. A metric discovered dynamically, by
+// container labels or over StatsD, isn't custom, nor is a metric of Glouton's collectors,
+// allowed by the config or not.
 func TestIsCustomMetric(t *testing.T) {
 	t.Parallel()
 
-	metricFilter, err := New(config.Metric{IncludeDefaultMetrics: true}, false, true, true)
+	metricFilter, err := New(config.Metric{
+		AllowMetrics: []string{"mysql_commands_*"},
+		Prometheus: config.Prometheus{
+			Targets: []config.PrometheusTarget{
+				{URL: "http://localhost:8080/metrics", Name: "app"},
+				{URL: "http://localhost:9090/metrics"},
+			},
+		},
+	}, false, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1641,8 +1653,19 @@ func TestIsCustomMetric(t *testing.T) {
 		{labels: map[string]string{types.LabelName: "cpu_used"}, want: false},
 		// Allowed by the configuration, but collected by Glouton.
 		{labels: map[string]string{types.LabelName: "mysql_commands_select"}, want: false},
-		{labels: map[string]string{types.LabelName: "process_cpu_seconds_total", types.LabelScrapeJob: "app"}, want: true},
-		{labels: map[string]string{types.LabelName: "requests", types.LabelScrapeInstance: "app:8080"}, want: true},
+		{
+			labels: map[string]string{types.LabelName: "requests", types.LabelScrapeInstance: "localhost:8080", types.LabelScrapeJob: "app"},
+			want:   true,
+		},
+		// A target without name.
+		{labels: map[string]string{types.LabelName: "requests", types.LabelScrapeInstance: "localhost:9090"}, want: true},
+		// An exporter discovered with container labels.
+		{
+			labels: map[string]string{types.LabelName: "requests", types.LabelScrapeInstance: "172.17.0.2:8080", types.LabelScrapeJob: "discovered-exporters"},
+			want:   false,
+		},
+		// A metric pushed over StatsD: not declared anywhere in the config.
+		{labels: map[string]string{types.LabelName: "statsd_myapp_counter"}, want: false},
 		{labels: map[string]string{types.LabelName: "myapplication_heap_size_mb"}, want: true},
 		{labels: map[string]string{types.LabelName: "myapplication_heap_size_mb_status"}, want: true},
 		{labels: map[string]string{types.LabelName: "app_errors"}, want: true},
