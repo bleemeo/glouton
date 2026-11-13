@@ -18,7 +18,6 @@ package gloutonexec
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,21 +40,7 @@ import (
 type Runner struct {
 	hostRootPath     string
 	gloutonRunAsRoot bool
-	// waitDelay overrides defaultWaitDelay, for tests.
-	waitDelay time.Duration
 }
-
-const (
-	// defaultWaitDelay bounds how long Run waits, once the context expired or the command
-	// exited, for the command's output to be closed. Without it, a process that outlives the
-	// command and inherited its output (like the command sudo runs, when sudo is killed) keeps
-	// Run blocked until that process exits, whatever the deadline.
-	defaultWaitDelay = 5 * time.Second
-	// defaultSudoGraceDelay is the GraceDelay used for commands run through sudo when the
-	// caller sets none. Killing sudo doesn't stop the command it runs, as root, which a
-	// non-root Glouton can't signal: sudo only passes on the SIGTERM it receives.
-	defaultSudoGraceDelay = 2 * time.Second
-)
 
 var ErrTimeout = errors.New("command timed out")
 
@@ -72,8 +57,11 @@ type Option struct {
 	SkipInContainer bool
 	CombinedOutput  bool
 	// If GraceDelay is > 0, send TERM signal when Run() context expire and wait for GraceDelay before send KILL signal.
-	// When GraceDelay is == 0, KILL signal is sent as soon as context expire, except for a command run through
-	// sudo, which gets a GraceDelay of defaultSudoGraceDelay: sudo passes TERM on to the command, KILL can't be.
+	// When GraceDelay is == 0, KILL signal is sent as soon as context expire.
+	// A command run through sudo only ever gets TERM, whatever GraceDelay: sudo passes it on to the command, while
+	// KILL would only stop sudo and leave the command running as root, which a non-root Glouton can't signal.
+	// Run then returns once the command exited, however long that takes after the deadline: it never leaves a
+	// command behind, which would pile up a new process at each run of a command that hangs.
 	GraceDelay time.Duration
 	Environ    []string
 	// FullStderr makes a failed command's error end with all it wrote on stderr rather than the
@@ -229,14 +217,7 @@ func (r *Runner) makeCmd(ctx context.Context, option Option, name string, arg ..
 		termSent bool
 	)
 
-	graceDelay := option.GraceDelay
-	if graceDelay == 0 && useSudo {
-		graceDelay = defaultSudoGraceDelay
-	}
-
-	cmd.WaitDelay = cmp.Or(max(graceDelay, 0), r.waitDelay, defaultWaitDelay)
-
-	if graceDelay > 0 {
+	if useSudo || option.GraceDelay > 0 {
 		cmd.Cancel = func() error {
 			logger.V(2).Printf("command %s timeout, killing with SIGTERM", fullCommand)
 
@@ -254,26 +235,22 @@ func (r *Runner) makeCmd(ctx context.Context, option Option, name string, arg ..
 		}
 	}
 
+	// WaitDelay sends KILL once GraceDelay passed after TERM, then stops waiting for the output.
+	// Not for sudo: see Option.GraceDelay.
+	if !useSudo && option.GraceDelay > 0 {
+		cmd.WaitDelay = option.GraceDelay
+	}
+
 	handleErrorFn := func(err error) error {
-		if graceDelay > 0 {
-			l.Lock()
-			defer l.Unlock()
+		l.Lock()
+		defer l.Unlock()
 
-			// If the program was killed and didn't finish successfully, use ErrTimeout.
-			// Keep err == nil if the program successfully completed after receiving a SIGTERM
-			// the caller asked for with GraceDelay. After a SIGTERM the caller didn't ask for
-			// (sudo's default grace delay), it still timed out: its output may be incomplete.
-			if termSent && (err != nil || option.GraceDelay == 0) {
-				return ErrTimeout
-			}
-		}
-
-		// The command exited successfully but a process it left behind still holds its output
-		// open: the command's result is known, only stop waiting for that process.
-		if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
-			logger.V(2).Printf("command %s: a process it started still holds its output, not waiting for it", fullCommand)
-
-			return nil
+		// If the program was killed and didn't finish successfully, use ErrTimeout.
+		// Keep err == nil if the program successfully completed after receiving a SIGTERM
+		// the caller asked for with GraceDelay. After a SIGTERM the caller didn't ask for
+		// (sudo without GraceDelay), it still timed out: its output may be incomplete.
+		if termSent && (err != nil || option.GraceDelay == 0) {
+			return ErrTimeout
 		}
 
 		return err
