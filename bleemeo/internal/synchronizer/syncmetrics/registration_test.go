@@ -296,3 +296,83 @@ func TestRegistrationCustomLimit(t *testing.T) {
 		t.Errorf("%d registration failures, want %d: %v", len(gotFailures), len(wantFailures), gotFailures)
 	}
 }
+
+// TestRegistrationStatusOfLimit checks the status of a metric which isn't registered because of a
+// limit gets the metric's failure, without failing the registration, whether it comes before or
+// after its metric.
+func TestRegistrationStatusOfLimit(t *testing.T) {
+	t.Parallel()
+
+	statusOf := func(name string) labelsMetric {
+		return labelsMetric{
+			lbls:        map[string]string{gloutonTypes.LabelName: name + "_status"},
+			annotations: gloutonTypes.MetricAnnotations{StatusOf: name},
+		}
+	}
+
+	tests := []struct {
+		name string
+		body string
+		kind bleemeoTypes.FailureKind
+	}{
+		{name: "total limit", body: bodyTooMany, kind: bleemeoTypes.FailureTooManyStandardMetrics},
+		{name: "custom limit", body: bodyTooManyCust, kind: bleemeoTypes.FailureTooManyCustomMetrics},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Only agent_status registers.
+			client := &registerClient{limit: 1, body: tt.body}
+			mr, c := newRegisterer(client, nil)
+
+			metrics := []gloutonTypes.Metric{
+				fakeMetric{label: "custom1"},
+				statusOf("custom1"),
+				statusOf("custom2"),
+				fakeMetric{label: "custom2"},
+			}
+
+			if err := mr.registerMetrics(t.Context(), metrics); err != nil {
+				t.Fatalf("registerMetrics() = %v, want nil", err)
+			}
+
+			// agent_status, then custom1 refused: the others aren't sent.
+			if client.calls != 2 {
+				t.Errorf("RegisterMetric called %d times, want 2", client.calls)
+			}
+
+			wantFailures := map[string]int{"custom1": 1, "custom1_status": 0, "custom2": 0, "custom2_status": 0}
+			fails := c.MetricRegistrationsFailByKey()
+
+			for name, counter := range wantFailures {
+				fail, ok := fails[fmt.Sprintf(`__name__=%q,instance_uuid=%q`, name, testAgentID)]
+				if !ok || fail.FailCounter != counter || fail.LastFailKind != tt.kind {
+					t.Errorf("%s: recorded %v as %v with %d refusals, want %v with %d", name, ok, fail.LastFailKind, fail.FailCounter, tt.kind, counter)
+				}
+			}
+
+			if len(fails) != len(wantFailures) {
+				t.Errorf("%d registration failures, want %d: %v", len(fails), len(wantFailures), fails)
+			}
+
+			// Once the limit is raised, a cache refresh registers the metrics and their status.
+			client.limit = 100
+			mr.s.retryableMetricFailure[tt.kind] = true
+			mr.s.now = func() time.Time { return testNow().Add(time.Hour) }
+
+			if err := newMetricRegisterer(mr.s, client).registerMetrics(t.Context(), metrics); err != nil {
+				t.Fatalf("after the limit: registerMetrics() = %v, want nil", err)
+			}
+
+			if client.calls != 6 {
+				t.Errorf("after the limit: RegisterMetric called %d times, want 6", client.calls)
+			}
+
+			if fails := c.MetricRegistrationsFail(); len(fails) != 0 {
+				t.Errorf("after the limit: %d registration failures, want 0: %v", len(fails), fails)
+			}
+		})
+	}
+}

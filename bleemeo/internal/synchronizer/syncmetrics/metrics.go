@@ -1197,21 +1197,14 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 		}
 
 		err := mr.metricRegisterAndUpdateOne(ctx, metric)
-		if errors.Is(err, errLimitReached) || errors.Is(err, errCustomLimitReached) {
-			// Recorded without asking the API. A previous failure keeps its kind: a metric
-			// refused as a custom metric would be refused again once the agent is under its limit.
-			switch {
-			case hadPreviousFailure:
-			case errors.Is(err, errLimitReached):
-				registration.LastFailKind = bleemeoTypes.FailureTooManyStandardMetrics
-			default:
-				registration.LastFailKind = bleemeoTypes.FailureTooManyCustomMetrics
-			}
 
-			// The metric is still there: its failure mustn't expire.
-			registration.LastFailAt = mr.s.now()
-			registration.LabelsText = key
-			mr.failedRegistrationByKey[key] = registration
+		switch {
+		case errors.Is(err, errLimitReached):
+			mr.recordNotSent(key, registration, hadPreviousFailure, bleemeoTypes.FailureTooManyStandardMetrics)
+
+			continue
+		case errors.Is(err, errCustomLimitReached):
+			mr.recordNotSent(key, registration, hadPreviousFailure, bleemeoTypes.FailureTooManyCustomMetrics)
 
 			continue
 		}
@@ -1220,6 +1213,16 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 			mr.retryMetrics = append(mr.retryMetrics, metric)
 
 			continue
+		}
+
+		if errors.Is(err, types.ErrRetryLater) {
+			if failure, ok := mr.statusOfFailure(metric); ok {
+				// A status metric isn't registered before its metric, which failed: it gets
+				// the metric's failure instead of failing the registration.
+				mr.recordNotSent(key, registration, hadPreviousFailure, failure.LastFailKind)
+
+				continue
+			}
 		}
 
 		if errReReg := new(needRegisterError); errors.As(err, errReReg) && state < metricPassRecreate {
@@ -1314,6 +1317,43 @@ func (mr *metricRegisterer) doOnePass(ctx context.Context, currentList []glouton
 	return ctx.Err()
 }
 
+// recordNotSent records a metric that isn't sent to the API with the failure kind. A previous
+// failure keeps its kind: a metric refused as a custom metric would be refused again once the
+// agent is under its total limit.
+func (mr *metricRegisterer) recordNotSent(
+	key string,
+	registration bleemeoTypes.MetricRegistration,
+	hadPreviousFailure bool,
+	kind bleemeoTypes.FailureKind,
+) {
+	if !hadPreviousFailure {
+		registration.LastFailKind = kind
+	}
+
+	// The metric is still there: its failure mustn't expire.
+	registration.LastFailAt = mr.s.now()
+	registration.LabelsText = key
+	mr.failedRegistrationByKey[key] = registration
+}
+
+// statusOfFailure returns the registration failure of the metric a status metric is the status
+// of, when that metric isn't registered.
+func (mr *metricRegisterer) statusOfFailure(metric gloutonTypes.Metric) (bleemeoTypes.MetricRegistration, bool) {
+	annotations := metric.Annotations()
+	if annotations.StatusOf == "" {
+		return bleemeoTypes.MetricRegistration{}, false
+	}
+
+	key := mr.s.statusOfKey(metric.Labels(), annotations)
+	if _, registered := mr.registeredMetricsByKey[key]; registered {
+		return bleemeoTypes.MetricRegistration{}, false
+	}
+
+	failure, ok := mr.failedRegistrationByKey[key]
+
+	return failure, ok
+}
+
 // metricRegisterAndUpdateOne registers the metric, or activates it when it's registered but
 // deactivated and received points. It doesn't call the API for an agent which reached its metric
 // limit during this registration: it returns errLimitReached or errCustomLimitReached.
@@ -1403,6 +1443,17 @@ func (mr *metricRegisterer) markLimitReached(agentID string, err error) {
 	}
 }
 
+// statusOfKey returns the key of the metric a status metric is the status of.
+func (s *syncMetricsExecution) statusOfKey(labels map[string]string, annotations gloutonTypes.MetricAnnotations) string {
+	subLabels := make(map[string]string, len(labels))
+
+	maps.Copy(subLabels, labels)
+
+	subLabels[gloutonTypes.LabelName] = annotations.StatusOf
+
+	return s.metricKey(subLabels, annotations)
+}
+
 func (s *syncMetricsExecution) prepareMetricPayload(
 	metric gloutonTypes.Metric,
 	registeredMetricsByKey map[string]bleemeoTypes.Metric,
@@ -1431,14 +1482,7 @@ func (s *syncMetricsExecution) prepareMetricPayload(
 	}
 
 	if annotations.StatusOf != "" {
-		subLabels := make(map[string]string, len(labels))
-
-		maps.Copy(subLabels, labels)
-
-		subLabels[gloutonTypes.LabelName] = annotations.StatusOf
-
-		subKey := s.metricKey(subLabels, annotations)
-		metricStatusOf, ok := registeredMetricsByKey[subKey]
+		metricStatusOf, ok := registeredMetricsByKey[s.statusOfKey(labels, annotations)]
 
 		if !ok {
 			return payload, types.ErrRetryLater
