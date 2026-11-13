@@ -128,7 +128,6 @@ const (
 	DisableAgentTooOld
 	DisableAuthenticationError
 	DisableTimeDrift
-	DisableLongStandingError
 	DisableRequestReconnection
 )
 
@@ -146,8 +145,6 @@ func (r DisableReason) String() string {
 		return "authentication error with Bleemeo API"
 	case DisableTimeDrift:
 		return "local time is too different from actual time"
-	case DisableLongStandingError:
-		return "long standing error"
 	case DisableRequestReconnection:
 		return "request MQTT reconnection"
 	case NotDisabled:

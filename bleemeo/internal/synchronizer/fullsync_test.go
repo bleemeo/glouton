@@ -86,6 +86,18 @@ func TestFullSynchronizationPartialFailure(t *testing.T) {
 			t.Errorf("requested synchronizations mismatch (-want +got)\n%s", diff)
 		}
 
+		// The state keeps when the monitors started failing, for a restart.
+		var firstFailures map[types.EntityName]time.Time
+
+		if err := helper.state.Get(entityFirstFailureCacheKey, &firstFailures); err != nil {
+			t.Fatal(err)
+		}
+
+		wantFirstFailures := map[types.EntityName]time.Time{types.EntityMonitor: helper.Now()}
+		if diff := cmp.Diff(wantFirstFailures, firstFailures); diff != "" {
+			t.Errorf("first failures in the state mismatch (-want +got)\n%s", diff)
+		}
+
 		helper.wrapperClientMock.monitorsErr = nil
 
 		helper.AddTime(time.Minute)
@@ -95,13 +107,52 @@ func TestFullSynchronizationPartialFailure(t *testing.T) {
 			t.Fatal(result.err)
 		}
 
-		// The metrics need the monitors: they are refreshed with them.
-		wantSync := map[types.EntityName]types.SyncType{
-			types.EntityMonitor: types.SyncTypeForceCacheRefresh,
-			types.EntityMetric:  types.SyncTypeForceCacheRefresh,
-		}
+		// No metric waits for the monitors: the metrics aren't refreshed with them.
+		wantSync := map[types.EntityName]types.SyncType{types.EntityMonitor: types.SyncTypeForceCacheRefresh}
 		if diff := cmp.Diff(wantSync, result.syncPerEntity); diff != "" {
 			t.Errorf("synchronized entities mismatch (-want +got)\n%s", diff)
+		}
+	})
+
+	t.Run("cache refresh failing twice", func(t *testing.T) {
+		helper := newFullSyncHelper(t)
+		defer helper.Close()
+
+		helper.wrapperClientMock.servicesErr = errServicesUnavailable
+
+		if result := helper.runOnceWithResult(t); result.err == nil {
+			t.Fatal("runOnce succeeded, want the services' error")
+		}
+
+		// The retry of the cache refresh fails too.
+		helper.AddTime(time.Minute)
+
+		result := helper.runOnceWithResult(t)
+		if result.err == nil {
+			t.Fatal("runOnce succeeded, want the services' error")
+		}
+
+		if result.syncPerEntity[types.EntityService] != types.SyncTypeForceCacheRefresh {
+			t.Fatalf("services synchronized with %s, want %s", result.syncPerEntity[types.EntityService], types.SyncTypeForceCacheRefresh)
+		}
+
+		// A normal synchronization of the services is requested meanwhile: it mustn't replace
+		// the cache refresh.
+		helper.wrapperClientMock.servicesErr = nil
+
+		helper.s.l.Lock()
+		helper.s.requestSynchronizationLocked(types.EntityService, false)
+		helper.s.l.Unlock()
+
+		helper.AddTime(2 * time.Minute)
+
+		result = helper.runOnceWithResult(t)
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+
+		if result.syncPerEntity[types.EntityService] != types.SyncTypeForceCacheRefresh {
+			t.Errorf("services synchronized with %s, want %s", result.syncPerEntity[types.EntityService], types.SyncTypeForceCacheRefresh)
 		}
 	})
 

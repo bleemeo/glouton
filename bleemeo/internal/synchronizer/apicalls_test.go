@@ -72,7 +72,10 @@ func (vSphereVMMock) LatestError() error       { return nil }
 // Any change of the calls made fails it.
 // The steps stay less than 15 minutes apart, except the full synchronization, so the periodic
 // duplicated agent check, jittered between 15 and 25 minutes, always runs at the same steps.
-var errMonitorsUnavailable = errors.New("monitors unavailable")
+var (
+	errMonitorsUnavailable = errors.New("monitors unavailable")
+	errServicesUnavailable = errors.New("services unavailable")
+)
 
 const metricMemUsed = "mem_used"
 
@@ -193,7 +196,6 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 			wantSync: map[types.EntityName]types.SyncType{
 				types.EntityAgent:   types.SyncTypeForceCacheRefresh,
 				types.EntityMonitor: types.SyncTypeNormal,
-				types.EntityMetric:  types.SyncTypeNormal,
 			},
 		},
 		{
@@ -209,13 +211,14 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 			prepare: func() {
 				snmpOnline = 1
 			},
+			wantSync: map[types.EntityName]types.SyncType{types.EntitySNMP: types.SyncTypeNormal},
+		},
+		{
 			// The SNMP agent was registered by the first full synchronization, which synchronized
-			// the facts before it: its facts are registered now.
+			// the facts before it: its facts are registered once the SNMP agents synchronized.
+			name:      "facts after the SNMP agents",
 			wantCalls: map[string]int{"ListFacts": 1, "RegisterFact": 1},
-			wantSync: map[types.EntityName]types.SyncType{
-				types.EntityFact: types.SyncTypeNormal,
-				types.EntitySNMP: types.SyncTypeNormal,
-			},
+			wantSync:  map[types.EntityName]types.SyncType{types.EntityFact: types.SyncTypeNormal},
 		},
 		{
 			name: "vSphere device discovered",
@@ -352,7 +355,6 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 			wantSync: map[types.EntityName]types.SyncType{
 				types.EntityAgent:   types.SyncTypeForceCacheRefresh,
 				types.EntityMonitor: types.SyncTypeNormal,
-				types.EntityMetric:  types.SyncTypeNormal,
 			},
 		},
 		{
@@ -376,10 +378,7 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 			},
 			// The failed update is retried a minute later.
 			wantCalls: map[string]int{"GetMonitorByID": 1},
-			wantSync: map[types.EntityName]types.SyncType{
-				types.EntityMonitor: types.SyncTypeNormal,
-				types.EntityMetric:  types.SyncTypeNormal,
-			},
+			wantSync:  map[types.EntityName]types.SyncType{types.EntityMonitor: types.SyncTypeNormal},
 		},
 		{
 			name: "new metric",
@@ -632,17 +631,14 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 			wantErr:  true,
 		},
 		{
-			// Only the monitors are refreshed again, with the metrics which need them: not the
-			// whole full synchronization.
+			// Only the monitors are refreshed again: not the whole full synchronization. No
+			// metric waits for them, the metrics aren't refreshed with them.
 			name: "only the monitors refreshed",
 			prepare: func() {
 				helper.wrapperClientMock.monitorsErr = nil
 			},
-			wantCalls: map[string]int{"ListActiveMetrics": 1, "ListMonitors": 1},
-			wantSync: map[types.EntityName]types.SyncType{
-				types.EntityMonitor: types.SyncTypeForceCacheRefresh,
-				types.EntityMetric:  types.SyncTypeForceCacheRefresh,
-			},
+			wantCalls: map[string]int{"ListMonitors": 1},
+			wantSync:  map[types.EntityName]types.SyncType{types.EntityMonitor: types.SyncTypeForceCacheRefresh},
 		},
 		{
 			name: "nothing changed after the monitors",
@@ -675,11 +671,8 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 				helper.AddTime(time.Minute)
 			},
 			wantCalls: map[string]int{"GetMonitorByID": 1},
-			wantSync: map[types.EntityName]types.SyncType{
-				types.EntityMonitor: types.SyncTypeNormal,
-				types.EntityMetric:  types.SyncTypeNormal,
-			},
-			wantErr: true,
+			wantSync:  map[types.EntityName]types.SyncType{types.EntityMonitor: types.SyncTypeNormal},
+			wantErr:   true,
 		},
 		{
 			name: "monitor update retried",
@@ -689,10 +682,7 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 				helper.AddTime(time.Minute)
 			},
 			wantCalls: map[string]int{"GetMonitorByID": 1},
-			wantSync: map[types.EntityName]types.SyncType{
-				types.EntityMonitor: types.SyncTypeNormal,
-				types.EntityMetric:  types.SyncTypeNormal,
-			},
+			wantSync:  map[types.EntityName]types.SyncType{types.EntityMonitor: types.SyncTypeNormal},
 		},
 		{
 			// The agent is at its metric limit: one new metric is refused, the others aren't
