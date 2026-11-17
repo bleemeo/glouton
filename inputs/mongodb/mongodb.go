@@ -70,13 +70,18 @@ func New(mongoURL string) (telegraf.Input, error) {
 	}
 
 	return &internal.Input{
-		Input: reporter,
-		Accumulator: internal.Accumulator{
-			DifferentiatedMetrics: []string{"net_out_bytes", "net_in_bytes"},
-			TransformMetrics:      transformMetrics,
-		},
-		Name: "mongodb",
+		Input:       reporter,
+		Accumulator: newAccumulator(),
+		Name:        "mongodb",
 	}, nil
+}
+
+// newAccumulator derives the network counters, which transformMetrics renames.
+func newAccumulator() internal.Accumulator {
+	return internal.Accumulator{
+		DifferentiatedMetrics: []string{"net_in_bytes_count", "net_out_bytes_count"},
+		TransformMetrics:      transformMetrics,
+	}
 }
 
 func transformMetrics(currentContext internal.GatherContext, fields map[string]float64, originalFields map[string]any) map[string]float64 {
@@ -86,8 +91,12 @@ func transformMetrics(currentContext internal.GatherContext, fields map[string]f
 
 	for metricName, value := range fields {
 		switch metricName {
-		case "open_connections", "queued_reads", "queued_writes", "active_reads", "active_writes", "net_out_bytes", "net_in_bytes":
+		case "open_connections", "queued_reads", "queued_writes", "active_reads", "active_writes":
 			newFields[metricName] = value
+		case "net_in_bytes_count":
+			newFields["net_in_bytes"] = value
+		case "net_out_bytes_count":
+			newFields["net_out_bytes"] = value
 		case "queries_per_sec":
 			newFields["queries"] = value
 		}
