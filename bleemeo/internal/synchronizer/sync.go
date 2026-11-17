@@ -73,7 +73,9 @@ const (
 	agentDysfunctionalCacheKey = "AgentDysfunctional"
 	// entityFirstFailureCacheKey keeps entityFirstFailureAt across restarts.
 	entityFirstFailureCacheKey = "EntityFirstFailure"
-	refreshTokenCacheKey       = "RefreshToken"
+	// registrationFirstFailureCacheKey keeps firstRegistrationFailureAt across restarts.
+	registrationFirstFailureCacheKey = "RegistrationFirstFailure"
+	refreshTokenCacheKey             = "RefreshToken"
 
 	// duplicateCheckInterval is the delay between two duplicated agent checks, jittered.
 	// The check lists the agent facts registered on the API, which used to happen on every
@@ -132,11 +134,13 @@ type Synchronizer struct {
 	lastSuccessfulSync        time.Time
 	lastSync                  time.Time
 	successiveErrors          int
-	// successiveAuthErrors and firstAuthErrorAt are only used by the synchronization loop.
-	successiveAuthErrors int
-	firstAuthErrorAt     time.Time
-	maintenanceMode      bool
-	suspendedMode        bool
+	// successiveAuthErrors, firstAuthErrorAt and firstRegistrationFailureAt are only used by the
+	// synchronization loop. firstRegistrationFailureAt is kept in the state.
+	successiveAuthErrors       int
+	firstAuthErrorAt           time.Time
+	firstRegistrationFailureAt time.Time
+	maintenanceMode            bool
+	suspendedMode              bool
 	// See the comment on realClient about the locking of agentID.
 	agentID          string
 	delayedContainer map[string]time.Time
@@ -199,6 +203,10 @@ func newWithNow(option types.Option, now func() time.Time) *Synchronizer {
 	}
 
 	s.loadEntityFirstFailures()
+
+	if option.State != nil {
+		s.firstRegistrationFailureAt = stateGetTime(registrationFirstFailureCacheKey, option.State)
+	}
 
 	s.info = syncinfo.New(&s.requestCounter, s.now)
 	s.diagnostics = syncdiagnostics.New(option.State, option.Config.Agent.StateDirectory, s.now)
@@ -300,6 +308,7 @@ func (s *Synchronizer) diagnosticSyncState(archive gloutonTypes.ArchiveWriter) e
 		DelayedContainer          map[string]time.Time
 		APIFeatures               map[string]bool
 		StateMarkerAuthBroken     time.Time
+		RegistrationFirstFailure  time.Time
 	}{
 		NextFullSync:              s.nextFullSync,
 		HeartBeat:                 s.syncHeartbeat,
@@ -324,6 +333,7 @@ func (s *Synchronizer) diagnosticSyncState(archive gloutonTypes.ArchiveWriter) e
 		DelayedContainer:          delayedContainer,
 		APIFeatures:               make(map[string]bool, len(s.hasFeature)),
 		StateMarkerAuthBroken:     stateGetTime(agentAuthBrokenCacheKey, s.option.State),
+		RegistrationFirstFailure:  stateGetTime(registrationFirstFailureCacheKey, s.option.State),
 	}
 
 	for k, v := range s.hasFeature {
@@ -440,6 +450,29 @@ func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error
 		}
 	}
 
+	// runOnce returns no execution only when the agent failed to register.
+	registrationFailed := execution == nil && errSync != nil
+
+	// The start of the registration failures is kept in the state, so that an agent failing to
+	// register for longStandingFailure before a restart still waits up to
+	// longStandingMaxRetryDelay.
+	switch {
+	case !registrationFailed && !s.firstRegistrationFailureAt.IsZero():
+		s.firstRegistrationFailureAt = time.Time{}
+
+		err := s.option.State.Delete(registrationFirstFailureCacheKey)
+		if err != nil {
+			logger.V(1).Printf("Failed to delete the registration's first failure from state cache: %v", err)
+		}
+	case registrationFailed && s.firstRegistrationFailureAt.IsZero():
+		s.firstRegistrationFailureAt = s.now()
+
+		err := s.option.State.Set(registrationFirstFailureCacheKey, s.firstRegistrationFailureAt)
+		if err != nil {
+			logger.V(1).Printf("Failed to write the registration's first failure to state cache: %v", err)
+		}
+	}
+
 	if errSync != nil {
 		s.l.Lock()
 		s.successiveErrors++
@@ -475,6 +508,8 @@ func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error
 			successiveErrors := s.successiveErrors
 			s.l.Unlock()
 
+			// Other errors don't disable the whole connector: each failed entity waits for its
+			// own retry delay, see Execution.recordResults.
 			switch {
 			case stateHasValue(agentAuthBrokenCacheKey, s.option.State):
 				disableDelay := delay.Exponential(10*time.Minute, 3, successiveErrors, 5*24*time.Hour)
@@ -483,12 +518,16 @@ func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error
 				// They will be blocked anyway because it's a auth error (so we don't have oauth token required to connect to MQTT)
 				s.option.DisableCallback(bleemeoTypes.DisableRequestReconnection, s.now().Add(10*time.Second))
 			case IsAuthenticationError(errSync):
-				// Other errors don't disable the whole connector: each failed entity waits
-				// for its own retry delay, see Execution.recordResults.
 				disableDelay := delay.JitterDelay(
 					delay.Exponential(15*time.Second, 1.55, successiveErrors, 15*time.Minute),
 					0.1,
 				)
+
+				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
+			case registrationFailed:
+				// No entity ran, so none waits for its retry delay: the registration waits like
+				// a failed entity.
+				disableDelay := failureRetryDelay(successiveErrors, s.now().Sub(s.firstRegistrationFailureAt))
 
 				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
 			}
@@ -1152,6 +1191,8 @@ func (s *Synchronizer) throttleDeadline(execution *Execution) time.Time {
 	return s.getClient().ThrottleDeadline()
 }
 
+// runOnce registers the agent if needed and runs an execution. It returns no execution only when
+// the registration failed.
 func (s *Synchronizer) runOnce(ctx context.Context, onlyEssential bool) (*Execution, error) {
 	var wasCreation bool
 
