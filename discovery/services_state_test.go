@@ -1013,6 +1013,12 @@ func TestServicesStateRedactsURLQuerySecrets(t *testing.T) {
 			message: `Get "http://influx:8086/debug/vars?u=admin&p=hunter2x": EOF`,
 			secret:  "hunter2x",
 		},
+		{ //nolint:gosec // a fake password, to check it is redacted
+			name:    "password escaped in a URL",
+			config:  config.Service{Password: "p@ss/w:rd%"}, //nolint:gosec // a fake password, to check it is redacted
+			message: `server selection error: mongodb://monitor:p%40ss%2Fw%3Ard%25@172.20.0.2:27017/`,
+			secret:  "p%40ss%2Fw%3Ard%25",
+		},
 		{
 			name:    "password ending in a quote",
 			config:  config.Service{Password: `hunter2"`},

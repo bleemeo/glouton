@@ -260,6 +260,8 @@ func TestNATSMonitoringURL(t *testing.T) {
 // TestMongoDBURL checks the URL connects to the service's mongod only: a replica set member must
 // not make the driver switch to the other members.
 func TestMongoDBURL(t *testing.T) {
+	listening := []facts.ListenAddress{{NetworkFamily: "tcp", Address: "0.0.0.0", Port: 27017}}
+
 	cases := []struct {
 		name    string
 		service Service
@@ -291,6 +293,26 @@ func TestMongoDBURL(t *testing.T) {
 			},
 			want: "mongodb://10.0.0.5:27018/?directConnection=true",
 		},
+		{ //nolint:gosec // a fake password, to check the URL
+			name: "credentials",
+			service: Service{
+				ServiceType:     MongoDBService,
+				IPAddress:       "172.20.0.2",
+				ListenAddresses: listening,
+				Config:          config.Service{Username: "monitor", Password: "secret"},
+			},
+			want: "mongodb://monitor:secret@172.20.0.2:27017/?directConnection=true",
+		},
+		{ //nolint:gosec // a fake password, to check the URL
+			name: "password with URL delimiters",
+			service: Service{
+				ServiceType:     MongoDBService,
+				IPAddress:       "172.20.0.2",
+				ListenAddresses: listening,
+				Config:          config.Service{Username: "monitor", Password: "p@ss/w:rd%?#"}, //nolint:gosec // a fake password, to check the URL
+			},
+			want: "mongodb://monitor:p%40ss%2Fw%3Ard%25%3F%23@172.20.0.2:27017/?directConnection=true",
+		},
 	}
 
 	for _, tc := range cases {
@@ -301,7 +323,15 @@ func TestMongoDBURL(t *testing.T) {
 		})
 	}
 
-	if _, ok := mongoDBURL(Service{ServiceType: MongoDBService}); ok {
-		t.Error("mongoDBURL() found a URL for a service without an address")
+	missing := map[string]Service{
+		"no address":                {ServiceType: MongoDBService},
+		"password without username": {ServiceType: MongoDBService, IPAddress: "172.20.0.2", ListenAddresses: listening, Config: config.Service{Password: "secret"}},
+		"username without password": {ServiceType: MongoDBService, IPAddress: "172.20.0.2", ListenAddresses: listening, Config: config.Service{Username: "monitor"}},
+	}
+
+	for name, service := range missing {
+		if got, ok := mongoDBURL(service); ok {
+			t.Errorf("%s: mongoDBURL() = %q, want missing information", name, got)
+		}
 	}
 }

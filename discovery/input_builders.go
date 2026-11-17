@@ -313,9 +313,17 @@ func mongoDBInput(_ *Discovery, service Service, _ *registry.RegistrationOption)
 // directConnection, the driver of a replica set member switches to the members' addresses
 // from the replica set configuration, which often only resolve where MongoDB runs, and reads
 // the primary's metrics when they do.
+// The credentials are the service's, authenticated against the admin database (the driver's
+// default without a database in the URL). MongoDB has no default user: a password without a
+// username, or a username without a password, is missing information.
 func mongoDBURL(service Service) (string, bool) {
 	hostPort, ok := serviceHostPort(service)
 	if !ok {
+		return "", false
+	}
+
+	username, password := service.Config.Username, service.Config.Password
+	if (username == "") != (password == "") {
 		return "", false
 	}
 
@@ -324,6 +332,10 @@ func mongoDBURL(service Service) (string, bool) {
 		Host:     hostPort,
 		Path:     "/",
 		RawQuery: "directConnection=true",
+	}
+
+	if username != "" {
+		u.User = url.UserPassword(username, password)
 	}
 
 	return u.String(), true
