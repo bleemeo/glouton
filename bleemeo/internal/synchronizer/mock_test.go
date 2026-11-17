@@ -18,6 +18,7 @@ package synchronizer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bleemeo/bleemeo-go"
@@ -44,14 +46,10 @@ const (
 	mockAPIResourceConfig      = "config"
 	mockAPIResourceApplication = "application"
 	mockAPIResourceService     = "service"
+	mockAPIResourceMonitor     = "monitor"
 	mockAPIGloutonConfigItem   = "gloutonconfigitem"
 	mockAPIGloutonDiagnostic   = "gloutondiagnostic"
 )
-
-type mockMetric struct {
-	Name   string
-	labels map[string]string
-}
 
 type mockTime struct {
 	now time.Time
@@ -61,7 +59,11 @@ type mockDocker struct {
 	helper *syncTestHelper
 }
 
-type mockMonitorManager struct{}
+// mockMonitorManager records the monitors given to UpdateDynamicTargets.
+type mockMonitorManager struct {
+	l        sync.Mutex
+	monitors []gloutonTypes.Monitor
+}
 
 type stateMock struct {
 	data      map[string]any
@@ -91,29 +93,6 @@ func wrapIfClientError(err error) error {
 	}
 
 	return err
-}
-
-func (m mockMetric) Labels() map[string]string {
-	if m.labels != nil {
-		return m.labels
-	}
-
-	return map[string]string{gloutonTypes.LabelName: m.Name}
-}
-
-func (m mockMetric) Annotations() gloutonTypes.MetricAnnotations {
-	return gloutonTypes.MetricAnnotations{}
-}
-
-func (m mockMetric) Points(start, end time.Time) ([]gloutonTypes.Point, error) {
-	_ = start
-	_ = end
-
-	return nil, errNotImplemented
-}
-
-func (m mockMetric) LastPointReceivedAt() time.Time {
-	return time.Now()
 }
 
 func (mt *mockTime) Now() time.Time {
@@ -149,8 +128,21 @@ func (d mockDocker) ContainerExists(containerID string) bool {
 	return false
 }
 
-func (m mockMonitorManager) UpdateDynamicTargets([]gloutonTypes.Monitor) error {
+func (m *mockMonitorManager) UpdateDynamicTargets(monitors []gloutonTypes.Monitor) error {
+	m.l.Lock()
+	defer m.l.Unlock()
+
+	m.monitors = monitors
+
 	return nil
+}
+
+// Monitors returns the monitors given to the last call of UpdateDynamicTargets.
+func (m *mockMonitorManager) Monitors() []gloutonTypes.Monitor {
+	m.l.Lock()
+	defer m.l.Unlock()
+
+	return m.monitors
 }
 
 // mockProcessLister is a process lister that returns fake processes.
@@ -200,11 +192,24 @@ func (s *stateMock) SetBleemeoCredentials(agentUUID string, password string) err
 // Get returns an object.
 func (s *stateMock) Get(key string, result any) error {
 	val, ok := s.data[key]
-	if ok {
-		reflect.ValueOf(result).Elem().Set(reflect.ValueOf(val))
+	if !ok {
+		return nil
 	}
 
-	return nil
+	target := reflect.ValueOf(result).Elem()
+	if reflect.TypeOf(val).AssignableTo(target.Type()) {
+		target.Set(reflect.ValueOf(val))
+
+		return nil
+	}
+
+	// Like the real state, which stores JSON: e.g. a json.RawMessage reads any value.
+	encoded, err := json.Marshal(val)
+	if err != nil {
+		return err
+	}
+
+	return json.Unmarshal(encoded, result)
 }
 
 func (s *stateMock) GetByPrefix(keyPrefix string, resultType any) (map[string]any, error) {

@@ -14,7 +14,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//nolint:dupl
 package synchronizer
 
 import (
@@ -71,10 +70,24 @@ type syncTestHelper struct {
 	store             *store.Store
 	httpServer        *httptest.Server
 	devices           []bleemeoTypes.VSphereDevice
+	monitorManager    *mockMonitorManager
 
 	// Following fields are options used by some method
-	SNMP               []*snmp.Target
+	SNMP []*snmp.Target
+	// SNMPOnlineTarget returns the number of SNMP targets online. All of them when it's nil.
+	SNMPOnlineTarget   func() int
+	LastVSphereChange  time.Time
 	NotifyLabelsUpdate func()
+	ConfigItems        []config.Item
+	// ReloadState is kept across initSynchronizer, as Glouton keeps it across reloads.
+	ReloadState bleemeoTypes.BleemeoReloadState
+	// IsMetricAllowed filters the metrics, when it isn't nil. It can change after initSynchronizer:
+	// the entities keep their own copy of the options, so the option calls it.
+	IsMetricAllowed func(labels map[string]string) bool
+}
+
+func (helper *syncTestHelper) isMetricAllowed(labels map[string]string) bool {
+	return helper.IsMetricAllowed == nil || helper.IsMetricAllowed(labels)
 }
 
 // newHelper create an helper with all permanent resource: API, cache, state.
@@ -133,13 +146,13 @@ func (helper *syncTestHelper) preregisterAgent(t *testing.T) {
 }
 
 // addMonitorOnAPI pre-create a monitor in the API.
-func (helper *syncTestHelper) addMonitorOnAPI(t *testing.T) bleemeoapi.ServicePayload {
+func (helper *syncTestHelper) addMonitorOnAPI(t *testing.T) bleemeoTypes.Monitor {
 	t.Helper()
 
 	newMonitorCopy := newMonitor
 	newMonitorCopy.Account = accountID
 
-	helper.wrapperClientMock.resources.monitors.add(newMonitorCopy.Monitor)
+	helper.wrapperClientMock.resources.monitors.add(newMonitorCopy)
 
 	return newMonitorCopy
 }
@@ -157,29 +170,46 @@ func (helper *syncTestHelper) initSynchronizer(t *testing.T) {
 		docker = &mockDocker{helper: helper}
 	}
 
+	helper.monitorManager = &mockMonitorManager{}
+
+	snmpOnlineTarget := helper.SNMPOnlineTarget
+	if snmpOnlineTarget == nil {
+		snmpOnlineTarget = func() int { return len(helper.SNMP) }
+	}
+
 	s := newForTest(types.Option{
 		Cache:                      helper.cache,
 		IsMqttConnected:            func() bool { return false },
 		ProvideClient:              func() types.Client { return helper.wrapperClientMock },
 		Config:                     helper.cfg,
+		ConfigItems:                helper.ConfigItems,
+		ReloadState:                helper.ReloadState,
 		Facts:                      helper.facts,
 		State:                      helper.state,
 		Docker:                     docker,
 		Discovery:                  helper.discovery,
 		Store:                      helper.store,
-		MonitorManager:             mockMonitorManager{},
+		MonitorManager:             helper.monitorManager,
 		NotifyFirstRegistration:    func() {},
 		Process:                    mockProcessLister{},
 		SNMP:                       helper.SNMP,
-		SNMPOnlineTarget:           func() int { return len(helper.SNMP) },
+		SNMPOnlineTarget:           snmpOnlineTarget,
 		NotifyHooksUpdate:          helper.NotifyLabelsUpdate,
 		VSphereDevices:             func(context.Context, time.Duration) []bleemeoTypes.VSphereDevice { return helper.devices },
-		LastVSphereChange:          func(_ context.Context) time.Time { return time.Time{} },
+		LastVSphereChange:          func(context.Context) time.Time { return helper.LastVSphereChange },
 		VSphereEndpointsInError:    func() map[string]bool { return map[string]bool{} },
 		IsContainerEnabled:         facts.ContainerFilter{}.ContainerEnabled,
-		IsMetricAllowed:            func(_ map[string]string) bool { return true },
+		IsMetricAllowed:            helper.isMetricAllowed,
 		BlackboxScraperName:        helper.cfg.Blackbox.ScraperName,
 		LastMetricAnnotationChange: func() time.Time { return time.Time{} },
+		PushAppender:               model.NewBufferAppender(),
+		// The Bleemeo connector's callbacks also end in these methods.
+		DisableCallback: func(reason bleemeoTypes.DisableReason, until time.Time) {
+			helper.s.Disable(until, reason)
+		},
+		SetBleemeoInMaintenanceMode: func(ctx context.Context, maintenance bool) {
+			helper.s.SetMaintenance(ctx, maintenance)
+		},
 	}, helper.Now)
 
 	helper.s = s
@@ -303,7 +333,8 @@ func (helper *syncTestHelper) runOnceNoReset(t *testing.T) runOnceResult {
 	return result
 }
 
-// runUntilNoError run runOnceWithResult until it no longer returns error (or maxRun is reached).
+// runUntilNoError run runOnceWithResult until it no longer returns error and no entity waits for
+// its retry delay (or maxRun is reached).
 // Each additional run, clock advance of timeStep.
 // runOnceResult contains merges from all runs.
 func (helper *syncTestHelper) runUntilNoError(t *testing.T, maxRun int, timeStep time.Duration) runOnceResult {
@@ -318,7 +349,9 @@ func (helper *syncTestHelper) runUntilNoError(t *testing.T, maxRun int, timeStep
 		result = mergeResult(result, tmp)
 
 		result.err = tmp.err
-		if result.err == nil {
+
+		// An entity waiting for its retry delay is left out without error: it isn't done yet.
+		if result.err == nil && len(helper.s.entityRetryAt) == 0 {
 			return result
 		}
 
@@ -350,7 +383,7 @@ func (helper *syncTestHelper) SetCacheMetrics(metrics ...bleemeoapi.MetricPayloa
 	tmp := make([]bleemeoTypes.Metric, 0, len(metrics))
 
 	for _, m := range metrics {
-		tmp = append(tmp, metricFromAPI(m, helper.Now()))
+		tmp = append(tmp, bleemeoapi.MetricFromAPI(m, helper.Now()))
 	}
 
 	helper.s.option.Cache.SetMetrics(tmp)
@@ -431,7 +464,7 @@ func (helper *syncTestHelper) assertAgentsInAPI(t *testing.T, want []bleemeoapi.
 
 // assertServicesInAPI check that wanted agents (and only wanted agents) are present in API.
 // This is mostly a wrapper around cmp.Diff which also do:
-// * replace idAny by corresponding ID (match service by same name, instance, url)
+// * replace idAny by corresponding ID (match service by same name, instance)
 // * sort list by ID.
 func (helper *syncTestHelper) assertServicesInAPI(t *testing.T, want []bleemeoapi.ServicePayload) {
 	t.Helper()
@@ -445,7 +478,7 @@ func (helper *syncTestHelper) assertServicesInAPI(t *testing.T, want []bleemeoap
 			x.ID = idObjectNotFound
 
 			for _, existing := range services {
-				if x.Label == existing.Label && x.Instance == existing.Instance && x.URL == existing.URL {
+				if x.Label == existing.Label && x.Instance == existing.Instance {
 					x.ID = existing.ID
 
 					break

@@ -96,7 +96,7 @@ const (
 	LabelMetaBleemeoTargetAgent       = "__meta_bleemeo_target_agent"
 	LabelMetaBleemeoTargetAgentUUID   = "__meta_bleemeo_target_agent_uuid"
 	LabelMetaBleemeoUUID              = "__meta_bleemeo_uuid"
-	LabelMetaProbeServiceUUID         = "__meta_probe_service_uuid"
+	LabelMetaProbeMonitorID           = "__meta_probe_monitor_id"
 	LabelMetaProbeScraperName         = "__meta_probe_scraper_name"
 	LabelMetaSendScraperUUID          = "__meta_probe_send_agent_uuid"
 	LabelMetaCurrentStatus            = "__meta_current_status"
@@ -492,6 +492,7 @@ func consumeQuotedValueEscaped(text string, escapeAt int) (value, remaining stri
 
 // Monitor represents a monitor instance.
 type Monitor struct {
+	// ID is the UUID of the monitor on the Bleemeo API.
 	ID                      string
 	MetricMonitorResolution time.Duration
 	CreationDate            time.Time
@@ -502,6 +503,7 @@ type Monitor struct {
 	ForbiddenContent        string
 	CAFile                  string
 	Headers                 map[string]string
+	HeadRequest             bool
 	IsPublicProbe           bool
 }
 
@@ -538,7 +540,10 @@ type CustomTransportOptions struct {
 	UserAgentHeader string
 	// RequestCounter will be incremented for each HTTP transaction.
 	RequestCounter *atomic.Uint32
-	EnableLogger   bool
+	// AuthenticatedSuccessCounter, when set, is incremented for each request with a bearer
+	// token that the server answered without error.
+	AuthenticatedSuccessCounter *atomic.Uint32
+	EnableLogger                bool
 }
 
 type customTransport struct {
@@ -554,7 +559,14 @@ func (tc *customTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		logger.V(2).Printf("Sending API request %v %v", r.Method, r.URL)
 	}
 
-	return tc.transport.RoundTrip(r)
+	resp, err := tc.transport.RoundTrip(r)
+
+	if tc.opts.AuthenticatedSuccessCounter != nil && err == nil && resp.StatusCode < http.StatusBadRequest &&
+		strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		tc.opts.AuthenticatedSuccessCounter.Add(1)
+	}
+
+	return resp, err
 }
 
 // NewHTTPTransport returns a default Transport with a modified TLSClientConfig.

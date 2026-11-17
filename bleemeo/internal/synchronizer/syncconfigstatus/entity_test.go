@@ -102,7 +102,7 @@ func newEntityTest(agentID string) *entityTest {
 	test.execution.option.Cache = cache.Load(state)
 	test.execution.option.ConfigWarnings = func() []error { return test.warnings }
 	setSendConfigStatus(test.execution.option.Cache, true)
-	test.entity = New(func() time.Time { return test.execution.now })
+	test.entity = New(test.execution.option, func() time.Time { return test.execution.now })
 
 	return test
 }
@@ -366,10 +366,10 @@ func TestDiagnosticArchiveOtherAgent(t *testing.T) {
 		{agentID: testAgent, wantAccepted: true},
 		{agentID: "new-agent-id", wantAccepted: false},
 	} {
-		test.execution.option.State = fakeState{agentID: tt.agentID}
+		test.entity.option.State = fakeState{agentID: tt.agentID}
 
 		archive := &bufferArchive{}
-		if err := test.entity.DiagnosticArchive(archive, test.execution.option); err != nil {
+		if err := test.entity.DiagnosticArchive(t.Context(), archive); err != nil {
 			t.Fatal(err)
 		}
 

@@ -29,6 +29,8 @@ import (
 
 // SyncConfigStatus sends the configuration warnings to the Agent's config_status field.
 type SyncConfigStatus struct {
+	// option is read by DiagnosticArchive, which runs outside of the executions.
+	option types.Option
 	// now is the clock a send is recorded with.
 	now func() time.Time
 
@@ -38,8 +40,8 @@ type SyncConfigStatus struct {
 }
 
 // New returns the entity. now is the synchronizer's clock.
-func New(now func() time.Time) *SyncConfigStatus {
-	return &SyncConfigStatus{now: now}
+func New(option types.Option, now func() time.Time) *SyncConfigStatus {
+	return &SyncConfigStatus{option: option, now: now}
 }
 
 func (s *SyncConfigStatus) Name() types.EntityName {
@@ -143,11 +145,13 @@ func (s *SyncConfigStatus) FinishExecution(_ context.Context) {
 
 // DiagnosticArchive writes how sending the config status goes. The status itself is in the
 // agent's config-status.json.
-func (s *SyncConfigStatus) DiagnosticArchive(archive gloutonTypes.ArchiveWriter, option types.Option) error {
+func (s *SyncConfigStatus) DiagnosticArchive(_ context.Context, archive gloutonTypes.ArchiveWriter) error {
 	file, err := archive.Create("bleemeo-config-status.json")
 	if err != nil {
 		return err
 	}
+
+	option := s.option
 
 	// What was sent to the current agent only: the cache outlives registering again.
 	agentID, _ := option.State.BleemeoCredentials()

@@ -34,7 +34,11 @@ import (
 	"github.com/bleemeo/glouton/discovery"
 	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/prometheus/model"
+	gloutonTypes "github.com/bleemeo/glouton/types"
 )
+
+// AgentStatusName is the name of the special metric storing the agent connection status.
+const AgentStatusName = "agent_status"
 
 type EntityName string
 
@@ -101,7 +105,11 @@ func (t APIFeature) String() string {
 	}
 }
 
-var ErrUnexpectedWorkflow = errors.New("unexpected synchronization workflow")
+var (
+	ErrUnexpectedWorkflow = errors.New("unexpected synchronization workflow")
+	ErrRetryLater         = errors.New("should be retried later")
+	ErrNotExist           = errors.New("does not exist")
+)
 
 // IsBadRequest returns true if the error is an APIError due to 400.
 func IsBadRequest(err error) bool {
@@ -110,6 +118,34 @@ func IsBadRequest(err error) bool {
 	}
 
 	return false
+}
+
+// IsNotFound returns true if the error is an APIError due to 404.
+func IsNotFound(err error) bool {
+	if apiError := new(bleemeo.APIError); errors.As(err, &apiError) {
+		return apiError.StatusCode == http.StatusNotFound
+	}
+
+	return false
+}
+
+// IsServerError returns true if the error is an APIError due to 5xx.
+func IsServerError(err error) bool {
+	if apiError := new(bleemeo.APIError); errors.As(err, &apiError) {
+		return apiError.StatusCode >= 500
+	}
+
+	return false
+}
+
+// APIErrorContent returns the API error response, if the error is an APIError.
+// Return an empty string if the error isn't an APIError.
+func APIErrorContent(err error) string {
+	if apiError := new(bleemeo.APIError); errors.As(err, &apiError) {
+		return string(apiError.Response)
+	}
+
+	return ""
 }
 
 // IsRefusedValue tells whether the API, or a proxy in front of it, refused the value sent itself:
@@ -134,6 +170,12 @@ type EntitySynchronizer interface {
 	EnabledInSuspendedMode() bool
 
 	PrepareExecution(ctx context.Context, execution SynchronizationExecution) (EntitySynchronizerExecution, error)
+}
+
+// DiagnosticArchiver is implemented by the entity synchronizers that add their state to the
+// diagnostic archive. It may be called from another goroutine than the synchronization.
+type DiagnosticArchiver interface {
+	DiagnosticArchive(ctx context.Context, archive gloutonTypes.ArchiveWriter) error
 }
 
 type EntitySynchronizerExecution interface {
@@ -171,29 +213,36 @@ type SynchronizationExecution interface {
 	// If called later, once SyncRemote starts being called, it will be run during *next* execution.
 	RequestSynchronization(entityName EntityName, requestFull bool)
 	// RequestLinkedSynchronization ask for an execution of synchronization of the specified entity,
-	// if another entity will be synchronized. This is better than using IsSynchronizationRequested,
-	// because if later something requests synchronization of the other entity, it will be updated.
-	// For example, RequestSynchronization(EntityApplication, EntityService) will
+	// if another entity will be synchronized. If later something requests synchronization of the
+	// other entity, the specified entity is requested too.
+	// For example, RequestLinkedSynchronization(EntityApplication, EntityService) will
 	// cause the synchronization of application if services are synchronized. This doesn't imply the other way.
 	// This function could only be called during NeedSynchronization.
 	RequestLinkedSynchronization(targetEntityName EntityName, triggerEntityName EntityName) error
 	// FailOtherEntity will cause execution of the synchronization of another entity to not
 	// be run in this execution and fail with provided error. This is useful if one entity
 	// must be created/updated before another entity synchronization runs.
-	FailOtherEntity(entityName EntityName, reason error)
+	// It does nothing if the other entity isn't scheduled in this execution. It could only be
+	// called during RefreshCache or SyncRemoteAndLocal: it returns an error otherwise.
+	FailOtherEntity(entityName EntityName, reason error) error
 	// RequestSynchronizationForAll calls RequestSynchronization for all known entities.
 	RequestSynchronizationForAll(requestFull bool)
+	// RequestLaterSynchronization asks for a synchronization of the specified entity to occur
+	// within delay, during a later execution. It might happen earlier.
+	RequestLaterSynchronization(entityName EntityName, requestFull bool, delay time.Duration)
 	// RequestLaterFullSynchronization ask for a full synchronization to occur within delay. It might happen earlier.
 	// Prefer RequestSynchronizationForAll if you need a very soon synchronization.
 	RequestLaterFullSynchronization(delay time.Duration)
-	// IsSynchronizationRequested return whether a synchronization was requested for the
-	// specific entity during the current execution.
-	IsSynchronizationRequested(entityName EntityName) bool
 	RequestUpdateThresholds()
 	RequestNotifyLabelsUpdate()
 	Option() Option
-	// LastSuccessfulSync returns the time the last synchronization started at and completed without error on all entities.
-	LastSuccessfulSync() time.Time
+	// LastSuccessfulSync returns when the execution which last synchronized the entity successfully
+	// started.
+	LastSuccessfulSync(entityName EntityName) time.Time
+	// ConsecutiveFailures returns how many executions in a row failed to synchronize the entity,
+	// before this one. A success resets it. The executions where the entity was skipped, or not
+	// run because the connector was disabled, don't count.
+	ConsecutiveFailures(entityName EntityName) int
 	// StartedAt returns the time this synchronization started at.
 	StartedAt() time.Time
 	GlobalState() SynchronizedGlobalState
@@ -306,7 +355,6 @@ type VSphereClient interface {
 type SynchronizedGlobalState interface {
 	IsMaintenance() bool
 	DelayedContainers() (delayedByID map[string]time.Time, minDelayed time.Time)
-	SuccessiveErrors() int
 	UpdateDelayedContainers(localContainers []facts.Container)
 	// Test if API had or not some feature. The default until a call to SetAPIHasFeature() is to assume
 	// feature is NOT available.
@@ -335,8 +383,8 @@ type Option struct {
 	SetInitialized func()
 
 	// IsMqttConnected returns whether the MQTT connector is operating nominally, and specifically
-	// that it can receive mqtt notifications. It is useful for the fallback on http polling
-	// described above Synchronizer.lastMaintenanceSync definition.
+	// that it can receive mqtt notifications. While it can't, the end of a maintenance is
+	// checked by polling /v1/info/.
 	// Note: returns false when the mqtt connector is not enabled.
 	IsMqttConnected func() bool
 

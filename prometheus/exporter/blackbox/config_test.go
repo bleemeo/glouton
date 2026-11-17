@@ -17,7 +17,10 @@
 package blackbox
 
 import (
+	"bytes"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +28,7 @@ import (
 	"github.com/bleemeo/glouton/config"
 	"github.com/bleemeo/glouton/prometheus/registry"
 	"github.com/bleemeo/glouton/types"
+	"github.com/bleemeo/glouton/utils/archivewriter"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	bbConf "github.com/prometheus/blackbox_exporter/config"
@@ -243,5 +247,151 @@ func TestProcessRegexp(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDynamicTargetHeadRequest ensures head_request switches HTTP probes to HEAD requests,
+// unless a content check needs the body, and that it doesn't change other probes.
+func TestDynamicTargetHeadRequest(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name       string
+		monitor    types.Monitor
+		wantMethod string
+	}{
+		{
+			name:       "http-head-request-false",
+			monitor:    types.Monitor{URL: "http://example.com/path"},
+			wantMethod: "",
+		},
+		{
+			name:       "http-head-request",
+			monitor:    types.Monitor{URL: "http://example.com/path", HeadRequest: true},
+			wantMethod: http.MethodHead,
+		},
+		{
+			name:       "https-head-request",
+			monitor:    types.Monitor{URL: "https://example.com/path", HeadRequest: true, ExpectedResponseCode: 204},
+			wantMethod: http.MethodHead,
+		},
+		{
+			name:       "https-head-request-expected-content",
+			monitor:    types.Monitor{URL: "https://example.com/path", HeadRequest: true, ExpectedContent: "welcome"},
+			wantMethod: "",
+		},
+		{
+			name:       "https-head-request-forbidden-content",
+			monitor:    types.Monitor{URL: "https://example.com/path", HeadRequest: true, ForbiddenContent: "maintenance"},
+			wantMethod: "",
+		},
+		{
+			name:    "tcp-head-request",
+			monitor: types.Monitor{URL: "tcp://example.com:1234", HeadRequest: true},
+		},
+		{
+			name:    "icmp-head-request",
+			monitor: types.Monitor{URL: "icmp://example.com", HeadRequest: true},
+		},
+		{
+			name:    "dns-head-request",
+			monitor: types.Monitor{URL: "dns://8.8.8.8/example.com?type=AAAA", HeadRequest: true},
+		},
+		{
+			name:    "ssl-head-request",
+			monitor: types.Monitor{URL: "ssl://example.com:443", HeadRequest: true},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			collector, err := genCollectorFromDynamicTarget(tc.monitor, "dummy-user-agent", mockHelpers{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if collector.Module.HTTP.Method != tc.wantMethod {
+				t.Errorf("HTTP method = %q, want %q", collector.Module.HTTP.Method, tc.wantMethod)
+			}
+
+			// Apart from the method, the module must be the same as without head_request.
+			monitorWithoutHead := tc.monitor
+			monitorWithoutHead.HeadRequest = false
+
+			collectorWithoutHead, err := genCollectorFromDynamicTarget(monitorWithoutHead, "dummy-user-agent", mockHelpers{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			wantModule := collectorWithoutHead.Module
+			wantModule.HTTP.Method = tc.wantMethod
+
+			// Use reflect.DeepEqual like blackboxCollector.Equal, cmp can't compare the unexported regexp fields.
+			if !reflect.DeepEqual(wantModule, collector.Module) {
+				t.Errorf("module = %+v, want %+v", collector.Module, wantModule)
+			}
+
+			// Only a change of method makes the collector different, so that it's recreated.
+			// When head_request is false, monitorWithoutHead is the same monitor, so this case is trivial.
+			wantEqual := tc.wantMethod == ""
+			if gotEqual := collector.Equal(collectorWithoutHead); gotEqual != wantEqual {
+				t.Errorf("collector.Equal(collectorWithoutHead) = %v, want %v", gotEqual, wantEqual)
+			}
+		})
+	}
+}
+
+// TestDiagnosticArchiveHTTPMethod ensures the diagnostic shows the HTTP method of the HTTP probes,
+// to know whether a monitor with head_request is probed with HEAD.
+func TestDiagnosticArchiveHTTPMethod(t *testing.T) {
+	t.Parallel()
+
+	reg, err := registry.New(registry.Option{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bbManager, err := New(reg, config.Blackbox{}, func(...error) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	monitors := []types.Monitor{
+		{ID: "1", BleemeoAgentID: "agent-1", URL: "https://example.com/head", HeadRequest: true},
+		{ID: "2", BleemeoAgentID: "agent-2", URL: "https://example.com/get"},
+		{ID: "3", BleemeoAgentID: "agent-3", URL: "https://example.com/content", HeadRequest: true, ExpectedContent: "welcome"},
+		{ID: "4", BleemeoAgentID: "agent-4", URL: "tcp://example.com:1234", HeadRequest: true},
+	}
+
+	if err := bbManager.UpdateDynamicTargets(monitors); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+
+	if err := bbManager.DiagnosticArchive(t.Context(), archivewriter.NewTextArchive(&buf)); err != nil {
+		t.Fatal(err)
+	}
+
+	// blackbox-targets.txt is the last file of the archive.
+	_, targets, ok := strings.Cut(buf.String(), "-----[ start of filename: blackbox-targets.txt ]-----\n")
+	if !ok {
+		t.Fatalf("blackbox-targets.txt not in the archive:\n%s", buf.String())
+	}
+
+	wantPrefixes := []string{
+		"url=https://example.com/head method=HEAD labels=",
+		"url=https://example.com/get method=GET labels=",
+		"url=https://example.com/content method=GET labels=",
+		"url=example.com:1234 labels=",
+	}
+
+	lines := strings.Split(strings.TrimSpace(targets), "\n")
+	for _, want := range wantPrefixes {
+		if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, want) }) {
+			t.Errorf("no line starting with %q in:\n%s", want, targets)
+		}
 	}
 }

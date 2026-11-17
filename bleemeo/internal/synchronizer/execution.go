@@ -26,16 +26,20 @@ import (
 
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
+	"github.com/bleemeo/glouton/delay"
 	"github.com/bleemeo/glouton/logger"
 )
 
 type Execution struct {
 	client              types.Client
 	initialRequestCount uint32
-	startedAt           time.Time
-	onlyEssential       bool
-	isNewAgent          bool
-	isLimitedExecution  bool
+	// initialAuthenticatedSuccessCount is Synchronizer.authenticatedSuccessCounter when the
+	// execution started.
+	initialAuthenticatedSuccessCount uint32
+	startedAt                        time.Time
+	onlyEssential                    bool
+	isNewAgent                       bool
+	isLimitedExecution               bool
 
 	updateThresholds bool
 	callUpdateLabels bool
@@ -54,9 +58,20 @@ type EntityExecution struct {
 	syncType          types.SyncType
 	err               error
 	linkedSyncTargets []types.EntityName
+	// synced is whether SyncRemoteAndLocal succeeded.
+	synced bool
 }
 
 var errSkippedExecution = errors.New("execution skipped to due maintenance mode or similar reason")
+
+const (
+	// entityMaxRetryDelay is the longest a failed entity waits before its next attempt.
+	entityMaxRetryDelay = 15 * time.Minute
+	// longStandingFailure is how long an entity fails before it waits up to
+	// longStandingMaxRetryDelay between attempts.
+	longStandingFailure       = 36 * time.Hour
+	longStandingMaxRetryDelay = time.Hour
+)
 
 func (s *Synchronizer) getEntityExecution(entitySync map[types.EntityName]types.SyncType, limitedExec bool) []EntityExecution {
 	entities := make([]EntityExecution, 0, len(s.synchronizers))
@@ -104,10 +119,12 @@ func (s *Synchronizer) newExecution(onlyEssential bool, isNewAgent bool) *Execut
 		synchronizer:        s,
 		client:              s.getClient(),
 		initialRequestCount: s.requestCounter.Load(),
-		startedAt:           startedAt,
-		onlyEssential:       onlyEssential,
-		isNewAgent:          isNewAgent,
-		entities:            s.getEntityExecution(dueSync, false),
+
+		initialAuthenticatedSuccessCount: s.authenticatedSuccessCounter.Load(),
+		startedAt:                        startedAt,
+		onlyEssential:                    onlyEssential,
+		isNewAgent:                       isNewAgent,
+		entities:                         s.getEntityExecution(dueSync, false),
 		// A copy: s.forceSync keeps being updated by the other goroutines.
 		deferredSync: maps.Clone(pendingSync),
 	}
@@ -125,10 +142,12 @@ func (s *Synchronizer) newLimitedExecution(onlyEssential bool, entities map[type
 		synchronizer:        s,
 		client:              s.getClient(),
 		initialRequestCount: s.requestCounter.Load(),
-		startedAt:           s.now(),
-		onlyEssential:       onlyEssential,
-		entities:            s.getEntityExecution(entities, true),
-		isLimitedExecution:  true,
+
+		initialAuthenticatedSuccessCount: s.authenticatedSuccessCounter.Load(),
+		startedAt:                        s.now(),
+		onlyEssential:                    onlyEssential,
+		entities:                         s.getEntityExecution(entities, true),
+		isLimitedExecution:               true,
 	}
 
 	return execution
@@ -205,7 +224,7 @@ func (e *Execution) RequestSynchronization(entityName types.EntityName, forceCac
 
 func (e *Execution) RequestLinkedSynchronization(targetEntityName types.EntityName, triggerEntityName types.EntityName) error {
 	if e.syncListStarted {
-		return fmt.Errorf("%w: RequestLinkedSynchronization must be called during RequestSynchronization()", types.ErrUnexpectedWorkflow)
+		return fmt.Errorf("%w: RequestLinkedSynchronization must be called during NeedSynchronization()", types.ErrUnexpectedWorkflow)
 	}
 
 	for idx, ee := range e.entities {
@@ -219,22 +238,40 @@ func (e *Execution) RequestLinkedSynchronization(targetEntityName types.EntityNa
 	return nil
 }
 
-func (e *Execution) FailOtherEntity(entityName types.EntityName, reason error) {
+// FailOtherEntity fails another entity of this execution, when it is scheduled: an entity that
+// isn't scheduled has nothing to fail. It must be called during RefreshCache or SyncRemoteAndLocal,
+// when the sync types of the execution no longer change.
+func (e *Execution) FailOtherEntity(entityName types.EntityName, reason error) error {
+	if !e.syncListStarted {
+		return fmt.Errorf("%w: FailOtherEntity must be called during RefreshCache() or SyncRemoteAndLocal()", types.ErrUnexpectedWorkflow)
+	}
+
 	for idx, row := range e.entities {
 		if row.entity.Name() == entityName {
-			if row.err == nil {
+			if row.err == nil && row.syncType != types.SyncTypeNone {
 				e.entities[idx].err = reason
 			}
 
 			break
 		}
 	}
+
+	return nil
 }
 
 func (e *Execution) RequestSynchronizationForAll(forceCacheRefresh bool) {
 	for _, row := range e.entities {
 		e.RequestSynchronization(row.entity.Name(), forceCacheRefresh)
 	}
+}
+
+// RequestLaterSynchronization asks for a synchronization of the specified entity to occur within
+// delay, during a later execution. It might happen earlier.
+func (e *Execution) RequestLaterSynchronization(entityName types.EntityName, forceCacheRefresh bool, delay time.Duration) {
+	e.synchronizer.l.Lock()
+	defer e.synchronizer.l.Unlock()
+
+	e.synchronizer.requestLaterSynchronizationLocked(entityName, forceCacheRefresh, delay)
 }
 
 // RequestLaterFullSynchronization ask for a full synchronization to occur within delay. It might happen earlier.
@@ -249,29 +286,22 @@ func (e *Execution) RequestLaterFullSynchronization(delay time.Duration) {
 	}
 }
 
-// IsSynchronizationRequested return whether a synchronization was request for the
-// specific entity.
-// Note: even if this method return false, a synchronization might occur if someone call RequestSynchronize later.
-// Use RequestLinkedSynchronization to overcome this limitation.
-func (e *Execution) IsSynchronizationRequested(entityName types.EntityName) bool {
-	for _, row := range e.entities {
-		if row.entity.Name() == entityName {
-			return row.syncType != types.SyncTypeNone
-		}
-	}
-
-	return false
-}
-
 func (e *Execution) Option() types.Option {
 	return e.synchronizer.option
 }
 
-func (e *Execution) LastSuccessfulSync() time.Time {
+func (e *Execution) LastSuccessfulSync(entityName types.EntityName) time.Time {
 	e.synchronizer.l.Lock()
 	defer e.synchronizer.l.Unlock()
 
-	return e.synchronizer.lastSuccessfulSync
+	return e.synchronizer.entityLastSync[entityName]
+}
+
+func (e *Execution) ConsecutiveFailures(entityName types.EntityName) int {
+	e.synchronizer.l.Lock()
+	defer e.synchronizer.l.Unlock()
+
+	return e.synchronizer.entityFailures[entityName]
 }
 
 func (e *Execution) StartedAt() time.Time {
@@ -317,19 +347,14 @@ func (e *Execution) run(ctx context.Context) error {
 			e.RequestSynchronizationForAll(true)
 		}
 
-		compatibilitySyncToPerform(ctx, e, e.synchronizer.state)
-
 		e.applyNeedSynchronization(ctx)
-
-		if e.hadWork() && e.synchronizer.now().Sub(e.synchronizer.lastInfo.FetchedAt) > 30*time.Minute {
-			// Ensure lastInfo is enough up-to-date.
-			// This will help detection quickly a change on /v1/info/ and will ensure the
-			// metric time_drift is updated recently to avoid unwanted deactivation.
-			e.RequestSynchronization(types.EntityInfo, false)
-		}
 	}
 
+	// Before checkLinkedSynchronization, so that an entity left out doesn't make its linked
+	// entities synchronize, and after, to leave out the linked entities that are in backoff.
+	e.skipEntitiesInBackoff()
 	e.checkLinkedSynchronization()
+	e.skipEntitiesInBackoff()
 	e.dropFulfilledLaterRequests()
 	e.syncListStarted = true
 
@@ -348,24 +373,21 @@ func (e *Execution) run(ctx context.Context) error {
 		}
 	}
 
-	e.synchronizersCall(ctx, e.entities, func(ctx context.Context, ee EntityExecution) EntityExecution {
+	e.synchronizersCall(ctx, func(ctx context.Context, ee *EntityExecution) {
 		if ee.syncType == types.SyncTypeNone {
-			return ee
+			return
 		}
 
 		ee.err = ee.synchronizer.RefreshCache(ctx, ee.syncType)
-
-		return ee
 	})
 
-	e.synchronizersCall(ctx, e.entities, func(ctx context.Context, ee EntityExecution) EntityExecution {
+	e.synchronizersCall(ctx, func(ctx context.Context, ee *EntityExecution) {
 		if ee.syncType == types.SyncTypeNone {
-			return ee
+			return
 		}
 
 		ee.err = ee.synchronizer.SyncRemoteAndLocal(ctx, ee.syncType)
-
-		return ee
+		ee.synced = ee.err == nil
 	})
 
 	var errs []error
@@ -402,6 +424,8 @@ func (e *Execution) run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+
+	e.recordResults()
 
 	syncDone := e.formatSyncDone()
 
@@ -472,12 +496,12 @@ func (e *Execution) executePostRunCalls() {
 }
 
 func (e *Execution) applyNeedSynchronization(ctx context.Context) {
-	e.synchronizersCall(ctx, e.entities, func(ctx context.Context, ee EntityExecution) EntityExecution {
+	e.synchronizersCall(ctx, func(ctx context.Context, ee *EntityExecution) {
 		need, err := ee.synchronizer.NeedSynchronization(ctx)
 		if err != nil {
 			ee.err = err
 
-			return ee
+			return
 		}
 
 		if need {
@@ -485,8 +509,6 @@ func (e *Execution) applyNeedSynchronization(ctx context.Context) {
 				ee.syncType = types.SyncTypeNormal
 			}
 		}
-
-		return ee
 	})
 }
 
@@ -602,12 +624,132 @@ func (e *Execution) allForcedCacheRefresh() bool {
 	return true
 }
 
-func (e *Execution) synchronizersCall(ctx context.Context, synchronizersExecution []EntityExecution, f func(context.Context, EntityExecution) EntityExecution) {
-	for idx := range synchronizersExecution {
-		// Take a pointer so that errors set below are written back into the
-		// slice instead of a loop-local copy (the copy would only be persisted
-		// through the f() write-back, which is skipped on every continue path).
-		ee := &synchronizersExecution[idx]
+// recordResults records, for each entity the execution synchronized, when it last succeeded and
+// how many times in a row it failed: a success resets the count. An entity skipped is left as
+// it was: run requests it again.
+//
+// A cache refresh that failed, or didn't run because the connector is disabled, is requested
+// again for the entity's next attempt: a normal synchronization succeeding meanwhile would
+// otherwise lose it.
+func (e *Execution) recordResults() {
+	e.synchronizer.l.Lock()
+	defer e.synchronizer.l.Unlock()
+
+	firstFailuresChanged := false
+
+	for _, ee := range e.entities {
+		name := ee.entity.Name()
+		_, wasFailing := e.synchronizer.entityFirstFailureAt[name]
+
+		if ee.synced {
+			e.synchronizer.entityLastSync[name] = e.startedAt
+			delete(e.synchronizer.entityFailures, name)
+			delete(e.synchronizer.entityRetryAt, name)
+			delete(e.synchronizer.entityFirstFailureAt, name)
+
+			firstFailuresChanged = firstFailuresChanged || wasFailing
+
+			continue
+		}
+
+		if ee.syncType == types.SyncTypeNone || ee.err == nil || errors.Is(ee.err, errSkippedExecution) {
+			continue
+		}
+
+		var retryDelay time.Duration
+
+		if !errors.Is(ee.err, errConnectorTemporaryDisabled) {
+			retryDelay = e.recordFailureLocked(name, ee.err)
+			firstFailuresChanged = firstFailuresChanged || !wasFailing
+		}
+
+		if ee.syncType == types.SyncTypeForceCacheRefresh {
+			e.synchronizer.requestLaterSynchronizationLocked(name, true, retryDelay)
+		}
+	}
+
+	if firstFailuresChanged {
+		e.synchronizer.saveEntityFirstFailuresLocked()
+	}
+}
+
+// recordFailureLocked counts a failure of the entity and returns its retry delay. The delay grows
+// with the failures in a row, up to entityMaxRetryDelay, or longStandingMaxRetryDelay once the
+// entity has failed for longStandingFailure. The authentication and throttle errors concern the
+// whole agent and get no delay: Synchronizer.Run disables the whole connector for them.
+// Caller must hold the lock e.synchronizer.l.
+func (e *Execution) recordFailureLocked(name types.EntityName, err error) time.Duration {
+	s := e.synchronizer
+
+	s.entityFailures[name]++
+
+	firstFailureAt, ok := s.entityFirstFailureAt[name]
+	if !ok {
+		firstFailureAt = e.startedAt
+		s.entityFirstFailureAt[name] = firstFailureAt
+	}
+
+	if IsAuthenticationError(err) || IsThrottleError(err) {
+		return 0
+	}
+
+	retryDelay := failureRetryDelay(s.entityFailures[name], s.now().Sub(firstFailureAt))
+	s.entityRetryAt[name] = s.now().Add(retryDelay)
+
+	return retryDelay
+}
+
+// failureRetryDelay returns how long to wait before retrying after failures in a row, failing for
+// failingFor: it grows with the failures, up to entityMaxRetryDelay, or longStandingMaxRetryDelay
+// once failingFor exceeds longStandingFailure.
+func failureRetryDelay(failures int, failingFor time.Duration) time.Duration {
+	maxDelay := entityMaxRetryDelay
+	if failingFor > longStandingFailure {
+		maxDelay = longStandingMaxRetryDelay
+	}
+
+	return delay.JitterDelay(delay.Exponential(15*time.Second, 1.55, failures, maxDelay), 0.1)
+}
+
+// skipEntitiesInBackoff leaves out of this execution the entities that failed and whose retry
+// delay isn't over (see recordResults), so that an entity failing again and again doesn't keep
+// calling the API. Their synchronization is requested again for the end of the delay.
+func (e *Execution) skipEntitiesInBackoff() {
+	if e.isLimitedExecution {
+		return
+	}
+
+	e.synchronizer.l.Lock()
+	defer e.synchronizer.l.Unlock()
+
+	for idx, row := range e.entities {
+		retryAt, ok := e.synchronizer.entityRetryAt[row.entity.Name()]
+		if row.syncType == types.SyncTypeNone || row.err != nil || !ok || !e.startedAt.Before(retryAt) {
+			continue
+		}
+
+		e.synchronizer.requestLaterSynchronizationLocked(
+			row.entity.Name(),
+			row.syncType == types.SyncTypeForceCacheRefresh,
+			retryAt.Sub(e.synchronizer.now()),
+		)
+
+		e.entities[idx].syncType = types.SyncTypeNone
+	}
+}
+
+// calledAPISuccessfully returns whether the API answered an authenticated request without error
+// during the execution.
+func (e *Execution) calledAPISuccessfully() bool {
+	return e.synchronizer.authenticatedSuccessCounter.Load() != e.initialAuthenticatedSuccessCount
+}
+
+// synchronizersCall calls f on each entity which can run. f updates the entity's row in
+// e.entities in place: what the entity itself changes on its row during the call, like a
+// RequestSynchronization of itself, is kept.
+func (e *Execution) synchronizersCall(ctx context.Context, f func(context.Context, *EntityExecution)) {
+	for idx := range e.entities {
+		ee := &e.entities[idx]
 
 		if ctx.Err() != nil {
 			return
@@ -620,7 +762,7 @@ func (e *Execution) synchronizersCall(ctx context.Context, synchronizersExecutio
 		until, reason := e.synchronizer.getDisabledUntil()
 		if e.synchronizer.now().Before(until) {
 			// If the agent was disabled because it is too old, we do not want the synchronizer
-			// to throw a DisableTooManyErrors because syncInfo() disabled the bleemeo connector.
+			// to throw a DisableTooManyErrors because info disabled the bleemeo connector.
 			// This could alter the synchronizer would wait to sync again, and we do not desire it.
 			// This would also show errors that could confuse the user like "Synchronization with
 			// Bleemeo Cloud platform still have to wait 1m27s due to too many errors".
@@ -652,7 +794,7 @@ func (e *Execution) synchronizersCall(ctx context.Context, synchronizersExecutio
 		}
 
 		if ee.synchronizer != nil {
-			synchronizersExecution[idx] = f(ctx, *ee)
+			f(ctx, ee)
 		}
 	}
 }

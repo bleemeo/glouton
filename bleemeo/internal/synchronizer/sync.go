@@ -23,11 +23,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
-	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -37,18 +36,29 @@ import (
 
 	"github.com/bleemeo/bleemeo-go"
 	"github.com/bleemeo/glouton/bleemeo/internal/common"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncagent"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncapplications"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncconfig"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncconfigstatus"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/synccontainers"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncdiagnostics"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncfacts"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncgloutonconfig"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncinfo"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncmetrics"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncmonitors"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncregistrationstatus"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncservices"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncsnmp"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncvsphere"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	"github.com/bleemeo/glouton/crashreport"
 	"github.com/bleemeo/glouton/delay"
 	"github.com/bleemeo/glouton/facts"
+	"github.com/bleemeo/glouton/inputs/vsphere"
 	"github.com/bleemeo/glouton/logger"
-	"github.com/bleemeo/glouton/threshold"
+	"github.com/bleemeo/glouton/prometheus/exporter/snmp"
 	gloutonTypes "github.com/bleemeo/glouton/types"
 	"github.com/bleemeo/glouton/version"
 
@@ -57,9 +67,15 @@ import (
 )
 
 const (
-	agentAuthBrokenCacheKey          = "AgentAuthBroken"
-	agentDysfunctionalCacheKey       = "AgentDysfunctional"
-	disableCrashReportUploadCacheKey = "DisableCrashReportUploadUntil"
+	agentAuthBrokenCacheKey = "AgentAuthBroken"
+	// agentDysfunctionalCacheKey is the flag older versions set on an agent failing for 36 hours,
+	// to disable its connector up to an hour. Each entity now waits for its own retry delay, see
+	// Execution.recordFailureLocked: Run deletes the flag.
+	agentDysfunctionalCacheKey = "AgentDysfunctional"
+	// entityFirstFailureCacheKey keeps entityFirstFailureAt across restarts.
+	entityFirstFailureCacheKey = "EntityFirstFailure"
+	// registrationFirstFailureCacheKey keeps firstRegistrationFailureAt across restarts.
+	registrationFirstFailureCacheKey = "RegistrationFirstFailure"
 	refreshTokenCacheKey             = "RefreshToken"
 
 	// duplicateCheckInterval is the delay between two duplicated agent checks, jittered.
@@ -77,8 +93,12 @@ var (
 	errBleemeoUndefined           = errors.New("bleemeo.account_id and/or bleemeo.registration_key is undefined. Please see  https://go.bleemeo.com/l/agent-configuration-bleemeo-account ")
 	errRegistrationFailed         = errors.New("registration failed")
 	errUninitialized              = errors.New("uninitialized")
-	errNotExist                   = errors.New("does not exist")
+	errUploadFailed               = errors.New("upload failed")
 )
+
+// metricCPUUsed is the CPU metric, the first system metric the agent waits for after its
+// registration.
+const metricCPUUsed = syncmetrics.MetricCPUUsed
 
 // Synchronizer synchronize object with Bleemeo.
 type Synchronizer struct {
@@ -86,14 +106,20 @@ type Synchronizer struct {
 	now           func() time.Time
 	inTest        bool
 	synchronizers []types.EntitySynchronizer
-	state         *synchronizerState
 	hasFeature    map[types.APIFeature]bool
-	// registrationStatus is also in synchronizers, kept for the diagnostic archive.
-	registrationStatus *syncregistrationstatus.SyncRegistrationStatus
-	// configStatus is also in synchronizers, kept for the diagnostic archive.
-	configStatus *syncconfigstatus.SyncConfigStatus
+	// info, diagnostics, snmp, vsphere, monitors and metrics are also in synchronizers, kept for
+	// the methods forwarded to them.
+	info        *syncinfo.SyncInfo
+	diagnostics *syncdiagnostics.SyncDiagnostics
+	snmp        *syncsnmp.SyncSNMP
+	vsphere     *syncvsphere.SyncVSphere
+	monitors    *syncmonitors.SyncMonitors
+	metrics     *syncmetrics.SyncMetrics
 
 	requestCounter atomic.Uint32
+	// authenticatedSuccessCounter counts the authenticated requests the API answered without
+	// error: see Execution.calledAPISuccessfully.
+	authenticatedSuccessCounter atomic.Uint32
 	// realClient and agentID are only written by the synchronization loop
 	// goroutine, while holding l. The synchronization loop may read them
 	// without the lock, any other goroutine must hold l to read them.
@@ -108,52 +134,34 @@ type Synchronizer struct {
 	heartbeatConsecutiveError int
 	lastSuccessfulSync        time.Time
 	lastSync                  time.Time
-	lastVSphereAgentsPurge    time.Time
 	successiveErrors          int
-	firstErrorAt              time.Time
-	warnAccountMismatchDone   bool
-	maintenanceMode           bool
-	suspendedMode             bool
+	// successiveAuthErrors, firstAuthErrorAt and firstRegistrationFailureAt are only used by the
+	// synchronization loop. firstRegistrationFailureAt is kept in the state.
+	successiveAuthErrors       int
+	firstAuthErrorAt           time.Time
+	firstRegistrationFailureAt time.Time
+	maintenanceMode            bool
+	suspendedMode              bool
 	// See the comment on realClient about the locking of agentID.
 	agentID          string
 	delayedContainer map[string]time.Time
 
-	lastLogByKey map[string]time.Time
-
-	l                      sync.Mutex
-	disabledUntil          time.Time
-	disableReason          bleemeoTypes.DisableReason
-	lastDuplicateCheck     time.Time
-	nextDuplicateCheck     time.Time
-	forceSync              map[types.EntityName]types.SyncRequest
-	pendingMetricsUpdate   []string
-	pendingMonitorsUpdate  []MonitorUpdate
-	thresholdOverrides     map[thresholdOverrideKey]threshold.Threshold
-	retryableMetricFailure map[bleemeoTypes.FailureKind]bool
-	// notRegisteredMetrics counts, by name and reason, the metrics the filter dropped.
-	notRegisteredMetrics map[metricStateKey]int
-	// stagedNotRegistered is filterMetrics' count for the run in progress, published by
-	// publishMetricsState.
-	stagedNotRegistered map[metricStateKey]int
-	// registrationMetrics counts the metrics that passed the filter but are not registered:
-	// pending, or refused by the API.
-	registrationMetrics map[metricStateKey]int
-	// metricsStatePublished tells whether a synchronization published the metrics state yet.
-	metricsStatePublished         bool
-	disableCrashReportUploadUntil time.Time
-	lastInfo                      bleemeoTypes.GlobalInfo
-	// Whether the agent MQTT status should be synced. This is used to avoid syncing
-	// the MQTT status too soon before the agent has tried to connect to MQTT.
-	shouldUpdateMQTTStatus bool
-	// Whether the agent is connected to MQTT. We use a pointer to know if the field is set.
-	isMQTTConnected *bool
-
-	dialer net.Dialer
-}
-
-type thresholdOverrideKey struct {
-	MetricName string
-	AgentID    string
+	l                  sync.Mutex
+	disabledUntil      time.Time
+	disableReason      bleemeoTypes.DisableReason
+	lastDuplicateCheck time.Time
+	nextDuplicateCheck time.Time
+	forceSync          map[types.EntityName]types.SyncRequest
+	// entityLastSync is, per entity, when the execution which last synchronized it successfully
+	// started, and entityFailures the number of executions in a row which failed to synchronize
+	// it. See Execution.LastSuccessfulSync and Execution.ConsecutiveFailures.
+	entityLastSync map[types.EntityName]time.Time
+	entityFailures map[types.EntityName]int
+	// entityRetryAt is, per failed entity, when it can be synchronized again, and
+	// entityFirstFailureAt when the failures in a row started, kept in the state: see
+	// Execution.recordResults.
+	entityRetryAt        map[types.EntityName]time.Time
+	entityFirstFailureAt map[types.EntityName]time.Time
 }
 
 // New return a new Synchronizer.
@@ -173,8 +181,6 @@ func newWithNow(option types.Option, now func() time.Time) *Synchronizer {
 	nextFullSync := now()
 	fullSyncCount := 0
 
-	state := &synchronizerState{}
-
 	if option.ReloadState != nil {
 		if option.ReloadState.NextFullSync().After(nextFullSync) {
 			nextFullSync = option.ReloadState.NextFullSync()
@@ -187,42 +193,52 @@ func newWithNow(option types.Option, now func() time.Time) *Synchronizer {
 		option: option,
 		now:    now,
 
-		forceSync:              make(map[types.EntityName]types.SyncRequest),
-		nextFullSync:           nextFullSync,
-		fullSyncCount:          fullSyncCount,
-		retryableMetricFailure: make(map[bleemeoTypes.FailureKind]bool),
-		state:                  state,
+		forceSync:      make(map[types.EntityName]types.SyncRequest),
+		entityLastSync: make(map[types.EntityName]time.Time),
+		entityFailures: make(map[types.EntityName]int),
+		entityRetryAt:  make(map[types.EntityName]time.Time),
+		nextFullSync:   nextFullSync,
+		fullSyncCount:  fullSyncCount,
+
+		entityFirstFailureAt: make(map[types.EntityName]time.Time),
 	}
 
-	s.registrationStatus = syncregistrationstatus.New(s.metricsState, s.now)
-	s.configStatus = syncconfigstatus.New(s.now)
+	s.loadEntityFirstFailures()
+
+	if option.State != nil {
+		s.firstRegistrationFailureAt = stateGetTime(registrationFirstFailureCacheKey, option.State)
+	}
+
+	s.info = syncinfo.New(&s.requestCounter, s.now)
+	s.diagnostics = syncdiagnostics.New(option.State, option.Config.Agent.StateDirectory, s.now)
+	s.snmp = syncsnmp.New(option.State, option.SNMP)
+	s.vsphere = syncvsphere.New(option.State, option.VSphereDevices, s.now)
+	s.monitors = syncmonitors.New(option.Cache, option.State, option.MonitorManager)
+	// startedAt is set by Run, and read by the synchronization loop.
+	s.metrics = syncmetrics.New(option, s.now, func() time.Time { return s.startedAt })
 
 	s.synchronizers = []types.EntitySynchronizer{
-		&CompatibilityWrapper{state: state, name: types.EntityInfo, method: s.syncInfo, enabledInMaintenance: true, skipOnlyEssential: true},
-		&CompatibilityWrapper{state: state, name: types.EntityAgent, method: s.syncAgent, enabledInSuspendedMode: true, skipOnlyEssential: true},
+		s.info,
+		syncagent.New(),
 		syncconfig.New(option.Cache),
-		&CompatibilityWrapper{state: state, name: types.EntityFact, method: s.syncFacts},
-		&CompatibilityWrapper{state: state, name: types.EntityContainer, method: s.syncContainers},
-		&CompatibilityWrapper{state: state, name: types.EntitySNMP, method: s.syncSNMP},
-		&CompatibilityWrapper{state: state, name: types.EntityVSphere, method: s.syncVSphere},
+		syncfacts.New(s.snmp, s.vsphere, func(ctx context.Context, client types.Client, executionStartedAt time.Time) error {
+			return s.checkDuplicatedIfNeeded(ctx, client, executionStartedAt, true)
+		}),
+		synccontainers.New(s.now),
+		s.snmp,
+		s.vsphere,
 		syncapplications.New(),
 		syncservices.New(),
-		&CompatibilityWrapper{state: state, name: types.EntityMonitor, method: s.syncMonitors, skipOnlyEssential: true},
-		&CompatibilityWrapper{state: state, name: types.EntityMetric, method: s.syncMetrics},
-		s.registrationStatus,
-		s.configStatus,
-		&CompatibilityWrapper{state: state, name: types.EntityGloutonConfig, method: s.syncGloutonConfig},
-		&CompatibilityWrapper{state: state, name: types.EntityDiagnostics, method: s.syncDiagnostics},
+		s.monitors,
+		s.metrics,
+		syncregistrationstatus.New(option, s.metrics.MetricsState, s.now),
+		syncconfigstatus.New(option, s.now),
+		syncgloutonconfig.New(option.ConfigItems),
+		s.diagnostics,
 	}
 
 	if s.option.State != nil {
 		s.agentID, _ = s.option.State.BleemeoCredentials()
-
-		if err := s.option.State.Get(disableCrashReportUploadCacheKey, &s.disableCrashReportUploadUntil); err != nil {
-			logger.V(1).Printf("Failed to load crash report upload throttle info from cache: %v", err)
-		} else if s.disableCrashReportUploadUntil.Before(s.now()) {
-			s.disableCrashReportUploadUntil = time.Time{}
-		}
 	}
 
 	return s
@@ -241,17 +257,22 @@ func (s *Synchronizer) getClient() types.Client {
 	return &wrapperClient{client: s.realClient}
 }
 
-func (s *Synchronizer) DiagnosticArchive(_ context.Context, archive gloutonTypes.ArchiveWriter) error {
-	// The sync state first: the registration and config status must not keep it out of the archive.
+func (s *Synchronizer) DiagnosticArchive(ctx context.Context, archive gloutonTypes.ArchiveWriter) error {
+	// The sync state first: an entity must not keep it out of the archive.
 	if err := s.diagnosticSyncState(archive); err != nil {
 		return err
 	}
 
-	// Both, so that one failing does not keep the other out either.
-	return errors.Join(
-		s.configStatus.DiagnosticArchive(archive, s.option),
-		s.registrationStatus.DiagnosticArchive(archive, s.option),
-	)
+	// All the entities, so that one failing does not keep the others out either.
+	var errs []error
+
+	for _, entity := range s.synchronizers {
+		if archiver, ok := entity.(types.DiagnosticArchiver); ok {
+			errs = append(errs, archiver.DiagnosticArchive(ctx, archive))
+		}
+	}
+
+	return errors.Join(errs...)
 }
 
 func (s *Synchronizer) diagnosticSyncState(archive gloutonTypes.ArchiveWriter) error {
@@ -265,75 +286,56 @@ func (s *Synchronizer) diagnosticSyncState(archive gloutonTypes.ArchiveWriter) e
 	s.l.Lock()
 	defer s.l.Unlock()
 
-	s.state.l.Lock()
-	defer s.state.l.Unlock()
-
 	obj := struct {
-		NextFullSync                  time.Time
-		HeartBeat                     time.Time
-		HeartbeatConsecutiveError     int
-		FullSyncCount                 int
-		StartedAt                     time.Time
-		LastSuccessfulSync            time.Time
-		LastSync                      time.Time
-		LastMetricActivation          time.Time
-		LastFactUpdatedAt             string
-		SuccessiveErrors              int
-		FirstErrorAt                  time.Time
-		WarnAccountMismatchDone       bool
-		MaintenanceMode               bool
-		LastMetricCount               int
-		AgentID                       string
-		LastMaintenanceSync           time.Time
-		DisabledUntil                 time.Time
-		DisableReason                 string
-		LastDuplicateCheck            time.Time
-		NextDuplicateCheck            time.Time
-		ForceSync                     map[types.EntityName]types.SyncRequest
-		PendingMetricsUpdateCount     int
-		PendingMonitorsUpdateCount    int
-		DelayedContainer              map[string]time.Time
-		RetryableMetricFailure        map[bleemeoTypes.FailureKind]bool
-		MetricRetryAt                 time.Time
-		DisableCrashReportUploadUntil time.Time
-		LastInfo                      bleemeoTypes.GlobalInfo
-		ThresholdOverrides            string
-		APIFeatures                   map[string]bool
-		StateMarkerAuthBroken         time.Time
-		StateMarkerDysfunctional      time.Time
+		NextFullSync              time.Time
+		HeartBeat                 time.Time
+		HeartbeatConsecutiveError int
+		FullSyncCount             int
+		StartedAt                 time.Time
+		LastSuccessfulSync        time.Time
+		LastSync                  time.Time
+		SuccessiveErrors          int
+		EntityLastSync            map[types.EntityName]time.Time
+		EntityFailures            map[types.EntityName]int
+		EntityRetryAt             map[types.EntityName]time.Time
+		EntityFirstFailureAt      map[types.EntityName]time.Time
+		AuthenticatedSuccesses    uint32
+		MaintenanceMode           bool
+		AgentID                   string
+		DisabledUntil             time.Time
+		DisableReason             string
+		LastDuplicateCheck        time.Time
+		NextDuplicateCheck        time.Time
+		ForceSync                 map[types.EntityName]types.SyncRequest
+		DelayedContainer          map[string]time.Time
+		APIFeatures               map[string]bool
+		StateMarkerAuthBroken     time.Time
+		RegistrationFirstFailure  time.Time
 	}{
-		NextFullSync:                  s.nextFullSync,
-		HeartBeat:                     s.syncHeartbeat,
-		HeartbeatConsecutiveError:     s.heartbeatConsecutiveError,
-		FullSyncCount:                 s.fullSyncCount,
-		StartedAt:                     s.startedAt,
-		LastSuccessfulSync:            s.lastSuccessfulSync,
-		LastSync:                      s.lastSync,
-		LastFactUpdatedAt:             s.state.lastFactUpdatedAt,
-		LastMetricActivation:          s.state.lastMetricActivation,
-		SuccessiveErrors:              s.successiveErrors,
-		FirstErrorAt:                  s.firstErrorAt,
-		WarnAccountMismatchDone:       s.warnAccountMismatchDone,
-		MaintenanceMode:               s.maintenanceMode,
-		LastMetricCount:               s.state.lastMetricCount,
-		AgentID:                       s.agentID,
-		LastMaintenanceSync:           s.state.lastMaintenanceSync,
-		DisabledUntil:                 s.disabledUntil,
-		DisableReason:                 s.disableReason.String(),
-		LastDuplicateCheck:            s.lastDuplicateCheck,
-		NextDuplicateCheck:            s.nextDuplicateCheck,
-		ForceSync:                     s.forceSync,
-		PendingMetricsUpdateCount:     len(s.pendingMetricsUpdate),
-		PendingMonitorsUpdateCount:    len(s.pendingMonitorsUpdate),
-		DelayedContainer:              delayedContainer,
-		RetryableMetricFailure:        s.retryableMetricFailure,
-		MetricRetryAt:                 s.state.metricRetryAt,
-		DisableCrashReportUploadUntil: s.disableCrashReportUploadUntil,
-		LastInfo:                      s.lastInfo,
-		ThresholdOverrides:            fmt.Sprintf("%v", s.thresholdOverrides),
-		APIFeatures:                   make(map[string]bool, len(s.hasFeature)),
-		StateMarkerAuthBroken:         stateGetTime(agentAuthBrokenCacheKey, s.option.State),
-		StateMarkerDysfunctional:      stateGetTime(agentDysfunctionalCacheKey, s.option.State),
+		NextFullSync:              s.nextFullSync,
+		HeartBeat:                 s.syncHeartbeat,
+		HeartbeatConsecutiveError: s.heartbeatConsecutiveError,
+		FullSyncCount:             s.fullSyncCount,
+		StartedAt:                 s.startedAt,
+		LastSuccessfulSync:        s.lastSuccessfulSync,
+		LastSync:                  s.lastSync,
+		SuccessiveErrors:          s.successiveErrors,
+		EntityLastSync:            maps.Clone(s.entityLastSync),
+		EntityFailures:            maps.Clone(s.entityFailures),
+		EntityRetryAt:             maps.Clone(s.entityRetryAt),
+		EntityFirstFailureAt:      maps.Clone(s.entityFirstFailureAt),
+		AuthenticatedSuccesses:    s.authenticatedSuccessCounter.Load(),
+		MaintenanceMode:           s.maintenanceMode,
+		AgentID:                   s.agentID,
+		DisabledUntil:             s.disabledUntil,
+		DisableReason:             s.disableReason.String(),
+		LastDuplicateCheck:        s.lastDuplicateCheck,
+		NextDuplicateCheck:        s.nextDuplicateCheck,
+		ForceSync:                 s.forceSync,
+		DelayedContainer:          delayedContainer,
+		APIFeatures:               make(map[string]bool, len(s.hasFeature)),
+		StateMarkerAuthBroken:     stateGetTime(agentAuthBrokenCacheKey, s.option.State),
+		RegistrationFirstFailure:  stateGetTime(registrationFirstFailureCacheKey, s.option.State),
 	}
 
 	for k, v := range s.hasFeature {
@@ -346,8 +348,19 @@ func (s *Synchronizer) diagnosticSyncState(archive gloutonTypes.ArchiveWriter) e
 	return enc.Encode(obj)
 }
 
+// syncInfoBeforeFirstExecution syncs info before the synchronization loop, because the MQTT
+// connection depends on it (maintenance and agent too old).
+// The execution is scoped to this function: it must not be reused by the synchronization loop,
+// which has its own execution per run.
+func (s *Synchronizer) syncInfoBeforeFirstExecution(ctx context.Context) {
+	exec := s.newLimitedExecution(false, map[types.EntityName]types.SyncType{types.EntityInfo: types.SyncTypeNormal})
+
+	// run logs the failure of info.
+	_ = exec.run(ctx)
+}
+
 // Run runs the Synchronizer.
-func (s *Synchronizer) Run(ctx context.Context) error { //nolint:maintidx
+func (s *Synchronizer) Run(ctx context.Context) error {
 	s.startedAt = s.now()
 
 	firstSync := true
@@ -366,31 +379,21 @@ func (s *Synchronizer) Run(ctx context.Context) error { //nolint:maintidx
 		return fmt.Errorf("unable to create Bleemeo HTTP client. Is the API base URL correct ? (error is %w)", err)
 	}
 
-	// syncInfo early because MQTT connection will establish or not depending on it (maintenance & outdated agent).
-	// syncInfo also disable if time drift is too big. We don't do this disable now for a new agent, because
-	// we want it to perform registration and creation of agent_status in order to mark this agent as "bad time" on Bleemeo.
-	// The execution is scoped to this block: it must not be reused by the
-	// synchronization loop below, which has its own execution per run.
-	{
-		exec := s.newLimitedExecution(false, nil)
-
-		_, err = s.syncInfoReal(ctx, exec, !firstSync)
-		if err != nil {
-			logger.V(1).Printf("bleemeo: pre-run checks: couldn't sync the global config: %v", err)
-		}
-
-		exec.executePostRunCalls()
+	err = s.option.State.Delete(agentDysfunctionalCacheKey)
+	if err != nil {
+		logger.V(1).Printf("Failed to delete agent broken flag from state cache: %v", err)
 	}
+
+	s.syncInfoBeforeFirstExecution(ctx)
 
 	s.option.SetInitialized()
 
 	s.l.Lock()
 	s.successiveErrors = 0
-	s.firstErrorAt = time.Time{}
 	s.l.Unlock()
 
-	successiveAuthErrors := 0
-	firstAuthErrorAt := time.Time{}
+	s.successiveAuthErrors = 0
+	s.firstAuthErrorAt = time.Time{}
 
 	// We schedule a metric synchronization for in a few minutes to permit
 	// the deactivation of metrics whose item has disappeared between
@@ -415,126 +418,8 @@ func (s *Synchronizer) Run(ctx context.Context) error { //nolint:maintidx
 		}
 
 		execution, errSync := s.runOnce(ctx, firstSync)
-		if errSync != nil {
-			s.l.Lock()
-			s.successiveErrors++
 
-			if s.firstErrorAt.IsZero() {
-				s.firstErrorAt = s.now()
-			} else if s.now().Sub(s.firstErrorAt) > 36*time.Hour {
-				if !stateHasValue(agentDysfunctionalCacheKey, s.option.State) {
-					err := s.option.State.Set(agentDysfunctionalCacheKey, s.firstErrorAt.Format(time.RFC3339))
-					if err != nil {
-						logger.V(1).Printf("Failed to write agent broken flag to state cache: %v", err)
-					}
-				}
-			}
-
-			s.l.Unlock()
-
-			if IsAuthenticationError(errSync) {
-				successiveAuthErrors++
-
-				if firstAuthErrorAt.IsZero() {
-					firstAuthErrorAt = s.now()
-				} else if s.now().Sub(firstAuthErrorAt) > 2*time.Hour {
-					if !stateHasValue(agentAuthBrokenCacheKey, s.option.State) {
-						err := s.option.State.Set(agentAuthBrokenCacheKey, firstAuthErrorAt.Format(time.RFC3339))
-						if err != nil {
-							logger.V(1).Printf("Failed to write agent broken flag to state cache: %v", err)
-						}
-					}
-				}
-			} else {
-				firstAuthErrorAt = time.Time{}
-
-				err := s.option.State.Delete(agentAuthBrokenCacheKey)
-				if err != nil {
-					logger.V(1).Printf("Failed to delete agent broken flag from state cache: %v", err)
-				}
-			}
-
-			if IsThrottleError(errSync) {
-				deadline := s.throttleDeadline(execution).Add(delay.JitterDelay(15*time.Second, 0.3))
-				s.Disable(deadline, bleemeoTypes.DisableTooManyRequests)
-			} else {
-				s.l.Lock()
-				successiveErrors := s.successiveErrors
-				s.l.Unlock()
-
-				switch {
-				case stateHasValue(agentAuthBrokenCacheKey, s.option.State):
-					disableDelay := delay.Exponential(10*time.Minute, 3, successiveErrors, 5*24*time.Hour)
-					s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableAuthenticationError)
-					// Ask MQTT to disconnect, but don't block reconnection.
-					// They will be blocked anyway because it's a auth error (so we don't have oauth token required to connect to MQTT)
-					s.option.DisableCallback(bleemeoTypes.DisableRequestReconnection, s.now().Add(10*time.Second))
-				case stateHasValue(agentDysfunctionalCacheKey, s.option.State):
-					disableDelay := delay.Exponential(1*time.Minute, 1.55, successiveErrors, time.Hour)
-					s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableLongStandingError)
-				default:
-					disableDelay := delay.JitterDelay(
-						delay.Exponential(15*time.Second, 1.55, successiveErrors, 15*time.Minute),
-						0.1,
-					)
-
-					s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
-				}
-
-				if IsAuthenticationError(errSync) && successiveAuthErrors == 1 {
-					// we disable only to trigger a reconnection on MQTT
-					s.option.DisableCallback(bleemeoTypes.DisableRequestReconnection, s.now().Add(10*time.Second))
-				}
-			}
-
-			switch {
-			case IsAuthenticationError(errSync) && s.agentID != "":
-				fqdnMessage := ""
-
-				fqdn := s.option.Cache.FactsByKey()[s.agentID][factFQDN].Value
-				if fqdn != "" {
-					fqdnMessage = " with fqdn " + fqdn
-				}
-
-				logger.Printf(
-					"Unable to synchronize with Bleemeo: Unable to login with credentials from state.json. Using agent ID %s%s. Was this server deleted on Bleemeo Cloud platform ?",
-					s.agentID,
-					fqdnMessage,
-				)
-			case IsAuthenticationError(errSync):
-				registrationKey := []rune(s.option.Config.Bleemeo.RegistrationKey)
-				for i := range registrationKey {
-					if i >= 6 && i < len(registrationKey)-4 {
-						registrationKey[i] = '*'
-					}
-				}
-
-				logger.Printf(
-					"Wrong credential for registration. Configuration contains account_id %s and registration_key %s",
-					s.option.Config.Bleemeo.AccountID,
-					string(registrationKey),
-				)
-			default:
-				if s.successiveErrors%5 == 1 {
-					logger.Printf("Unable to synchronize with Bleemeo: %v", errSync)
-				} else {
-					logger.V(1).Printf("Unable to synchronize with Bleemeo: %v", errSync)
-				}
-			}
-		} else {
-			s.l.Lock()
-			s.successiveErrors = 0
-			s.firstErrorAt = time.Time{}
-			s.l.Unlock()
-
-			successiveAuthErrors = 0
-			firstAuthErrorAt = time.Time{}
-
-			err = s.option.State.Delete(agentDysfunctionalCacheKey)
-			if err != nil {
-				logger.V(1).Printf("Failed to delete agent broken flag from state cache: %v", err)
-			}
-		}
+		s.handleExecutionResult(execution, errSync)
 
 		minimalDelay = delay.JitterDelay(15*time.Second, 0.05)
 
@@ -546,7 +431,153 @@ func (s *Synchronizer) Run(ctx context.Context) error { //nolint:maintidx
 	return nil //nolint:nilerr
 }
 
-// scheduleMetricSync will run s.syncMetrics after the given delay, in a new goroutine.
+// handleExecutionResult tracks the errors of the synchronization loop's executions, and disables
+// the connector for the errors that concern the whole agent.
+func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error) {
+	// An authenticated request the API answered shows the agent works with it, and its
+	// credentials too: the failing entities only wait for their own retry delay, see
+	// Execution.recordResults. An execution that doesn't call the API, like SNMP without targets
+	// or nothing to synchronize, shows nothing.
+	if execution != nil && execution.calledAPISuccessfully() {
+		s.l.Lock()
+		s.successiveErrors = 0
+		s.l.Unlock()
+
+		s.successiveAuthErrors = 0
+		s.firstAuthErrorAt = time.Time{}
+
+		err := s.option.State.Delete(agentAuthBrokenCacheKey)
+		if err != nil {
+			logger.V(1).Printf("Failed to delete agent broken flag from state cache: %v", err)
+		}
+	}
+
+	// runOnce returns no execution only when the agent failed to register.
+	registrationFailed := execution == nil && errSync != nil
+
+	// The start of the registration failures is kept in the state, so that an agent failing to
+	// register for longStandingFailure before a restart still waits up to
+	// longStandingMaxRetryDelay.
+	switch {
+	case !registrationFailed && !s.firstRegistrationFailureAt.IsZero():
+		s.firstRegistrationFailureAt = time.Time{}
+
+		err := s.option.State.Delete(registrationFirstFailureCacheKey)
+		if err != nil {
+			logger.V(1).Printf("Failed to delete the registration's first failure from state cache: %v", err)
+		}
+	case registrationFailed && s.firstRegistrationFailureAt.IsZero():
+		s.firstRegistrationFailureAt = s.now()
+
+		err := s.option.State.Set(registrationFirstFailureCacheKey, s.firstRegistrationFailureAt)
+		if err != nil {
+			logger.V(1).Printf("Failed to write the registration's first failure to state cache: %v", err)
+		}
+	}
+
+	if errSync != nil {
+		s.l.Lock()
+		s.successiveErrors++
+		s.l.Unlock()
+
+		if IsAuthenticationError(errSync) {
+			s.successiveAuthErrors++
+
+			if s.firstAuthErrorAt.IsZero() {
+				s.firstAuthErrorAt = s.now()
+			} else if s.now().Sub(s.firstAuthErrorAt) > 2*time.Hour {
+				if !stateHasValue(agentAuthBrokenCacheKey, s.option.State) {
+					err := s.option.State.Set(agentAuthBrokenCacheKey, s.firstAuthErrorAt.Format(time.RFC3339))
+					if err != nil {
+						logger.V(1).Printf("Failed to write agent broken flag to state cache: %v", err)
+					}
+				}
+			}
+		} else {
+			s.firstAuthErrorAt = time.Time{}
+
+			err := s.option.State.Delete(agentAuthBrokenCacheKey)
+			if err != nil {
+				logger.V(1).Printf("Failed to delete agent broken flag from state cache: %v", err)
+			}
+		}
+
+		if IsThrottleError(errSync) {
+			deadline := s.throttleDeadline(execution).Add(delay.JitterDelay(15*time.Second, 0.3))
+			s.Disable(deadline, bleemeoTypes.DisableTooManyRequests)
+		} else {
+			s.l.Lock()
+			successiveErrors := s.successiveErrors
+			s.l.Unlock()
+
+			// Other errors don't disable the whole connector: each failed entity waits for its
+			// own retry delay, see Execution.recordResults.
+			switch {
+			case stateHasValue(agentAuthBrokenCacheKey, s.option.State):
+				disableDelay := delay.Exponential(10*time.Minute, 3, successiveErrors, 5*24*time.Hour)
+				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableAuthenticationError)
+				// Ask MQTT to disconnect, but don't block reconnection.
+				// They will be blocked anyway because it's a auth error (so we don't have oauth token required to connect to MQTT)
+				s.option.DisableCallback(bleemeoTypes.DisableRequestReconnection, s.now().Add(10*time.Second))
+			case IsAuthenticationError(errSync):
+				disableDelay := delay.JitterDelay(
+					delay.Exponential(15*time.Second, 1.55, successiveErrors, 15*time.Minute),
+					0.1,
+				)
+
+				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
+			case registrationFailed:
+				// No entity ran, so none waits for its retry delay: the registration waits like
+				// a failed entity.
+				disableDelay := failureRetryDelay(successiveErrors, s.now().Sub(s.firstRegistrationFailureAt))
+
+				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
+			}
+
+			if IsAuthenticationError(errSync) && s.successiveAuthErrors == 1 {
+				// we disable only to trigger a reconnection on MQTT
+				s.option.DisableCallback(bleemeoTypes.DisableRequestReconnection, s.now().Add(10*time.Second))
+			}
+		}
+
+		switch {
+		case IsAuthenticationError(errSync) && s.agentID != "":
+			fqdnMessage := ""
+
+			fqdn := s.option.Cache.FactsByKey()[s.agentID][syncfacts.FactFQDN].Value
+			if fqdn != "" {
+				fqdnMessage = " with fqdn " + fqdn
+			}
+
+			logger.Printf(
+				"Unable to synchronize with Bleemeo: Unable to login with credentials from state.json. Using agent ID %s%s. Was this server deleted on Bleemeo Cloud platform ?",
+				s.agentID,
+				fqdnMessage,
+			)
+		case IsAuthenticationError(errSync):
+			registrationKey := []rune(s.option.Config.Bleemeo.RegistrationKey)
+			for i := range registrationKey {
+				if i >= 6 && i < len(registrationKey)-4 {
+					registrationKey[i] = '*'
+				}
+			}
+
+			logger.Printf(
+				"Wrong credential for registration. Configuration contains account_id %s and registration_key %s",
+				s.option.Config.Bleemeo.AccountID,
+				string(registrationKey),
+			)
+		default:
+			if s.successiveErrors%5 == 1 {
+				logger.Printf("Unable to synchronize with Bleemeo: %v", errSync)
+			} else {
+				logger.V(1).Printf("Unable to synchronize with Bleemeo: %v", errSync)
+			}
+		}
+	}
+}
+
+// scheduleMetricSync requests a synchronization of the metrics after the given delay, in a new goroutine.
 func (s *Synchronizer) scheduleMetricSync(ctx context.Context, delay time.Duration) {
 	go func() {
 		defer crashreport.ProcessPanic()
@@ -636,21 +667,17 @@ func (s *Synchronizer) DiagnosticPage() string {
 	builder.WriteString(<-tcpMessage)
 	builder.WriteString(<-httpMessage)
 
-	s.l.Lock()
-
-	if !s.lastInfo.FetchedAt.IsZero() {
-		bleemeoTime := s.lastInfo.BleemeoTime()
-		delta := s.lastInfo.TimeDrift()
+	if lastInfo := s.info.LastInfo(); !lastInfo.FetchedAt.IsZero() {
+		bleemeoTime := lastInfo.BleemeoTime()
+		delta := lastInfo.TimeDrift()
 		fmt.Fprintf(
 			builder,
 			"Bleemeo /v1/info/ fetched at %v. At this moment, time_drift was %v (time expected was %v)\n",
-			s.lastInfo.FetchedAt.Format(time.RFC3339),
+			lastInfo.FetchedAt.Format(time.RFC3339),
 			delta.Truncate(time.Second),
 			bleemeoTime.Format(time.RFC3339),
 		)
 	}
-
-	s.l.Unlock()
 
 	count := s.requestCounter.Load()
 	fmt.Fprintf(
@@ -687,28 +714,23 @@ func (s *Synchronizer) NotifyConfigUpdate(immediate bool) {
 
 // LastMetricActivation return the date at which last metric was activated/registrered.
 func (s *Synchronizer) LastMetricActivation() time.Time {
-	s.state.l.Lock()
-	defer s.state.l.Unlock()
-
-	return s.state.lastMetricActivation
+	return s.metrics.LastMetricActivation()
 }
 
 // UpdateMetrics request to update a specific metrics.
+// A single empty UUID requests to update all the metrics.
 func (s *Synchronizer) UpdateMetrics(metricUUID ...string) {
+	all := s.metrics.UpdateMetrics(metricUUID...)
+
 	s.l.Lock()
 	defer s.l.Unlock()
 
-	if len(metricUUID) == 1 && metricUUID[0] == "" {
-		// We don't known the metric to update. Update all
-		s.requestSynchronizationLocked(types.EntityMetric, true)
-		s.pendingMetricsUpdate = nil
+	s.requestSynchronizationLocked(types.EntityMetric, all)
+}
 
-		return
-	}
-
-	s.pendingMetricsUpdate = append(s.pendingMetricsUpdate, metricUUID...)
-
-	s.requestSynchronizationLocked(types.EntityMetric, false)
+// UpdateUnitsAndThresholds updates the units and thresholds of the metrics, from the cache.
+func (s *Synchronizer) UpdateUnitsAndThresholds(firstUpdate bool) {
+	s.metrics.UpdateUnitsAndThresholds(firstUpdate)
 }
 
 // UpdateContainers request to update a containers.
@@ -790,21 +812,13 @@ func (s *Synchronizer) SetSuspended(suspended bool) {
 	s.suspendedMode = suspended
 }
 
-// UpdateMonitor requests to update a monitor, identified by its UUID. It allows for adding, updating and removing a monitor.
+// UpdateMonitor requests to update a monitor, identified by its Monitor ID. It allows for adding, updating and removing a monitor.
 func (s *Synchronizer) UpdateMonitor(op string, uuid string) {
+	s.monitors.UpdateMonitor(op, uuid)
+
 	s.l.Lock()
 	defer s.l.Unlock()
 
-	mu := MonitorUpdate{uuid: uuid}
-
-	switch op {
-	case "change":
-		mu.op = Change
-	case "delete":
-		mu.op = Delete
-	}
-
-	s.pendingMonitorsUpdate = append(s.pendingMonitorsUpdate, mu)
 	// ideally we only want to (re)fetch the agent associated with the monitor, but
 	// 1) at this point, we don't know which agent
 	// 2) currently the agent synchronized don't support updating only one agent
@@ -878,51 +892,17 @@ func (s *Synchronizer) SetAPIHasFeature(feature types.APIFeature, has bool) {
 	s.hasFeature[feature] = has
 }
 
-func (s *Synchronizer) SuccessiveErrors() int {
-	s.l.Lock()
-	defer s.l.Unlock()
-
-	return s.successiveErrors
-}
-
 // ScheduleDiagnosticUpload stores the given diagnostic until the next synchronization,
 // where it will be uploaded to the API.
 // If another call to this method is made before the next synchronization,
 // only the latest diagnostic will be uploaded.
 func (s *Synchronizer) ScheduleDiagnosticUpload(filename, requestToken string, contents []byte) {
+	s.diagnostics.ScheduleOnDemand(filename, requestToken, contents)
+
 	s.l.Lock()
 	defer s.l.Unlock()
-
-	s.state.l.Lock()
-	defer s.state.l.Unlock()
 
 	s.requestSynchronizationLocked(types.EntityDiagnostics, false)
-	s.state.onDemandDiagnostic = synchronizerOnDemandDiagnostic{
-		filename:     filepath.Base(filename),
-		archive:      contents,
-		s:            s,
-		requestToken: requestToken,
-	}
-}
-
-func (s *Synchronizer) popPendingMetricsUpdate() []string {
-	s.l.Lock()
-	defer s.l.Unlock()
-
-	set := make(map[string]bool, len(s.pendingMetricsUpdate))
-
-	for _, m := range s.pendingMetricsUpdate {
-		set[m] = true
-	}
-
-	s.pendingMetricsUpdate = nil
-	result := make([]string, 0, len(set))
-
-	for m := range set {
-		result = append(result, m)
-	}
-
-	return result
 }
 
 func (s *Synchronizer) waitCPUMetric(ctx context.Context) {
@@ -1139,6 +1119,8 @@ func (s *Synchronizer) buildClient() (*bleemeo.Client, error) {
 		UserAgentHeader: version.UserAgent(),
 		RequestCounter:  &s.requestCounter,
 		EnableLogger:    true,
+
+		AuthenticatedSuccessCounter: &s.authenticatedSuccessCounter,
 	}
 	cl := &http.Client{
 		Transport: gloutonTypes.NewHTTPTransport(tlsConfig, transportOpts),
@@ -1211,6 +1193,8 @@ func (s *Synchronizer) throttleDeadline(execution *Execution) time.Time {
 	return s.getClient().ThrottleDeadline()
 }
 
+// runOnce registers the agent if needed and runs an execution. It returns no execution only when
+// the registration failed.
 func (s *Synchronizer) runOnce(ctx context.Context, onlyEssential bool) (*Execution, error) {
 	var wasCreation bool
 
@@ -1247,7 +1231,11 @@ func (s *Synchronizer) runOnce(ctx context.Context, onlyEssential bool) (*Execut
 	execution := s.newExecution(onlyEssential, wasCreation)
 
 	err := execution.run(ctx)
-	if execution.forceCacheRefreshForAll() && err == nil {
+	if execution.forceCacheRefreshForAll() && ctx.Err() == nil {
+		// The full synchronization is done even when some entities failed: only they are
+		// refreshed again, after their retry delay (see Execution.recordResults). Redoing the full
+		// synchronization would refresh every entity again, with all their API calls, until the
+		// failing ones succeed.
 		s.option.Cache.Save()
 
 		s.fullSyncCount++
@@ -1322,7 +1310,7 @@ func (s *Synchronizer) shouldCheckDuplicatedLocked(executionStartedAt time.Time,
 func (s *Synchronizer) checkDuplicated(ctx context.Context, client types.Client) error {
 	oldFacts := s.option.Cache.FactsByKey()
 
-	if err := s.factsUpdateList(ctx, client); err != nil {
+	if err := syncfacts.UpdateList(ctx, client, s.option.Cache); err != nil {
 		return fmt.Errorf("update facts list: %w", err)
 	}
 
@@ -1363,7 +1351,7 @@ func isDuplicatedUsingFacts(agentStartedAt time.Time, oldFacts map[string]bleeme
 	// we registered, another agent with the same ID must have modified them.
 	// Note that this won't work if the two agents are on the same host
 	// because both agents will send mostly the same facts.
-	factNames := []string{factFQDN, "primary_address", "primary_mac_address", factGloutonPID}
+	factNames := []string{syncfacts.FactFQDN, "primary_address", "primary_mac_address", syncfacts.FactGloutonPID}
 	for _, name := range factNames {
 		old, ok := oldFacts[name]
 		if !ok {
@@ -1379,7 +1367,7 @@ func isDuplicatedUsingFacts(agentStartedAt time.Time, oldFacts map[string]bleeme
 			continue
 		}
 
-		if name == factGloutonPID {
+		if name == syncfacts.FactGloutonPID {
 			// For the fact glouton_pid we are going to be smarter. We don't want to announce a duplicate state.json
 			// when glouton crash or when its state.cache.json is restored to an older version.
 			// To solve this problem, we check that facts (old & new) where updated *after* Glouton started (this assume fact glouton_pid
@@ -1411,7 +1399,7 @@ func (s *Synchronizer) register(ctx context.Context) error {
 		return err
 	}
 
-	fqdn := facts[factFQDN]
+	fqdn := facts[syncfacts.FactFQDN]
 	if fqdn == "" {
 		return errFQDNNotSet
 	}
@@ -1450,8 +1438,8 @@ func (s *Synchronizer) register(ctx context.Context) error {
 
 	sentry.ConfigureScope(func(scope *sentry.Scope) {
 		scope.SetContext("agent", map[string]any{
-			"agent_id":         agentID,
-			factGloutonVersion: version.Version,
+			"agent_id":                   agentID,
+			syncfacts.FactGloutonVersion: version.Version,
 		})
 	})
 
@@ -1485,40 +1473,18 @@ func generatePassword(length int) (string, error) {
 	return string(b), nil
 }
 
-// logThrottle logs a message at most once per hour, all other logs are dropped to prevent spam.
-// key is a throttling key: call with same key are limited to one message every hours.
-// Different keys could each log a message the same hour.
-func (s *Synchronizer) logThrottle(key string, level int, msg string) {
-	s.l.Lock()
-	defer s.l.Unlock()
-
-	if s.lastLogByKey == nil {
-		s.lastLogByKey = make(map[string]time.Time)
-	}
-
-	if time.Since(s.lastLogByKey[key]) > time.Hour {
-		logger.V(level).Println(msg)
-
-		s.lastLogByKey[key] = time.Now()
-	}
-}
-
 func (s *Synchronizer) SetMQTTConnected(isConnected bool) {
 	s.l.Lock()
 	defer s.l.Unlock()
 
 	// Don't set the MQTT status too soon, let some time to the agent to connect.
-	if time.Since(s.startedAt) < time.Minute {
+	if s.now().Sub(s.startedAt) < time.Minute {
 		return
 	}
 
 	// Update the MQTT status when MQTT just became inaccessible.
-	shouldUpdateStatus := (s.isMQTTConnected == nil || *s.isMQTTConnected) && !isConnected
-	s.isMQTTConnected = &isConnected
-
-	if shouldUpdateStatus {
+	if s.info.SetMQTTConnected(isConnected) {
 		s.requestSynchronizationLocked(types.EntityInfo, false)
-		s.shouldUpdateMQTTStatus = true
 	}
 }
 
@@ -1563,22 +1529,43 @@ func (s *Synchronizer) requestLaterSynchronizationLocked(entityName types.Entity
 	s.forceSync[entityName] = request
 }
 
-func (s *Synchronizer) canUploadCrashReports() bool {
-	s.l.Lock()
-	defer s.l.Unlock()
+// loadEntityFirstFailures reads from the state when the failing entities started failing, so
+// that an entity failing for longStandingFailure before a restart still waits up to
+// longStandingMaxRetryDelay.
+func (s *Synchronizer) loadEntityFirstFailures() {
+	if s.option.State == nil {
+		return
+	}
 
-	return s.disableCrashReportUploadUntil.Before(s.now())
+	var firstFailures map[types.EntityName]time.Time
+
+	err := s.option.State.Get(entityFirstFailureCacheKey, &firstFailures)
+	if err != nil {
+		logger.V(1).Printf("Failed to read the entities' first failures from state cache: %v", err)
+
+		return
+	}
+
+	maps.Copy(s.entityFirstFailureAt, firstFailures)
 }
 
-func (s *Synchronizer) disableCrashReportUpload(duration time.Duration) {
-	until := s.now().Add(duration)
+// saveEntityFirstFailuresLocked writes entityFirstFailureAt to the state, see loadEntityFirstFailures.
+// Caller must hold the lock s.l.
+func (s *Synchronizer) saveEntityFirstFailuresLocked() {
+	if s.option.State == nil {
+		return
+	}
 
-	s.l.Lock()
-	s.disableCrashReportUploadUntil = until
-	s.l.Unlock()
+	var err error
 
-	if err := s.option.State.Set(disableCrashReportUploadCacheKey, until); err != nil {
-		logger.V(1).Printf("Failed to save crash report upload throttle info to cache: %v", err)
+	if len(s.entityFirstFailureAt) == 0 {
+		err = s.option.State.Delete(entityFirstFailureCacheKey)
+	} else {
+		err = s.option.State.Set(entityFirstFailureCacheKey, maps.Clone(s.entityFirstFailureAt))
+	}
+
+	if err != nil {
+		logger.V(1).Printf("Failed to write the entities' first failures to state cache: %v", err)
 	}
 }
 
@@ -1606,4 +1593,30 @@ func stateGetTime(key string, state bleemeoTypes.State) time.Time {
 	}
 
 	return value
+}
+
+// ApplyMonitorUpdate gives the monitors of the cache to the blackbox prober.
+func (s *Synchronizer) ApplyMonitorUpdate() error {
+	return s.monitors.ApplyMonitorUpdate()
+}
+
+// FindSNMPAgent returns the agent of the SNMP target, among agentsByID. snmpType is the ID of
+// the SNMP agent type.
+func (s *Synchronizer) FindSNMPAgent(ctx context.Context, target *snmp.Target, snmpType string, agentsByID map[string]bleemeoTypes.Agent) (bleemeoTypes.Agent, error) {
+	return s.snmp.FindAgent(ctx, target, snmpType, agentsByID)
+}
+
+// FindVSphereAgent returns the agent of the vSphere device, among agentsByID. agentTypeID is the
+// ID of the agent type of the device.
+func (s *Synchronizer) FindVSphereAgent(ctx context.Context, device bleemeoTypes.VSphereDevice, agentTypeID string, agentsByID map[string]bleemeoTypes.Agent) (bleemeoTypes.Agent, error) {
+	return s.vsphere.FindAgent(ctx, device, agentTypeID, agentsByID)
+}
+
+// GetVSphereAgentTypes returns a map[vSphereKind]=>AgentTypeID of all vSphere resource kinds.
+func (s *Synchronizer) GetVSphereAgentTypes() (map[vsphere.ResourceKind]string, bool) {
+	return syncvsphere.AgentTypes(s.option.Cache)
+}
+
+func (s *Synchronizer) GetVSphereAgentType(kind vsphere.ResourceKind) (agentTypeID string, found bool) {
+	return syncvsphere.AgentType(s.option.Cache, kind)
 }

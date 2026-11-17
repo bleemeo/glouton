@@ -17,12 +17,14 @@
 package blackbox
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp/syntax"
@@ -132,6 +134,14 @@ func genCollectorFromDynamicTarget(monitor types.Monitor, userAgent string, help
 
 		maps.Copy(mod.HTTP.Headers, monitor.Headers)
 
+		// A HEAD request avoids downloading the body, which reduces the data transfer on large pages.
+		// Content checks need the body, so we keep the default GET method when one is configured
+		// (the API refuses head_request with a content check, this is only a safety net).
+		// The method is left empty when HEAD isn't used, to keep the module unchanged for existing monitors.
+		if monitor.HeadRequest && !hasContentCheck(monitor) {
+			mod.HTTP.Method = http.MethodHead
+		}
+
 		uri, mod = preprocessHTTPTarget(url, mod)
 	case proberNameDNS:
 		// Default
@@ -219,11 +229,16 @@ func genCollectorFromDynamicTarget(monitor types.Monitor, userAgent string, help
 			// Censor credentials embedded in the URL: this label is relabeled into the
 			// 'instance' label sent to the Bleemeo API and dumped in diagnostics.
 			types.LabelMetaBleemeoTargetAgent:     config.CensorURLCredentials(monitor.URL),
-			types.LabelMetaProbeServiceUUID:       monitor.ID,
+			types.LabelMetaProbeMonitorID:         monitor.ID,
 			types.LabelMetaBleemeoTargetAgentUUID: monitor.BleemeoAgentID,
 		},
 		CommonHelpers: helpers,
 	}, nil
+}
+
+// hasContentCheck returns whether the monitor checks the content of the response.
+func hasContentCheck(monitor types.Monitor) bool {
+	return monitor.ExpectedContent != "" || monitor.ForbiddenContent != ""
 }
 
 // processRegexp returns a regexp matching the given string
@@ -450,7 +465,13 @@ func (m *RegisterManager) DiagnosticArchive(_ context.Context, archive types.Arc
 			labels[k] = config.CensorURLSecrets(v)
 		}
 
-		fmt.Fprintf(file, "url=%s labels=%v\n", config.CensorURLSecrets(t.URL), labels)
+		// The HTTP method shows whether a monitor with head_request is probed with HEAD.
+		method := ""
+		if t.Module.Prober == proberNameHTTP {
+			method = " method=" + cmp.Or(t.Module.HTTP.Method, http.MethodGet)
+		}
+
+		fmt.Fprintf(file, "url=%s%s labels=%v\n", config.CensorURLSecrets(t.URL), method, labels)
 	}
 
 	return nil
@@ -481,6 +502,13 @@ func (m *RegisterManager) UpdateDynamicTargets(monitors []types.Monitor) error {
 		collector.IsPublicProbe = monitor.IsPublicProbe
 
 		newTargets = append(newTargets, collector)
+
+		if monitor.HeadRequest && collector.Module.Prober == proberNameHTTP && hasContentCheck(monitor) {
+			logger.V(2).Printf(
+				"Monitor %s uses HEAD requests but has a content check, a GET request will be used instead",
+				config.CensorURLSecrets(monitor.URL),
+			)
+		}
 	}
 
 	if m.scraperName != "" {
