@@ -256,3 +256,52 @@ func TestNATSMonitoringURL(t *testing.T) {
 		t.Error("natsMonitoringURL() found a URL for a service without an address")
 	}
 }
+
+// TestMongoDBURL checks the URL connects to the service's mongod only: a replica set member must
+// not make the driver switch to the other members.
+func TestMongoDBURL(t *testing.T) {
+	cases := []struct {
+		name    string
+		service Service
+		want    string
+	}{
+		{
+			name: "container address",
+			service: Service{
+				ServiceType:     MongoDBService,
+				IPAddress:       "172.20.0.2",
+				ListenAddresses: []facts.ListenAddress{{NetworkFamily: "tcp", Address: "0.0.0.0", Port: 27017}},
+			},
+			want: "mongodb://172.20.0.2:27017/?directConnection=true",
+		},
+		{
+			name: "IPv6 address",
+			service: Service{
+				ServiceType:     MongoDBService,
+				ListenAddresses: []facts.ListenAddress{{NetworkFamily: "tcp", Address: "::1", Port: 27017}},
+			},
+			want: "mongodb://[::1]:27017/?directConnection=true",
+		},
+		{
+			name: "configured address and port",
+			service: Service{
+				ServiceType: MongoDBService,
+				IPAddress:   "172.20.0.2",
+				Config:      config.Service{Address: "10.0.0.5", Port: 27018},
+			},
+			want: "mongodb://10.0.0.5:27018/?directConnection=true",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := mongoDBURL(tc.service); !ok || got != tc.want {
+				t.Errorf("mongoDBURL() = %q, %v; want %q", got, ok, tc.want)
+			}
+		})
+	}
+
+	if _, ok := mongoDBURL(Service{ServiceType: MongoDBService}); ok {
+		t.Error("mongoDBURL() found a URL for a service without an address")
+	}
+}
