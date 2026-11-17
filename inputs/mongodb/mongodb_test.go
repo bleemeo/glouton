@@ -23,6 +23,31 @@ import (
 	"github.com/bleemeo/glouton/inputs/internal"
 )
 
+// gatherFields runs a gather of fields in the "mongodb" measurement, and returns the fields sent.
+func gatherFields(
+	acc *internal.Accumulator,
+	store *internal.StoreAccumulator,
+	at time.Time,
+	fields map[string]any,
+) map[string]float64 {
+	store.Measurement = nil
+
+	acc.PrepareGather()
+	acc.AddFields("mongodb", fields, nil, at)
+
+	got := map[string]float64{}
+
+	for _, m := range store.Measurement {
+		for field, value := range m.Fields {
+			if v, ok := value.(float64); ok {
+				got[field] = v
+			}
+		}
+	}
+
+	return got
+}
+
 // TestNetworkBytes checks net_in_bytes and net_out_bytes are the rates of net_in_bytes_count and
 // net_out_bytes_count, whatever Telegraf's net_in_bytes and net_out_bytes.
 func TestNetworkBytes(t *testing.T) {
@@ -58,26 +83,13 @@ func TestNetworkBytes(t *testing.T) {
 	}
 
 	for i, gather := range gathers {
-		store.Measurement = nil
-
-		acc.PrepareGather()
-		acc.AddFields("mongodb", map[string]any{
+		got := gatherFields(&acc, store, gather.at, map[string]any{
 			"open_connections":    int64(12),
 			"net_in_bytes":        gather.rateIn,
 			"net_in_bytes_count":  gather.countIn,
 			"net_out_bytes":       gather.rateOut,
 			"net_out_bytes_count": gather.countOut,
-		}, nil, gather.at)
-
-		got := map[string]float64{}
-
-		for _, m := range store.Measurement {
-			for field, value := range m.Fields {
-				if v, ok := value.(float64); ok {
-					got[field] = v
-				}
-			}
-		}
+		})
 
 		if got["open_connections"] != 12 {
 			t.Errorf("gather %d: open_connections = %v, want 12", i, got["open_connections"])
@@ -100,6 +112,54 @@ func TestNetworkBytes(t *testing.T) {
 			case !gather.wantNone && value != want:
 				t.Errorf("gather %d: %s = %v, want %v", i, name, value, want)
 			}
+		}
+	}
+}
+
+// TestQueries checks queries is the rate of Telegraf's queries counter, whatever queries_per_sec.
+func TestQueries(t *testing.T) {
+	store := &internal.StoreAccumulator{}
+	acc := newAccumulator()
+	acc.Accumulator = store
+
+	// Samples a few milliseconds after multiples of 10 s, when the registry runs the gathers.
+	start := time.Date(2026, 11, 17, 14, 7, 10, 0, time.UTC)
+	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
+
+	gathers := []struct {
+		at      time.Time
+		perSec  int64
+		counter int64
+		// want is the counter's rate, absent when there is none.
+		want     float64
+		wantNone bool
+	}{
+		{at: start.Add(ms(7)), perSec: 0, counter: 1000, wantNone: true},
+		{at: start.Add(10*time.Second + ms(3)), perSec: 0, counter: 1009, want: 0.9},
+		{at: start.Add(20*time.Second + ms(4)), perSec: 22, counter: 1209, want: 20},
+		// The counter starts over, as when mongod restarts: no rate.
+		{at: start.Add(30*time.Second + ms(5)), perSec: 1, counter: 12, wantNone: true},
+	}
+
+	for i, gather := range gathers {
+		got := gatherFields(&acc, store, gather.at, map[string]any{
+			"queries":         gather.counter,
+			"queries_per_sec": gather.perSec,
+		})
+
+		if value, ok := got["queries_per_sec"]; ok {
+			t.Errorf("gather %d: queries_per_sec = %v is sent, want only queries", i, value)
+		}
+
+		value, ok := got["queries"]
+
+		switch {
+		case gather.wantNone && ok:
+			t.Errorf("gather %d: queries = %v, want none", i, value)
+		case !gather.wantNone && !ok:
+			t.Errorf("gather %d: queries missing, want %v", i, gather.want)
+		case !gather.wantNone && value != gather.want:
+			t.Errorf("gather %d: queries = %v, want %v", i, value, gather.want)
 		}
 	}
 }
