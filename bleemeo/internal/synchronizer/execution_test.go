@@ -18,10 +18,13 @@ package synchronizer
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/bleemeo/glouton/bleemeo/internal/cache"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncagent"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 
 	"github.com/google/go-cmp/cmp"
@@ -481,6 +484,48 @@ func (e mockEntity) FinishExecution(ctx context.Context) {
 	_ = ctx
 }
 
+// selfRequestingEntity requests its own full synchronization from NeedSynchronization.
+type selfRequestingEntity struct {
+	mockEntity
+}
+
+func (e selfRequestingEntity) PrepareExecution(_ context.Context, execution types.SynchronizationExecution) (types.EntitySynchronizerExecution, error) {
+	return selfRequestingExecution{mockEntity: e.mockEntity, execution: execution}, nil
+}
+
+type selfRequestingExecution struct {
+	mockEntity
+
+	execution types.SynchronizationExecution
+}
+
+func (e selfRequestingExecution) NeedSynchronization(context.Context) (bool, error) {
+	e.execution.RequestSynchronization(e.Name(), true)
+
+	return false, nil
+}
+
+// TestNeedSynchronizationRequestsItself checks an entity can request its own synchronization
+// from NeedSynchronization, as it can request the synchronization of another entity.
+func TestNeedSynchronizationRequestsItself(t *testing.T) {
+	t.Parallel()
+
+	e := newTestExecution(nil)
+
+	for idx, row := range e.entities {
+		if entity, ok := row.entity.(mockEntity); ok && entity.Name() == types.EntityGloutonConfig {
+			e.entities[idx].entity = selfRequestingEntity{mockEntity: entity}
+		}
+	}
+
+	e.applyNeedSynchronization(t.Context())
+
+	want := map[types.EntityName]types.SyncType{types.EntityGloutonConfig: types.SyncTypeForceCacheRefresh}
+	if diff := cmp.Diff(want, e.syncRequested()); diff != "" {
+		t.Errorf("syncRequested mismatch (-want +got)\n%s", diff)
+	}
+}
+
 func getMockEntityExecution(s *Synchronizer, entityReplyToNeedSynchronization map[types.EntityName]bool) []EntityExecution {
 	entities := make([]EntityExecution, 0, len(s.synchronizers))
 
@@ -700,4 +745,161 @@ func Test_requestLaterSynchronization(t *testing.T) {
 			t.Error("the request was dropped, want it kept for the next execution")
 		}
 	})
+}
+
+// TestRecordResults checks the last success and the failures in a row of each entity: a success
+// resets the failures, and an entity skipped, not run, or not synchronized is left as it was.
+func TestRecordResults(t *testing.T) {
+	t.Parallel()
+
+	type row struct {
+		syncType types.SyncType
+		err      error
+		synced   bool
+	}
+
+	// The agent is requested but doesn't run, like when the agent is too old: it keeps no result.
+	executions := []map[types.EntityName]row{
+		{
+			types.EntityService:   {syncType: types.SyncTypeNormal, err: errClientError},
+			types.EntityContainer: {syncType: types.SyncTypeNormal, err: errClientError},
+			types.EntityMetric:    {syncType: types.SyncTypeNormal, synced: true},
+			types.EntityAgent:     {syncType: types.SyncTypeNormal},
+		},
+		{
+			types.EntityService:   {syncType: types.SyncTypeForceCacheRefresh, err: errClientError},
+			types.EntityContainer: {syncType: types.SyncTypeNormal, err: errSkippedExecution},
+			types.EntityMetric:    {syncType: types.SyncTypeNormal, err: errClientError},
+		},
+		{
+			types.EntityService:   {syncType: types.SyncTypeNormal, err: errClientError},
+			types.EntityContainer: {syncType: types.SyncTypeNormal, err: errConnectorTemporaryDisabled},
+			types.EntityMetric:    {syncType: types.SyncTypeNormal, synced: true},
+		},
+	}
+
+	e := newTestExecution(nil)
+
+	for _, rows := range executions {
+		for idx := range e.entities {
+			r := rows[e.entities[idx].entity.Name()]
+			e.entities[idx].syncType = r.syncType
+			e.entities[idx].err = r.err
+			e.entities[idx].synced = r.synced
+		}
+
+		e.recordResults()
+	}
+
+	wantFailures := map[types.EntityName]int{
+		types.EntityService:   3,
+		types.EntityContainer: 1,
+		types.EntityMetric:    0,
+		types.EntityAgent:     0,
+	}
+
+	for name, count := range wantFailures {
+		if got := e.ConsecutiveFailures(name); got != count {
+			t.Errorf("ConsecutiveFailures(%s) = %d, want %d", name, got, count)
+		}
+	}
+
+	wantLastSync := map[types.EntityName]time.Time{
+		types.EntityService:   {},
+		types.EntityContainer: {},
+		types.EntityMetric:    e.startedAt,
+		types.EntityAgent:     {},
+	}
+
+	for name, at := range wantLastSync {
+		if got := e.LastSuccessfulSync(name); !got.Equal(at) {
+			t.Errorf("LastSuccessfulSync(%s) = %s, want %s", name, got, at)
+		}
+	}
+}
+
+var errAgentsUnavailable = errors.New("agents unavailable")
+
+// TestFailOtherEntityNotScheduled checks a failure to list the agents only fails SNMP and vSphere
+// when they are scheduled: the execution's error doesn't name the entities that had nothing to do.
+func TestFailOtherEntityNotScheduled(t *testing.T) {
+	t.Parallel()
+
+	for _, snmpScheduled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("snmp scheduled %v", snmpScheduled), func(t *testing.T) {
+			t.Parallel()
+
+			helper := newHelper(t)
+			defer helper.Close()
+
+			helper.preregisterAgent(t)
+			helper.initSynchronizer(t)
+
+			if err := helper.runOnce(t); err != nil {
+				t.Fatal(err)
+			}
+
+			helper.AddTime(time.Minute)
+			helper.wrapperClientMock.agentsErr = errAgentsUnavailable
+
+			helper.s.l.Lock()
+			helper.s.requestSynchronizationLocked(types.EntityAgent, true)
+
+			if snmpScheduled {
+				helper.s.requestSynchronizationLocked(types.EntitySNMP, false)
+			}
+
+			helper.s.l.Unlock()
+
+			result := helper.runOnceWithResult(t)
+			if !errors.Is(result.err, errAgentsUnavailable) {
+				t.Fatalf("runOnce error = %v, want %v", result.err, errAgentsUnavailable)
+			}
+
+			if _, ok := result.syncPerEntity[types.EntityVSphere]; ok {
+				t.Fatal("vSphere is scheduled, want it not to be")
+			}
+
+			if got := errors.Is(result.err, syncagent.ErrAgentListFirst); got != snmpScheduled {
+				t.Errorf("runOnce error = %v, want %v in it: %v", result.err, syncagent.ErrAgentListFirst, snmpScheduled)
+			}
+		})
+	}
+}
+
+// TestFailOtherEntityBeforeSyncList checks FailOtherEntity refuses to be called before the
+// synchronization list started: the sync types could still change then.
+func TestFailOtherEntityBeforeSyncList(t *testing.T) {
+	t.Parallel()
+
+	helper := newHelper(t)
+	defer helper.Close()
+
+	helper.initSynchronizer(t)
+
+	execution := helper.s.newLimitedExecution(false, map[types.EntityName]types.SyncType{
+		types.EntitySNMP: types.SyncTypeNormal,
+	})
+
+	if err := execution.FailOtherEntity(types.EntitySNMP, syncagent.ErrAgentListFirst); !errors.Is(err, types.ErrUnexpectedWorkflow) {
+		t.Errorf("FailOtherEntity() before the sync list = %v, want %v", err, types.ErrUnexpectedWorkflow)
+	}
+
+	execution.syncListStarted = true
+
+	if err := execution.FailOtherEntity(types.EntitySNMP, syncagent.ErrAgentListFirst); err != nil {
+		t.Errorf("FailOtherEntity() = %v, want nil", err)
+	}
+
+	var snmpErr error
+
+	for _, ee := range execution.entities {
+		if ee.entity.Name() == types.EntitySNMP {
+			snmpErr = ee.err
+		}
+	}
+
+	if !errors.Is(snmpErr, syncagent.ErrAgentListFirst) {
+		t.Errorf("SNMP error = %v, want %v", snmpErr, syncagent.ErrAgentListFirst)
+	}
 }
