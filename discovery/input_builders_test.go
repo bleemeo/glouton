@@ -18,6 +18,7 @@ package discovery
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/bleemeo/glouton/config"
@@ -194,6 +195,32 @@ func TestCreateInputBuilderWithoutReason(t *testing.T) {
 	outcome, err := newTestDiscovery().createInput(Service{Name: "apache", ServiceType: ApacheService, Active: true})
 	if outcome != inputCreateFailed || !errors.Is(err, errNoInputBuilt) {
 		t.Errorf("createInput() = %d, %v; want a failure with errNoInputBuilt", outcome, err)
+	}
+}
+
+// TestConfigureMetricInputsNamesService checks the error of a failed input creation names the
+// service, which Glouton logs.
+func TestConfigureMetricInputsNamesService(t *testing.T) {
+	previous := inputBuilders[ApacheService]
+	inputBuilders[ApacheService] = func(*Discovery, Service, *registry.RegistrationOption) (telegraf.Input, error) {
+		return nil, nil //nolint:nilnil
+	}
+
+	t.Cleanup(func() { inputBuilders[ApacheService] = previous })
+
+	d := newTestDiscovery()
+	key := NameInstance{Name: "apache", Instance: "web-1"}
+	services := map[NameInstance]Service{
+		key: {Name: "apache", Instance: "web-1", ServiceType: ApacheService, Active: true},
+	}
+
+	err := d.configureMetricInputs(nil, services)
+	if !errors.Is(err, errNoInputBuilt) || !strings.Contains(err.Error(), "service apache instance web-1: ") {
+		t.Errorf("configureMetricInputs() = %v, want errNoInputBuilt naming the service", err)
+	}
+
+	if got := d.inputResult[key].status; got != InputStatusCreateFailed {
+		t.Errorf("input status = %s, want %s", got, InputStatusCreateFailed)
 	}
 }
 

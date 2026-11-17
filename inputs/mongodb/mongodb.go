@@ -17,6 +17,8 @@
 package mongodb
 
 import (
+	"context"
+	"errors"
 	"net/url"
 
 	"github.com/bleemeo/glouton/inputs"
@@ -26,6 +28,8 @@ import (
 	telegraf_inputs "github.com/influxdata/telegraf/plugins/inputs"
 	"github.com/influxdata/telegraf/plugins/inputs/mongodb"
 )
+
+var errInvalidURL = errors.New("invalid MongoDB URL")
 
 // New initialise mongodb.Input.
 func New(mongoURL string) (telegraf.Input, error) {
@@ -45,24 +49,34 @@ func New(mongoURL string) (telegraf.Input, error) {
 	// failure.
 	mongodbInput.DisconnectedServersBehavior = "skip"
 
+	u, err := url.Parse(mongoURL)
+	if err != nil {
+		// Not err, which holds the URL with its password.
+		return nil, errInvalidURL
+	}
+
+	hasCredentials := u.User != nil
+	// Asking whether mongod is an arbiter needs no authentication: don't send the password.
+	u.User = nil
+	helloURL := u.String()
+
+	reporter := &errorReporter{
+		input:          mongodbInput,
+		address:        u.Host,
+		hasCredentials: hasCredentials,
+		isArbiter: func(ctx context.Context) (bool, error) {
+			return helloArbiter(ctx, helloURL)
+		},
+	}
+
 	return &internal.Input{
-		Input: &errorReporter{input: mongodbInput, address: urlHost(mongoURL)},
+		Input: reporter,
 		Accumulator: internal.Accumulator{
 			DifferentiatedMetrics: []string{"net_out_bytes", "net_in_bytes"},
 			TransformMetrics:      transformMetrics,
 		},
 		Name: "mongodb",
 	}, nil
-}
-
-// urlHost is the host and port of a MongoDB URL, without its credentials, for the logs.
-func urlHost(mongoURL string) string {
-	u, err := url.Parse(mongoURL)
-	if err != nil {
-		return ""
-	}
-
-	return u.Host
 }
 
 func transformMetrics(currentContext internal.GatherContext, fields map[string]float64, originalFields map[string]any) map[string]float64 {

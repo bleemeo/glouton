@@ -17,14 +17,21 @@
 package mongodb
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/bleemeo/glouton/inputs/internal"
 
 	"github.com/influxdata/telegraf"
 	"github.com/influxdata/telegraf/models"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/x/mongo/driver/auth"
 )
 
 // Formats of the messages Telegraf's MongoDB input logs instead of returning an error. A
@@ -41,6 +48,26 @@ const (
 	fmtStartPingFailed = "Unable to ping MongoDB: %s"
 )
 
+// codeUnauthorized is the code of MongoDB's Unauthorized error: a command refused to a client
+// that didn't authenticate, or to a user without the privilege.
+const codeUnauthorized = 13
+
+const (
+	// helloTimeout bounds asking mongod whether it is an arbiter.
+	helloTimeout = 2 * time.Second
+	// arbiterTTL is how long the answer is kept: a member not initiated yet when first asked can
+	// be added as an arbiter later.
+	arbiterTTL = 10 * time.Minute
+)
+
+// The causes of a refused gather, which the driver's errors don't tell.
+var (
+	errCredentialsRefused = errors.New("MongoDB refused the username and password of the service's configuration")
+	errAuthRequired       = errors.New("MongoDB requires authentication: set username and password in the service's configuration")
+	errMissingRole        = errors.New("the MongoDB user of the service's configuration lacks the clusterMonitor role")
+	errArbiter            = errors.New("this mongod is a replica set arbiter: arbiters hold no data and can't be monitored when authentication is enabled")
+)
+
 // telegrafInput is Telegraf's MongoDB input.
 type telegrafInput interface {
 	telegraf.ServiceInput
@@ -54,9 +81,19 @@ type errorReporter struct {
 	// models.SetLoggerOnPlugin sets the Log field of the struct it is given.
 	Log telegraf.Logger `toml:"-"`
 
-	input   telegrafInput
+	input telegrafInput
+	// address is mongod's host and port, for the logs.
 	address string
-	logger  *errorsLogger
+	// hasCredentials tells whether the input authenticates.
+	hasCredentials bool
+	// isArbiter asks mongod whether it is a replica set arbiter.
+	isArbiter func(ctx context.Context) (bool, error)
+	logger    *errorsLogger
+
+	l sync.Mutex
+	// arbiter is isArbiter's last answer, asked at arbiterAt.
+	arbiter   bool
+	arbiterAt time.Time
 }
 
 func (r *errorReporter) SampleConfig() string {
@@ -92,9 +129,118 @@ func (r *errorReporter) Gather(acc telegraf.Accumulator) error {
 
 	r.logger.take()
 
-	err := r.input.Gather(acc)
+	gatherErr := r.input.Gather(acc)
 
-	return errors.Join(append([]error{err}, r.logger.take()...)...)
+	errs := r.logger.take()
+	for i, err := range errs {
+		errs[i] = r.explain(err)
+	}
+
+	return errors.Join(append([]error{gatherErr}, errs...)...)
+}
+
+// explain adds the cause of a refused gather to its error, which stays wrapped: it tells
+// whether mongod answered.
+func (r *errorReporter) explain(err error) error {
+	if errors.As(err, new(*auth.Error)) {
+		return explainedError{cause: errCredentialsRefused, err: err}
+	}
+
+	var cmdErr mongo.CommandError
+	if !errors.As(err, &cmdErr) || !cmdErr.HasErrorCode(codeUnauthorized) {
+		return err
+	}
+
+	// Asked first, as credentials don't help: the driver never authenticates to an arbiter,
+	// which has no users anyway.
+	switch {
+	case r.askArbiter():
+		return explainedError{cause: errArbiter, err: err}
+	case !r.hasCredentials:
+		return explainedError{cause: errAuthRequired, err: err}
+	default:
+		return explainedError{cause: errMissingRole, err: err}
+	}
+}
+
+// explainedError is the cause of a refused gather, then the driver's error. Its text names the
+// command the driver's error quotes, without the rest of the command document: the session's
+// lsid and $clusterTime in it change on every gather, and so would the service's error.
+type explainedError struct {
+	cause error
+	err   error
+}
+
+func (e explainedError) Error() string {
+	text := e.err.Error()
+
+	// "not authorized on admin to execute command { serverStatus: 1, recordStats: 0, lsid: …".
+	if before, document, ok := strings.Cut(text, " { "); ok {
+		command, _, _ := strings.Cut(document, ":")
+		text = before + " " + command
+	}
+
+	return e.cause.Error() + ": " + text
+}
+
+func (e explainedError) Unwrap() []error {
+	return []error{e.cause, e.err}
+}
+
+// askArbiter tells whether mongod is a replica set arbiter, asking it at most once per
+// arbiterTTL. A failure to ask reads as not an arbiter, and is asked again on the next gather.
+func (r *errorReporter) askArbiter() bool {
+	r.l.Lock()
+	defer r.l.Unlock()
+
+	if !r.arbiterAt.IsZero() && time.Since(r.arbiterAt) < arbiterTTL {
+		return r.arbiter
+	}
+
+	if r.isArbiter == nil {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
+	defer cancel()
+
+	arbiter, err := r.isArbiter(ctx)
+	if err != nil {
+		r.logger.Logger.Debugf("Unable to ask MongoDB at %s whether it is an arbiter: %v", r.address, err)
+
+		return false
+	}
+
+	r.arbiter = arbiter
+	r.arbiterAt = time.Now()
+
+	return arbiter
+}
+
+// helloArbiter asks the mongod of helloURL, which has no credentials, whether it is a replica set
+// arbiter. hello needs no authentication, and an arbiter answers it.
+func helloArbiter(ctx context.Context, helloURL string) (bool, error) {
+	opts := options.Client().ApplyURI(helloURL).SetServerSelectionTimeout(helloTimeout).SetConnectTimeout(helloTimeout)
+
+	client, err := mongo.Connect(ctx, opts)
+	if err != nil {
+		return false, err
+	}
+
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
+		defer cancel()
+
+		_ = client.Disconnect(ctx)
+	}()
+
+	var answer struct {
+		ArbiterOnly bool `bson:"arbiterOnly"`
+	}
+
+	err = client.Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&answer)
+
+	return answer.ArbiterOnly, err
 }
 
 // errorsLogger records the errors Telegraf's MongoDB input logs about a gather, and passes every

@@ -65,6 +65,7 @@ require (
 	github.com/vishvananda/netlink v1.3.1
 	github.com/vmware/govmomi v0.56.0
 	github.com/yusufpapurcu/wmi v1.2.4
+	go.mongodb.org/mongo-driver v1.17.10
 	go.opentelemetry.io/collector/component v1.69.0
 	go.opentelemetry.io/collector/config/configgrpc v1.69.0
 	go.opentelemetry.io/collector/config/confignet v1.69.0
@@ -324,7 +325,6 @@ require (
 	github.com/xhit/go-str2duration/v2 v2.2.0 // indirect
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
-	go.mongodb.org/mongo-driver v1.17.10 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/client v1.69.0 // indirect
 	go.opentelemetry.io/collector/component/componentstatus v0.163.0 // indirect
