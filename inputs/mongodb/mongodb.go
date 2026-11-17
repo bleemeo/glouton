@@ -17,6 +17,8 @@
 package mongodb
 
 import (
+	"net/url"
+
 	"github.com/bleemeo/glouton/inputs"
 	"github.com/bleemeo/glouton/inputs/internal"
 
@@ -26,30 +28,41 @@ import (
 )
 
 // New initialise mongodb.Input.
-func New(url string) (i telegraf.Input, err error) {
+func New(mongoURL string) (telegraf.Input, error) {
 	input, ok := telegraf_inputs.Inputs["mongodb"]
-	if ok {
-		mongodbInput, ok := input().(*mongodb.MongoDB)
-		if ok {
-			slice := append(make([]string, 0), url)
-			mongodbInput.Servers = slice
-			mongodbInput.Log = internal.NewLogger()
-			i = &internal.Input{
-				Input: mongodbInput,
-				Accumulator: internal.Accumulator{
-					DifferentiatedMetrics: []string{"net_out_bytes", "net_in_bytes"},
-					TransformMetrics:      transformMetrics,
-				},
-				Name: "mongodb",
-			}
-		} else {
-			err = inputs.ErrUnexpectedType
-		}
-	} else {
-		err = inputs.ErrDisabledInput
+	if !ok {
+		return nil, inputs.ErrDisabledInput
 	}
 
-	return
+	mongodbInput, ok := input().(*mongodb.MongoDB)
+	if !ok {
+		return nil, inputs.ErrUnexpectedType
+	}
+
+	mongodbInput.Servers = []string{mongoURL}
+	// Don't fail the start when mongod doesn't answer: the input would not be created again
+	// until the service changes. Each gather pings it instead, and errorReporter returns the
+	// failure.
+	mongodbInput.DisconnectedServersBehavior = "skip"
+
+	return &internal.Input{
+		Input: &errorReporter{input: mongodbInput, address: urlHost(mongoURL)},
+		Accumulator: internal.Accumulator{
+			DifferentiatedMetrics: []string{"net_out_bytes", "net_in_bytes"},
+			TransformMetrics:      transformMetrics,
+		},
+		Name: "mongodb",
+	}, nil
+}
+
+// urlHost is the host and port of a MongoDB URL, without its credentials, for the logs.
+func urlHost(mongoURL string) string {
+	u, err := url.Parse(mongoURL)
+	if err != nil {
+		return ""
+	}
+
+	return u.Host
 }
 
 func transformMetrics(currentContext internal.GatherContext, fields map[string]float64, originalFields map[string]any) map[string]float64 {
