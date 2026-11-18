@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bleemeo/glouton/agent/diagnostic"
@@ -166,6 +167,7 @@ type agent struct {
 	lastHealthCheck        time.Time
 	lastContainerEventTime time.Time
 	watchdogRunAt          []time.Time
+	healthCheckStep        atomic.Pointer[healthCheckStep]
 	heartbeat              *heartbeat.Heartbeat
 	metricFilter           *metricfilter.Filter
 	promFilter             *metricfilter.Filter
@@ -239,6 +241,8 @@ func (a *agent) init(ctx context.Context, loadedConfig LoadedConfig, firstRun bo
 	a.l.Lock()
 	a.lastHealthCheck = time.Now()
 	a.l.Unlock()
+
+	a.setHealthCheckStep(healthCheckStepWaiting)
 
 	a.taskRegistry = task.NewRegistry(ctx)
 	a.taskIDs = make(map[string]int)
@@ -1817,13 +1821,21 @@ func (a *agent) watchdog(ctx context.Context) error {
 
 		a.l.Unlock()
 
+		stepName, stepSince := a.currentHealthCheckStep()
+
 		switch {
 		case time.Since(lastHealthCheck) > 15*time.Minute && failingCount < 3:
-			logger.V(2).Printf("Healthcheck are no longer running. Last run was at %s", lastHealthCheck.Format(time.RFC3339))
+			logger.V(2).Printf(
+				"Healthcheck are no longer running. Last run was at %s, step %q since %s",
+				lastHealthCheck.Format(time.RFC3339), stepName, stepSince.Format(time.RFC3339),
+			)
 
 			failingCount++
 		case time.Since(lastHealthCheck) > 15*time.Minute && failingCount >= 3:
-			logger.Printf("Healthcheck are no longer running. Last run was at %s", lastHealthCheck.Format(time.RFC3339))
+			logger.Printf(
+				"Healthcheck are no longer running. Last run was at %s, step %q since %s",
+				lastHealthCheck.Format(time.RFC3339), stepName, stepSince.Format(time.RFC3339),
+			)
 			// We don't know how big the buffer needs to be to collect
 			// all the goroutines. Use 2MB buffer which hopefully is enough
 			buffer := make([]byte, 1<<21)
@@ -1831,7 +1843,7 @@ func (a *agent) watchdog(ctx context.Context) error {
 			n := runtime.Stack(buffer, true)
 			logger.Printf("%s", string(buffer[:n]))
 			logger.Printf("Glouton seems unhealthy, killing myself")
-			panic("Glouton seems unhealthy (health check is no longer running), killing myself")
+			panic(healthCheckStuckMessage(stepName, stepSince))
 		default:
 			failingCount = 0
 		}
@@ -1849,27 +1861,72 @@ func (a *agent) healthCheck(ctx context.Context) error {
 			return nil
 		}
 
-		mandatoryTasks := []string{"Bleemeo SAAS connector", "Metric collector", "Metric store"}
-		for _, name := range mandatoryTasks {
-			if crashed, err := a.doesTaskCrashed(ctx, name); crashed && err != nil {
-				logger.Printf("Task %#v crashed: %v", name, err)
-				logger.Printf("Stopping the agent as task %#v is critical", name)
-				a.cancel()
-			}
-		}
-
-		if a.bleemeoConnector != nil {
-			a.bleemeoConnector.HealthCheck()
-		}
-
-		if a.gathererRegistry != nil {
-			a.gathererRegistry.HealthCheck()
-		}
-
-		a.l.Lock()
-		a.lastHealthCheck = time.Now()
-		a.l.Unlock()
+		a.runHealthCheck(ctx)
 	}
+}
+
+// healthCheckStuckMessage returns the message of the watchdog panic.
+func healthCheckStuckMessage(stepName string, stepSince time.Time) string {
+	return fmt.Sprintf(
+		"Glouton seems unhealthy (health check is no longer running, stuck in step %q since %s), killing myself",
+		stepName,
+		stepSince.Format(time.RFC3339),
+	)
+}
+
+// healthCheckStep is the step the health check is running and when it started.
+type healthCheckStep struct {
+	name  string
+	since time.Time
+}
+
+const healthCheckStepWaiting = "waiting for the next run"
+
+// setHealthCheckStep records the step the health check starts.
+func (a *agent) setHealthCheckStep(name string) {
+	a.healthCheckStep.Store(&healthCheckStep{name: name, since: time.Now()})
+}
+
+// currentHealthCheckStep returns the step the health check is running and when
+// it started. The name is empty before the agent initialization.
+func (a *agent) currentHealthCheckStep() (string, time.Time) {
+	step := a.healthCheckStep.Load()
+	if step == nil {
+		return "", time.Time{}
+	}
+
+	return step.name, step.since
+}
+
+func (a *agent) runHealthCheck(ctx context.Context) {
+	a.setHealthCheckStep("mandatory tasks")
+
+	mandatoryTasks := []string{"Bleemeo SAAS connector", "Metric collector", "Metric store"}
+	for _, name := range mandatoryTasks {
+		if crashed, err := a.doesTaskCrashed(ctx, name); crashed && err != nil {
+			logger.Printf("Task %#v crashed: %v", name, err)
+			logger.Printf("Stopping the agent as task %#v is critical", name)
+			a.cancel()
+		}
+	}
+
+	if a.bleemeoConnector != nil {
+		a.setHealthCheckStep("Bleemeo connector")
+		a.bleemeoConnector.HealthCheck()
+	}
+
+	if a.gathererRegistry != nil {
+		a.setHealthCheckStep("gatherer registry")
+		a.gathererRegistry.HealthCheck()
+	}
+
+	a.setHealthCheckStep("last health check update")
+
+	a.l.Lock()
+	a.lastHealthCheck = time.Now()
+	a.l.Unlock()
+
+	a.setHealthCheckStep(healthCheckStepWaiting)
 }
 
 // Return true if the given task exited before ctx was terminated
@@ -2531,12 +2588,16 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 
 	persistentSize, cacheSize := a.state.FileSizes()
 
+	healthCheckStepName, healthCheckStepSince := a.currentHealthCheckStep()
+
 	a.l.Lock()
 	a.triggerLock.Lock()
 
 	obj := struct {
 		HostRootPath              string
 		LastHealthCheck           time.Time
+		HealthCheckStep           string
+		HealthCheckStepSince      time.Time
 		LastContainerEventTime    time.Time
 		TriggerDiscAt             time.Time
 		TriggerDiscImmediate      bool
@@ -2552,6 +2613,8 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 	}{
 		HostRootPath:              a.hostRootPath,
 		LastHealthCheck:           a.lastHealthCheck,
+		HealthCheckStep:           healthCheckStepName,
+		HealthCheckStepSince:      healthCheckStepSince,
 		LastContainerEventTime:    a.lastContainerEventTime,
 		TriggerDiscAt:             a.triggerDiscAt,
 		TriggerDiscImmediate:      a.triggerDiscImmediate,
