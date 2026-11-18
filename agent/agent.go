@@ -2677,56 +2677,6 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 	return enc.Encode(obj)
 }
 
-func (a *agent) diagnosticJitter(_ context.Context, archive types.ArchiveWriter) error {
-	file, err := archive.Create("jitter.txt")
-	if err != nil {
-		return err
-	}
-
-	a.l.Lock()
-	defer a.l.Unlock()
-
-	fmt.Fprintln(file, "# This file contains time & jitter delay")
-	fmt.Fprintln(file, "# A variable jitter may indidate overloaded system")
-
-	var (
-		previousTime time.Time
-		maxJitter    time.Duration
-		avgJitter    time.Duration
-	)
-
-	for i, t := range a.watchdogRunAt {
-		if i == 0 {
-			fmt.Fprintf(file, "run_at=%v jitter=n/a\n", t)
-		} else {
-			delay := t.Sub(previousTime)
-			jitter := delay - time.Minute
-
-			fmt.Fprintf(file, "run_at=%v jitter=%v\n", t, jitter)
-
-			if jitter < 0 {
-				jitter = -jitter
-			}
-
-			if jitter > maxJitter {
-				maxJitter = jitter
-			}
-
-			avgJitter += maxJitter
-		}
-
-		previousTime = t
-	}
-
-	if len(a.watchdogRunAt) > 1 {
-		avgJitter /= time.Duration(len(a.watchdogRunAt) - 1)
-	}
-
-	fmt.Fprintf(file, "max jitter=%v, avg jitter=%v\n", maxJitter, avgJitter)
-
-	return nil
-}
-
 func (a *agent) diagnosticContainers(ctx context.Context, archive types.ArchiveWriter) error {
 	file, err := archive.Create("containers.txt")
 	if err != nil {
