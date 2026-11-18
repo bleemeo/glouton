@@ -86,6 +86,7 @@ import (
 	"github.com/bleemeo/glouton/types"
 	"github.com/bleemeo/glouton/utils/envsetup"
 	"github.com/bleemeo/glouton/utils/gloutonexec"
+	"github.com/bleemeo/glouton/utils/heartbeat"
 	"github.com/bleemeo/glouton/version"
 	"github.com/bleemeo/glouton/zabbix"
 
@@ -165,6 +166,7 @@ type agent struct {
 	lastHealthCheck        time.Time
 	lastContainerEventTime time.Time
 	watchdogRunAt          []time.Time
+	heartbeat              *heartbeat.Heartbeat
 	metricFilter           *metricfilter.Filter
 	promFilter             *metricfilter.Filter
 	mergeMetricFilter      *metricfilter.Filter
@@ -240,6 +242,7 @@ func (a *agent) init(ctx context.Context, loadedConfig LoadedConfig, firstRun bo
 
 	a.taskRegistry = task.NewRegistry(ctx)
 	a.taskIDs = make(map[string]int)
+	a.heartbeat = heartbeat.New()
 
 	if loadedConfig.warnings != nil {
 		a.addWarnings(loadedConfig.warnings...)
@@ -1051,6 +1054,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	}
 
 	tasks := []taskInfo{
+		{a.heartbeat.Run, "Heartbeat"},
 		{a.watchdog, "Agent Watchdog"},
 		{a.store.Run, "Metric store"},
 		{a.containerRuntime.Run, "Docker connector"},
