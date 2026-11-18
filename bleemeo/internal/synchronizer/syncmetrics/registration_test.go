@@ -20,8 +20,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -81,8 +81,7 @@ func otherAgentMetric(name string) labelsMetric {
 }
 
 // newRegisterer returns a registerer whose account config is complete, which knows the other
-// agent, and doesn't wait between the refused registrations. The custom metrics, created by the
-// config files, are the ones whose name starts with "custom".
+// agent, and doesn't wait between the refused registrations.
 func newRegisterer(client *registerClient, fails []bleemeoTypes.MetricRegistration) (*metricRegisterer, *cache.Cache) {
 	c := &cache.Cache{}
 	c.SetAccountID(testAccountID)
@@ -94,11 +93,7 @@ func newRegisterer(client *registerClient, fails []bleemeoTypes.MetricRegistrati
 	c.SetAgentList([]bleemeoTypes.Agent{{ID: testOtherAgent, AccountID: testAccountID}})
 	c.SetMetricRegistrationsFail(fails)
 
-	isCustomMetric := func(lbls map[string]string) bool {
-		return strings.HasPrefix(lbls[gloutonTypes.LabelName], "custom")
-	}
-
-	s, _ := newExecution(types.Option{Cache: c, IsCustomMetric: isCustomMetric}, time.Time{})
+	s, _ := newExecution(types.Option{Cache: c}, time.Time{})
 	s.sleep = func(time.Duration) {}
 
 	client.byAgent = make(map[string]int)
@@ -191,8 +186,8 @@ func TestRegistrationCap(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			// Metrics of Glouton's collectors which the API counts as custom metrics: they're still
-			// sent after the first refusal.
+			// Only the API knows which metrics are custom: they're still sent after the first
+			// refusal.
 			name:    "custom metric limit",
 			body:    bodyTooManyCust,
 			metrics: metricsNamed("metric", 150),
@@ -233,8 +228,10 @@ func TestRegistrationCap(t *testing.T) {
 }
 
 // TestRegistrationCustomLimit checks that once the API refused a metric of an agent with "Too many
-// non standard metrics", the agent's other custom metrics are no longer sent, while the metrics
-// of Glouton's collectors and the metrics of other agents still are.
+// non standard metrics", the agent's other metrics are still sent: only the API knows which ones
+// are custom. Each custom one is refused once, without failing the registration. On a retry, after
+// a new refusal, the metrics the API already refused as custom are no longer sent during this
+// registration.
 func TestRegistrationCustomLimit(t *testing.T) {
 	t.Parallel()
 
@@ -250,25 +247,26 @@ func TestRegistrationCustomLimit(t *testing.T) {
 		fakeMetric{label: "custom1"},
 		fakeMetric{label: "cpu_used"},
 		fakeMetric{label: "custom2"},
-		// A metric of Glouton's collectors which the API counts as a custom metric.
 		fakeMetric{label: "mysql_queries"},
 		fakeMetric{label: "mem_used"},
 		fakeMetric{label: "custom3"},
 		otherAgentMetric("custom4"),
 	}
+	// On retry, a metric the API didn't refuse yet.
+	retryMetrics := append(slices.Clone(metrics), fakeMetric{label: "custom5"})
 
 	if err := mr.registerMetrics(t.Context(), metrics); err != nil {
 		t.Fatalf("registerMetrics() = %v, want nil", err)
 	}
 
 	wantSent := []string{
-		types.AgentStatusName, "custom1", "cpu_used", "mysql_queries", "mem_used", "custom4",
+		types.AgentStatusName, "custom1", "cpu_used", "custom2", "mysql_queries", "mem_used", "custom3", "custom4",
 	}
 	if diff := cmp.Diff(wantSent, client.sent); diff != "" {
 		t.Errorf("metrics sent mismatch (-want +got)\n%s", diff)
 	}
 
-	wantFailures := map[string]int{"custom1": 1, "custom2": 0, "mysql_queries": 1, "custom3": 0}
+	wantFailures := map[string]int{"custom1": 1, "custom2": 1, "mysql_queries": 1, "custom3": 1}
 	gotFailures := make(map[string]int)
 
 	for key, fail := range c.MetricRegistrationsFailByKey() {
@@ -295,6 +293,38 @@ func TestRegistrationCustomLimit(t *testing.T) {
 	if len(gotFailures) != len(wantFailures) {
 		t.Errorf("%d registration failures, want %d: %v", len(gotFailures), len(wantFailures), gotFailures)
 	}
+
+	// A metric was deactivated: the API accepts one more custom metric, and the metrics refused as
+	// custom are retried.
+	client.limit = client.byAgent[testAgentID] + 1
+	mr.s.retryableMetricFailure[bleemeoTypes.FailureTooManyCustomMetrics] = true
+	mr.s.now = func() time.Time { return testNow().Add(time.Hour) }
+	sentBefore := len(client.sent)
+
+	if err := newMetricRegisterer(mr.s, client).registerMetrics(t.Context(), retryMetrics); err != nil {
+		t.Fatalf("on retry: registerMetrics() = %v, want nil", err)
+	}
+
+	// custom1 registers, custom2 is refused: mysql_queries and custom3, already refused as custom,
+	// aren't sent. custom5 isn't known as custom yet: it's sent.
+	wantSent = []string{"custom1", "custom2", "custom5"}
+	if diff := cmp.Diff(wantSent, client.sent[sentBefore:]); diff != "" {
+		t.Errorf("on retry: metrics sent mismatch (-want +got)\n%s", diff)
+	}
+
+	wantFailures = map[string]int{"custom2": 2, "mysql_queries": 1, "custom3": 1, "custom5": 1}
+	fails := c.MetricRegistrationsFailByKey()
+
+	for name, counter := range wantFailures {
+		fail, ok := fails[fmt.Sprintf(`__name__=%q,instance_uuid=%q`, name, testAgentID)]
+		if !ok || fail.FailCounter != counter || fail.LastFailKind != bleemeoTypes.FailureTooManyCustomMetrics {
+			t.Errorf("on retry: %s: recorded %v as %v with %d refusals, want %d", name, ok, fail.LastFailKind, fail.FailCounter, counter)
+		}
+	}
+
+	if len(fails) != len(wantFailures) {
+		t.Errorf("on retry: %d registration failures, want %d: %v", len(fails), len(wantFailures), fails)
+	}
 }
 
 // TestRegistrationStatusOfLimit checks the status of a metric which isn't registered because of a
@@ -314,9 +344,17 @@ func TestRegistrationStatusOfLimit(t *testing.T) {
 		name string
 		body string
 		kind bleemeoTypes.FailureKind
+		// refused holds the metrics the API refused: the others aren't sent.
+		refused []string
 	}{
-		{name: "total limit", body: bodyTooMany, kind: bleemeoTypes.FailureTooManyStandardMetrics},
-		{name: "custom limit", body: bodyTooManyCust, kind: bleemeoTypes.FailureTooManyCustomMetrics},
+		{name: "total limit", body: bodyTooMany, kind: bleemeoTypes.FailureTooManyStandardMetrics, refused: []string{"custom1"}},
+		{
+			// The agent's other metrics are still sent after a custom metric refusal.
+			name:    "custom limit",
+			body:    bodyTooManyCust,
+			kind:    bleemeoTypes.FailureTooManyCustomMetrics,
+			refused: []string{"custom1", "custom2"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -338,12 +376,16 @@ func TestRegistrationStatusOfLimit(t *testing.T) {
 				t.Fatalf("registerMetrics() = %v, want nil", err)
 			}
 
-			// agent_status, then custom1 refused: the others aren't sent.
-			if client.calls != 2 {
-				t.Errorf("RegisterMetric called %d times, want 2", client.calls)
+			// agent_status, then the refused metrics. A status isn't sent without its metric.
+			if client.calls != 1+len(tt.refused) {
+				t.Errorf("RegisterMetric called %d times, want %d", client.calls, 1+len(tt.refused))
 			}
 
-			wantFailures := map[string]int{"custom1": 1, "custom1_status": 0, "custom2": 0, "custom2_status": 0}
+			wantFailures := map[string]int{"custom1": 0, "custom1_status": 0, "custom2": 0, "custom2_status": 0}
+			for _, name := range tt.refused {
+				wantFailures[name] = 1
+			}
+
 			fails := c.MetricRegistrationsFailByKey()
 
 			for name, counter := range wantFailures {
@@ -361,13 +403,14 @@ func TestRegistrationStatusOfLimit(t *testing.T) {
 			client.limit = 100
 			mr.s.retryableMetricFailure[tt.kind] = true
 			mr.s.now = func() time.Time { return testNow().Add(time.Hour) }
+			callsBefore := client.calls
 
 			if err := newMetricRegisterer(mr.s, client).registerMetrics(t.Context(), metrics); err != nil {
 				t.Fatalf("after the limit: registerMetrics() = %v, want nil", err)
 			}
 
-			if client.calls != 6 {
-				t.Errorf("after the limit: RegisterMetric called %d times, want 6", client.calls)
+			if calls := client.calls - callsBefore; calls != 4 {
+				t.Errorf("after the limit: RegisterMetric called %d times, want 4", calls)
 			}
 
 			if fails := c.MetricRegistrationsFail(); len(fails) != 0 {

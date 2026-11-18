@@ -64,9 +64,6 @@ type GlobalOption struct {
 	LastMetricAnnotationChange     func() time.Time
 	// IsMetricAllowed returns whether a metric is allowed or not in the config files.
 	IsMetricAllowed func(lbls map[string]string) bool
-	// IsCustomMetric returns whether a metric was created by the config files, as opposed to the
-	// metrics of Glouton's collectors.
-	IsCustomMetric func(lbls map[string]string) bool
 }
 
 // MonitorManager is the interface used by Bleemeo to update the dynamic monitors list.
