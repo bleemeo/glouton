@@ -16,7 +16,7 @@
 
 // Package heartbeat measures how late a goroutine is scheduled.
 //
-// A Heartbeat ticks every second and records, for each tick, how much later
+// A Heartbeat ticks every 5 seconds and records, for each tick, how much later
 // than expected it ran. It keeps the maximum delay of each minute for the last
 // three hours. Minutes are counted from the first tick on the monotonic clock,
 // so a change of the wall clock doesn't move them.
@@ -30,18 +30,23 @@ import (
 )
 
 const (
-	tickInterval   = time.Second
+	tickInterval   = 5 * time.Second
 	bucketDuration = time.Minute
 	historySize    = 180
 )
 
 // Bucket is the maximum delay of the ticks recorded during one minute.
 type Bucket struct {
-	Start    time.Time
-	MaxDelay time.Duration
+	// FirstTick is when the first tick of the minute ran.
+	FirstTick time.Time
+	MaxDelay  time.Duration
 
-	// index is the number of minutes between the first tick and Start.
+	// index is the number of minutes between the heartbeat's first tick and
+	// the start of this minute.
 	index int64
+	// end is the end of this minute. It keeps the monotonic clock reading of
+	// the heartbeat's first tick.
+	end time.Time
 }
 
 // Heartbeat records the scheduling delays of its ticks.
@@ -62,7 +67,7 @@ func New() *Heartbeat {
 	return &Heartbeat{}
 }
 
-// Run ticks every second until ctx is done.
+// Run ticks every 5 seconds until ctx is done.
 func (h *Heartbeat) Run(ctx context.Context) error {
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
@@ -108,8 +113,12 @@ func (h *Heartbeat) record(now time.Time) {
 		}
 	}
 
-	// Start keeps the monotonic clock reading of h.first.
-	bucket := Bucket{Start: h.first.Add(time.Duration(index) * bucketDuration), MaxDelay: delay, index: index}
+	bucket := Bucket{
+		FirstTick: now,
+		MaxDelay:  delay,
+		index:     index,
+		end:       h.first.Add(time.Duration(index+1) * bucketDuration),
+	}
 
 	if h.count < historySize {
 		h.buckets[(h.oldest+h.count)%historySize] = bucket
@@ -143,7 +152,7 @@ func (h *Heartbeat) maxDelaySince(t time.Time, now time.Time) time.Duration {
 	for i := range h.count {
 		bucket := h.buckets[(h.oldest+i)%historySize]
 
-		if bucket.Start.Add(bucketDuration).After(t) {
+		if bucket.end.After(t) {
 			result = max(result, bucket.MaxDelay)
 		}
 	}

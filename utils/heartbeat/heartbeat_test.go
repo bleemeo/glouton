@@ -27,8 +27,8 @@ import (
 //nolint:gochecknoglobals
 var t0 = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
-// tickUntil records a tick every second from start (included) to end (excluded),
-// and returns end.
+// tickUntil records a tick every tick interval from start (included) to end
+// (excluded), and returns end.
 func tickUntil(h *Heartbeat, start time.Time, end time.Time) time.Time {
 	for now := start; now.Before(end); now = now.Add(tickInterval) {
 		h.record(now)
@@ -53,61 +53,78 @@ func TestRegularTicks(t *testing.T) {
 	}
 
 	for i, bucket := range history {
-		wantStart := t0.Add(time.Duration(i) * time.Minute)
-		if !bucket.Start.Equal(wantStart) || bucket.MaxDelay != 0 {
-			t.Errorf("History()[%d] = %+v, want start %v and no delay", i, bucket, wantStart)
+		wantFirstTick := t0.Add(time.Duration(i) * time.Minute)
+		if !bucket.FirstTick.Equal(wantFirstTick) || bucket.MaxDelay != 0 {
+			t.Errorf("History()[%d] = %+v, want first tick %v and no delay", i, bucket, wantFirstTick)
 		}
 	}
 }
 
 // TestMinutesFromFirstTick checks that minutes are counted from the first tick,
-// not aligned on the wall clock.
+// not aligned on the wall clock, and that FirstTick is when the first tick of
+// the minute ran.
 func TestMinutesFromFirstTick(t *testing.T) {
 	h := New()
 
 	first := t0.Add(30 * time.Second)
 
-	// 10:00:30 to 10:01:29 is the first minute; a 10 s delay at 10:01:29.
-	now := tickUntil(h, first, first.Add(time.Minute-11*time.Second))
-	h.record(now.Add(10 * time.Second))
+	// The first minute is 10:00:30 to 10:01:30: ticks until 10:01:15, then an
+	// 8 s delay at 10:01:28.
+	tickUntil(h, first, first.Add(50*time.Second))
+	h.record(first.Add(58 * time.Second))
 
-	// 10:01:30 starts the second minute.
-	now = tickUntil(h, first.Add(time.Minute), first.Add(2*time.Minute))
+	// The second minute starts at 10:01:30; its first tick runs at 10:01:31.
+	now := tickUntil(h, first.Add(time.Minute+time.Second), first.Add(2*time.Minute))
 
 	history := h.History()
 	if len(history) != 2 {
 		t.Fatalf("len(History()) = %d, want 2", len(history))
 	}
 
-	if !history[0].Start.Equal(first) || history[0].MaxDelay != 10*time.Second {
-		t.Errorf("History()[0] = %+v, want start %v and delay 10s", history[0], first)
+	if !history[0].FirstTick.Equal(first) || history[0].MaxDelay != 8*time.Second {
+		t.Errorf("History()[0] = %+v, want first tick %v and delay 8s", history[0], first)
 	}
 
-	if !history[1].Start.Equal(first.Add(time.Minute)) || history[1].MaxDelay != 0 {
-		t.Errorf("History()[1] = %+v, want start %v and no delay", history[1], first.Add(time.Minute))
+	wantFirstTick := first.Add(time.Minute + time.Second)
+	if !history[1].FirstTick.Equal(wantFirstTick) || history[1].MaxDelay != 0 {
+		t.Errorf("History()[1] = %+v, want first tick %v and no delay", history[1], wantFirstTick)
 	}
 
-	// 10:02:00 is in the minute starting at 10:01:30: the delay of 10:01:29
-	// is out of it.
-	if got := h.maxDelaySince(t0.Add(2*time.Minute), now); got != 0 {
-		t.Errorf("maxDelaySince(10:02:00) = %v, want 0", got)
+	tests := []struct {
+		name  string
+		since time.Time
+		want  time.Duration
+	}{
+		{name: "since the end of the first minute", since: first.Add(time.Minute - time.Second), want: 8 * time.Second},
+		// 10:02:00 is in the minute starting at 10:01:30.
+		{name: "since the second minute", since: t0.Add(2 * time.Minute), want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := h.maxDelaySince(tt.since, now); got != tt.want {
+				t.Errorf("maxDelaySince(%v) = %v, want %v", tt.since, got, tt.want)
+			}
+		})
 	}
 }
 
-// TestBucketStartIsMonotonic checks that the bucket start keeps the monotonic
+// TestBucketKeepsMonotonic checks that the end of a minute keeps the monotonic
 // clock reading of time.Now, so MaxDelaySince isn't affected by a change of the
 // wall clock.
-func TestBucketStartIsMonotonic(t *testing.T) {
+func TestBucketKeepsMonotonic(t *testing.T) {
 	h := New()
 
 	start := time.Now()
 	h.record(start)
 	h.record(start.Add(2 * time.Minute))
 
-	for i, bucket := range h.History() {
+	for i := range h.count {
+		bucket := h.buckets[(h.oldest+i)%historySize]
+
 		// time.Time.String shows the monotonic clock reading as "m=±<value>".
-		if !strings.Contains(bucket.Start.String(), " m=") {
-			t.Errorf("History()[%d].Start = %s, want a monotonic clock reading", i, bucket.Start)
+		if !strings.Contains(bucket.end.String(), " m=") {
+			t.Errorf("bucket %d ends at %s, want a monotonic clock reading", i, bucket.end)
 		}
 	}
 }
@@ -164,8 +181,8 @@ func TestLateTick(t *testing.T) {
 	}
 
 	gapBucket := history[6]
-	if !gapBucket.Start.Equal(afterGap.Truncate(time.Minute)) || gapBucket.MaxDelay != wantDelay {
-		t.Errorf("History()[6] = %+v, want start %v and delay %v", gapBucket, afterGap.Truncate(time.Minute), wantDelay)
+	if !gapBucket.FirstTick.Equal(afterGap) || gapBucket.MaxDelay != wantDelay {
+		t.Errorf("History()[6] = %+v, want first tick %v and delay %v", gapBucket, afterGap, wantDelay)
 	}
 }
 
@@ -175,8 +192,8 @@ func TestOngoingDelay(t *testing.T) {
 	last := tickUntil(h, t0, t0.Add(5*time.Minute))
 	h.record(last)
 
-	// No tick for 2 minutes: the tick due one second after the last one is
-	// late by 2 minutes minus one second.
+	// No tick for 2 minutes: the tick due one tick interval after the last
+	// one is late by 2 minutes minus the tick interval.
 	now := last.Add(2 * time.Minute)
 	want := 2*time.Minute - tickInterval
 
@@ -190,9 +207,9 @@ func TestHistoryWraps(t *testing.T) {
 
 	// A 30 s delay at 10:00, then 4 hours of regular ticks.
 	h.record(t0)
-	h.record(t0.Add(31 * time.Second))
+	h.record(t0.Add(30*time.Second + tickInterval))
 
-	end := tickUntil(h, t0.Add(32*time.Second), t0.Add(4*time.Hour))
+	end := tickUntil(h, t0.Add(30*time.Second+2*tickInterval), t0.Add(4*time.Hour))
 	h.record(end)
 
 	history := h.History()
@@ -201,17 +218,17 @@ func TestHistoryWraps(t *testing.T) {
 	}
 
 	wantOldest := end.Truncate(time.Minute).Add(-(historySize - 1) * time.Minute)
-	if !history[0].Start.Equal(wantOldest) {
-		t.Errorf("oldest bucket starts at %v, want %v", history[0].Start, wantOldest)
+	if !history[0].FirstTick.Equal(wantOldest) {
+		t.Errorf("oldest bucket first tick at %v, want %v", history[0].FirstTick, wantOldest)
 	}
 
-	if !history[historySize-1].Start.Equal(end.Truncate(time.Minute)) {
-		t.Errorf("newest bucket starts at %v, want %v", history[historySize-1].Start, end.Truncate(time.Minute))
+	if !history[historySize-1].FirstTick.Equal(end.Truncate(time.Minute)) {
+		t.Errorf("newest bucket first tick at %v, want %v", history[historySize-1].FirstTick, end.Truncate(time.Minute))
 	}
 
 	for i := 1; i < len(history); i++ {
-		if !history[i].Start.Equal(history[i-1].Start.Add(time.Minute)) {
-			t.Fatalf("History()[%d] starts at %v, want %v", i, history[i].Start, history[i-1].Start.Add(time.Minute))
+		if !history[i].FirstTick.Equal(history[i-1].FirstTick.Add(time.Minute)) {
+			t.Fatalf("History()[%d] first tick at %v, want %v", i, history[i].FirstTick, history[i-1].FirstTick.Add(time.Minute))
 		}
 	}
 
