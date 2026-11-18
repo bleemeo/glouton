@@ -18,6 +18,7 @@ package heartbeat
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -55,6 +56,58 @@ func TestRegularTicks(t *testing.T) {
 		wantStart := t0.Add(time.Duration(i) * time.Minute)
 		if !bucket.Start.Equal(wantStart) || bucket.MaxDelay != 0 {
 			t.Errorf("History()[%d] = %+v, want start %v and no delay", i, bucket, wantStart)
+		}
+	}
+}
+
+// TestMinutesFromFirstTick checks that minutes are counted from the first tick,
+// not aligned on the wall clock.
+func TestMinutesFromFirstTick(t *testing.T) {
+	h := New()
+
+	first := t0.Add(30 * time.Second)
+
+	// 10:00:30 to 10:01:29 is the first minute; a 10 s delay at 10:01:29.
+	now := tickUntil(h, first, first.Add(time.Minute-11*time.Second))
+	h.record(now.Add(10 * time.Second))
+
+	// 10:01:30 starts the second minute.
+	now = tickUntil(h, first.Add(time.Minute), first.Add(2*time.Minute))
+
+	history := h.History()
+	if len(history) != 2 {
+		t.Fatalf("len(History()) = %d, want 2", len(history))
+	}
+
+	if !history[0].Start.Equal(first) || history[0].MaxDelay != 10*time.Second {
+		t.Errorf("History()[0] = %+v, want start %v and delay 10s", history[0], first)
+	}
+
+	if !history[1].Start.Equal(first.Add(time.Minute)) || history[1].MaxDelay != 0 {
+		t.Errorf("History()[1] = %+v, want start %v and no delay", history[1], first.Add(time.Minute))
+	}
+
+	// 10:02:00 is in the minute starting at 10:01:30: the delay of 10:01:29
+	// is out of it.
+	if got := h.maxDelaySince(t0.Add(2*time.Minute), now); got != 0 {
+		t.Errorf("maxDelaySince(10:02:00) = %v, want 0", got)
+	}
+}
+
+// TestBucketStartIsMonotonic checks that the bucket start keeps the monotonic
+// clock reading of time.Now, so MaxDelaySince isn't affected by a change of the
+// wall clock.
+func TestBucketStartIsMonotonic(t *testing.T) {
+	h := New()
+
+	start := time.Now()
+	h.record(start)
+	h.record(start.Add(2 * time.Minute))
+
+	for i, bucket := range h.History() {
+		// time.Time.String shows the monotonic clock reading as "m=±<value>".
+		if !strings.Contains(bucket.Start.String(), " m=") {
+			t.Errorf("History()[%d].Start = %s, want a monotonic clock reading", i, bucket.Start)
 		}
 	}
 }

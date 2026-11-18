@@ -18,7 +18,8 @@
 //
 // A Heartbeat ticks every second and records, for each tick, how much later
 // than expected it ran. It keeps the maximum delay of each minute for the last
-// three hours.
+// three hours. Minutes are counted from the first tick on the monotonic clock,
+// so a change of the wall clock doesn't move them.
 // It takes no lock shared with other components and doesn't log.
 package heartbeat
 
@@ -38,17 +39,21 @@ const (
 type Bucket struct {
 	Start    time.Time
 	MaxDelay time.Duration
+
+	// index is the number of minutes between the first tick and Start.
+	index int64
 }
 
 // Heartbeat records the scheduling delays of its ticks.
 type Heartbeat struct {
 	l sync.Mutex
 
+	first    time.Time
 	previous time.Time
-	// buckets is a ring buffer: buckets[first] is the oldest bucket, count
+	// buckets is a ring buffer: buckets[oldest] is the oldest bucket, count
 	// the number of buckets used. Minutes without any tick have no bucket.
 	buckets [historySize]Bucket
-	first   int
+	oldest  int
 	count   int
 }
 
@@ -83,37 +88,43 @@ func (h *Heartbeat) record(now time.Time) {
 
 	var delay time.Duration
 
-	if !h.previous.IsZero() {
+	if h.first.IsZero() {
+		h.first = now
+	} else {
 		delay = max(now.Sub(h.previous)-tickInterval, 0)
 	}
 
 	h.previous = now
 
-	start := now.Truncate(bucketDuration)
+	index := int64(now.Sub(h.first) / bucketDuration)
 
 	if h.count > 0 {
-		last := &h.buckets[(h.first+h.count-1)%historySize]
+		last := &h.buckets[(h.oldest+h.count-1)%historySize]
 
-		if last.Start.Equal(start) {
+		if index <= last.index {
 			last.MaxDelay = max(last.MaxDelay, delay)
 
 			return
 		}
 	}
 
+	// Start keeps the monotonic clock reading of h.first.
+	bucket := Bucket{Start: h.first.Add(time.Duration(index) * bucketDuration), MaxDelay: delay, index: index}
+
 	if h.count < historySize {
-		h.buckets[(h.first+h.count)%historySize] = Bucket{Start: start, MaxDelay: delay}
+		h.buckets[(h.oldest+h.count)%historySize] = bucket
 		h.count++
 
 		return
 	}
 
-	h.buckets[h.first] = Bucket{Start: start, MaxDelay: delay}
-	h.first = (h.first + 1) % historySize
+	h.buckets[h.oldest] = bucket
+	h.oldest = (h.oldest + 1) % historySize
 }
 
 // MaxDelaySince returns the maximum delay recorded in the minutes from the one
 // containing t to now, and the delay of the tick that is late right now.
+// t must come from time.Now, for the comparison to use the monotonic clock.
 // When t is older than the history, it covers the whole history.
 func (h *Heartbeat) MaxDelaySince(t time.Time) time.Duration {
 	return h.maxDelaySince(t, time.Now())
@@ -130,7 +141,7 @@ func (h *Heartbeat) maxDelaySince(t time.Time, now time.Time) time.Duration {
 	}
 
 	for i := range h.count {
-		bucket := h.buckets[(h.first+i)%historySize]
+		bucket := h.buckets[(h.oldest+i)%historySize]
 
 		if bucket.Start.Add(bucketDuration).After(t) {
 			result = max(result, bucket.MaxDelay)
@@ -148,7 +159,7 @@ func (h *Heartbeat) History() []Bucket {
 	result := make([]Bucket, 0, h.count)
 
 	for i := range h.count {
-		result = append(result, h.buckets[(h.first+i)%historySize])
+		result = append(result, h.buckets[(h.oldest+i)%historySize])
 	}
 
 	return result
