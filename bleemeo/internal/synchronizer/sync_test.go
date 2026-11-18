@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/bleemeoapi"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncfacts"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	"github.com/bleemeo/glouton/config"
@@ -98,6 +99,22 @@ const (
 	testFalseStr                 = "false"
 )
 
+// The fact keys sent by the facts entity.
+const (
+	factAgentVersion    = "agent_version"
+	factArchitecture    = "architecture"
+	factFQDN            = syncfacts.FactFQDN
+	factGloutonPID      = syncfacts.FactGloutonPID
+	factGloutonVersion  = syncfacts.FactGloutonVersion
+	factHostname        = "hostname"
+	factInstallationFmt = "installation_format"
+	factKernel          = "kernel"
+	factOSName          = "os_name"
+	factOSPrettyName    = "os_pretty_name"
+	factPublicIP        = "public_ip"
+	factVirtual         = "virtual"
+)
+
 var (
 	errInvalidAccountID    = errors.New("invalid accountId supplied")
 	errUnexpectedOperation = errors.New("unexpected action")
@@ -129,15 +146,15 @@ func TestSync(t *testing.T) {
 	// Did we store all the metrics ?
 	syncedMetrics := helper.s.option.Cache.Metrics()
 	want := []bleemeoTypes.Metric{
-		metricFromAPI(testAgentMetric1, time.Time{}),
-		metricFromAPI(testAgentMetric2, time.Time{}),
-		metricFromAPI(testMonitorMetricPrivateProbe, time.Time{}),
-		metricFromAPI(bleemeoapi.MetricPayload{
+		bleemeoapi.MetricFromAPI(testAgentMetric1, time.Time{}),
+		bleemeoapi.MetricFromAPI(testAgentMetric2, time.Time{}),
+		bleemeoapi.MetricFromAPI(testMonitorMetricPrivateProbe, time.Time{}),
+		bleemeoapi.MetricFromAPI(bleemeoapi.MetricPayload{
 			ID:      "1",
 			AgentID: testAgent.ID,
-			Name:    agentStatusName,
+			Name:    types.AgentStatusName,
 		}, time.Time{}),
-		metricFromAPI(bleemeoapi.MetricPayload{
+		bleemeoapi.MetricFromAPI(bleemeoapi.MetricPayload{
 			ID:      "2",
 			AgentID: testAgent.ID,
 			Name:    metricCPUUsed,
@@ -259,7 +276,7 @@ func TestSyncWithSNMP(t *testing.T) {
 		{
 			ID:      "1",
 			AgentID: idAgentMain,
-			Name:    agentStatusName,
+			Name:    types.AgentStatusName,
 		},
 		{
 			ID:      "2",
@@ -327,7 +344,7 @@ func TestSyncWithSNMP(t *testing.T) {
 		{
 			ID:      "1",
 			AgentID: idAgentMain,
-			Name:    agentStatusName,
+			Name:    types.AgentStatusName,
 		},
 		{
 			ID:            "2",
@@ -455,7 +472,7 @@ func TestSyncWithSNMPDelete(t *testing.T) {
 		{
 			ID:      "1",
 			AgentID: idAgentMain,
-			Name:    agentStatusName,
+			Name:    types.AgentStatusName,
 		},
 		{
 			ID:      "2",
@@ -613,7 +630,7 @@ func TestContainerSync(t *testing.T) {
 			ID:         "1",
 			AgentID:    testAgent.ID,
 			LabelsText: "",
-			Name:       agentStatusName,
+			Name:       types.AgentStatusName,
 		},
 		{
 			ID:          "2",
@@ -663,7 +680,7 @@ func TestContainerSync(t *testing.T) {
 			ID:         "1",
 			AgentID:    testAgent.ID,
 			LabelsText: "",
-			Name:       agentStatusName,
+			Name:       types.AgentStatusName,
 		},
 		{
 			ID:            "2",
@@ -727,7 +744,7 @@ func TestContainerSync(t *testing.T) {
 			ID:         "1",
 			AgentID:    testAgent.ID,
 			LabelsText: "",
-			Name:       agentStatusName,
+			Name:       types.AgentStatusName,
 		},
 		{
 			ID:          "2",
@@ -1075,7 +1092,7 @@ func TestBleemeoPlan(t *testing.T) { //nolint:maintidx
 				{
 					ID:      idAny,
 					AgentID: idAgentMain,
-					Name:    agentStatusName,
+					Name:    types.AgentStatusName,
 				},
 				{
 					ID:      idAny,
