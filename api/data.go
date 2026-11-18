@@ -17,6 +17,7 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"maps"
 	"math"
@@ -417,6 +418,8 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 	metricItems := serviceMetricItems(allMetrics)
 
 	services, _ := d.api.Discovery.GetLatestDiscovery()
+	sortServices(services)
+
 	servicesRes := []render.Renderer{}
 
 	for _, service := range services {
@@ -455,6 +458,14 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logger.V(2).Printf("Can not render error: %v", err)
 	}
+}
+
+// sortServices sorts services by name then instance. The discovery returns them in
+// map order, which would change the order shown in the web UI on every refresh.
+func sortServices(services []discovery.Service) {
+	slices.SortFunc(services, func(a, b discovery.Service) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Instance, b.Instance))
+	})
 }
 
 // serviceFromDiscovery converts a discovered service to its API model, without its status.

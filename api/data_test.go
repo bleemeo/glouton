@@ -421,3 +421,36 @@ func TestServiceMetricItems(t *testing.T) {
 		t.Errorf("serviceMetricItems() mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// TestSortServices checks that services are sorted by name then instance: the discovery
+// returns them in map order, which reordered the web UI's service list on every refresh.
+func TestSortServices(t *testing.T) {
+	t.Parallel()
+
+	services := []discovery.Service{
+		{Name: "redis", Instance: "redis-session"},
+		{Name: "nginx"},
+		{Name: "redis", Instance: "redis-cache"},
+		{Name: "apache"},
+		{Name: "redis"},
+	}
+
+	sortServices(services)
+
+	got := make([]discovery.NameInstance, 0, len(services))
+	for _, s := range services {
+		got = append(got, discovery.NameInstance{Name: s.Name, Instance: s.Instance})
+	}
+
+	want := []discovery.NameInstance{
+		{Name: "apache"},
+		{Name: "nginx"},
+		{Name: "redis"},
+		{Name: "redis", Instance: "redis-cache"},
+		{Name: "redis", Instance: "redis-session"},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("sortServices() mismatch (-want +got):\n%s", diff)
+	}
+}
