@@ -93,7 +93,7 @@ func TestWatchdogDecide(t *testing.T) {
 			name:           "stale and starved, first run",
 			healthCheckAge: 16 * time.Minute,
 			maxDelay:       starvationThreshold,
-			wantAction:     watchdogStarved,
+			wantAction:     watchdogFailing,
 			wantCount:      1,
 		},
 		{
@@ -116,7 +116,7 @@ func TestWatchdogDecide(t *testing.T) {
 			name:           "first run after a freeze longer than the max wait",
 			healthCheckAge: watchdogStarvedMaxWait + 30*time.Minute,
 			maxDelay:       watchdogStarvedMaxWait + 30*time.Minute,
-			wantAction:     watchdogStarved,
+			wantAction:     watchdogFailing,
 			wantCount:      1,
 		},
 		{
@@ -124,7 +124,7 @@ func TestWatchdogDecide(t *testing.T) {
 			healthCheckAge: watchdogStarvedMaxWait + 32*time.Minute,
 			maxDelay:       watchdogStarvedMaxWait + 30*time.Minute,
 			failingCount:   2,
-			wantAction:     watchdogStarved,
+			wantAction:     watchdogFailing,
 			wantCount:      3,
 		},
 		{
@@ -148,4 +148,98 @@ func TestWatchdogDecide(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStarvationWindowStart(t *testing.T) {
+	now := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name            string
+		lastHealthCheck time.Time
+		want            time.Time
+	}{
+		{name: "recent health check", lastHealthCheck: now.Add(-5 * time.Minute), want: now.Add(-5 * time.Minute)},
+		{name: "old health check", lastHealthCheck: now.Add(-time.Hour), want: now.Add(-watchdogStaleDelay)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := starvationWindowStart(now, tt.lastHealthCheck); !got.Equal(tt.want) {
+				t.Errorf("starvationWindowStart() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// runCheck runs state.check and returns the exit code it called exit with
+// (-1 if not called) and the value it panicked with (nil if it didn't).
+func runCheck(state *watchdogState, in watchdogInput) (exitCode int, panicValue any) {
+	exitCode = -1
+
+	defer func() {
+		panicValue = recover()
+	}()
+
+	state.check(in, func(code int) { exitCode = code })
+
+	return exitCode, panicValue
+}
+
+func TestWatchdogCheck(t *testing.T) {
+	stuck := func(age time.Duration, maxDelay time.Duration) watchdogInput {
+		return watchdogInput{
+			healthCheckAge:  age,
+			lastHealthCheck: time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC),
+			stepName:        "gatherer registry",
+			stepSince:       time.Date(2026, 11, 18, 10, 1, 0, 0, time.UTC),
+			maxDelay:        maxDelay,
+		}
+	}
+
+	t.Run("crash", func(t *testing.T) {
+		state := watchdogState{failingCount: watchdogMaxFailingCount}
+
+		exitCode, panicValue := runCheck(&state, stuck(20*time.Minute, 0))
+		if exitCode != -1 {
+			t.Errorf("exit called with %d, want no exit", exitCode)
+		}
+
+		if panicValue != healthCheckStuckMessage("gatherer registry") {
+			t.Errorf("panic value = %v, want %q", panicValue, healthCheckStuckMessage("gatherer registry"))
+		}
+	})
+
+	t.Run("restart", func(t *testing.T) {
+		state := watchdogState{failingCount: watchdogMaxFailingCount}
+
+		exitCode, panicValue := runCheck(&state, stuck(watchdogStarvedMaxWait+time.Minute, time.Minute))
+		if exitCode != 1 || panicValue != nil {
+			t.Errorf("exit code = %d, panic value = %v, want exit 1 and no panic", exitCode, panicValue)
+		}
+	})
+
+	t.Run("starved then healthy", func(t *testing.T) {
+		state := watchdogState{}
+
+		// Three failing runs, then the wait: no exit, no panic.
+		for i := range watchdogMaxFailingCount + 2 {
+			exitCode, panicValue := runCheck(&state, stuck(16*time.Minute+time.Duration(i)*time.Minute, time.Minute))
+			if exitCode != -1 || panicValue != nil {
+				t.Fatalf("run %d: exit code = %d, panic value = %v, want neither", i, exitCode, panicValue)
+			}
+
+			wantLogged := i >= watchdogMaxFailingCount
+			if state.starvedLogged != wantLogged {
+				t.Errorf("run %d: starvedLogged = %v, want %v", i, state.starvedLogged, wantLogged)
+			}
+		}
+
+		if _, panicValue := runCheck(&state, stuck(time.Minute, time.Minute)); panicValue != nil {
+			t.Fatalf("panic value = %v, want no panic", panicValue)
+		}
+
+		if state != (watchdogState{}) {
+			t.Errorf("state after a healthy run = %+v, want reset", state)
+		}
+	})
 }

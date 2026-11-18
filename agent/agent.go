@@ -1798,10 +1798,7 @@ func (a *agent) watchdog(ctx context.Context) error {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 
-	var (
-		failingCount  int
-		starvedLogged bool
-	)
+	var state watchdogState
 
 	for {
 		select {
@@ -1825,68 +1822,18 @@ func (a *agent) watchdog(ctx context.Context) error {
 		a.l.Unlock()
 
 		stepName, stepSince := a.currentHealthCheckStep()
-		maxDelay := a.heartbeat.MaxDelaySince(lastHealthCheck)
 
-		var action watchdogAction
-
-		action, failingCount = watchdogDecide(time.Since(lastHealthCheck), maxDelay, failingCount)
-
-		switch action {
-		case watchdogHealthy:
-			starvedLogged = false
-		case watchdogFailing:
-			logger.V(2).Printf(
-				"Healthcheck are no longer running. Last run was at %s, step %q since %s",
-				lastHealthCheck.Format(time.RFC3339), stepName, stepSince.Format(time.RFC3339),
-			)
-		case watchdogStarved:
-			msg := fmt.Sprintf(
-				"Healthcheck are no longer running. Last run was at %s, step %q since %s. "+
-					"Glouton was starved of CPU since then (scheduling delay up to %s), the host seems overloaded: "+
-					"Glouton restarts if the health check doesn't run for %s",
-				lastHealthCheck.Format(time.RFC3339), stepName, stepSince.Format(time.RFC3339),
-				maxDelay.Round(time.Second), watchdogStarvedMaxWait,
-			)
-
-			if starvedLogged {
-				logger.V(2).Printf("%s", msg)
-			} else {
-				logger.Printf("%s", msg)
-
-				starvedLogged = true
-			}
-		case watchdogCrash:
-			logger.Printf(
-				"Healthcheck are no longer running. Last run was at %s, step %q since %s",
-				lastHealthCheck.Format(time.RFC3339), stepName, stepSince.Format(time.RFC3339),
-			)
-			logGoroutines()
-			logger.Printf("Glouton seems unhealthy, killing myself")
-			panic(healthCheckStuckMessage(stepName, stepSince))
-		case watchdogRestart:
-			logger.Printf(
-				"Healthcheck are no longer running. Last run was at %s, step %q since %s. "+
-					"Glouton was starved of CPU since then (scheduling delay up to %s), the host seems overloaded",
-				lastHealthCheck.Format(time.RFC3339), stepName, stepSince.Format(time.RFC3339),
-				maxDelay.Round(time.Second),
-			)
-			logGoroutines()
-			// An exit without panic leaves no crash report; the service
-			// manager restarts Glouton.
-			logger.Printf("Glouton seems unhealthy on an overloaded host, restarting")
-			os.Exit(1) //nolint:gocritic // The process exits: stopping the ticker is useless.
-		}
+		state.check(
+			watchdogInput{
+				healthCheckAge:  now.Sub(lastHealthCheck),
+				lastHealthCheck: lastHealthCheck,
+				stepName:        stepName,
+				stepSince:       stepSince,
+				maxDelay:        a.heartbeat.MaxDelaySince(starvationWindowStart(now, lastHealthCheck)),
+			},
+			os.Exit,
+		)
 	}
-}
-
-// logGoroutines logs the stack of all goroutines.
-func logGoroutines() {
-	// We don't know how big the buffer needs to be to collect
-	// all the goroutines. Use 2MB buffer which hopefully is enough
-	buffer := make([]byte, 1<<21)
-
-	n := runtime.Stack(buffer, true)
-	logger.Printf("%s", string(buffer[:n]))
 }
 
 func (a *agent) healthCheck(ctx context.Context) error {
@@ -1902,15 +1849,6 @@ func (a *agent) healthCheck(ctx context.Context) error {
 
 		a.runHealthCheck(ctx)
 	}
-}
-
-// healthCheckStuckMessage returns the message of the watchdog panic.
-func healthCheckStuckMessage(stepName string, stepSince time.Time) string {
-	return fmt.Sprintf(
-		"Glouton seems unhealthy (health check is no longer running, stuck in step %q since %s), killing myself",
-		stepName,
-		stepSince.Format(time.RFC3339),
-	)
 }
 
 // healthCheckStep is the step the health check is running and when it started.

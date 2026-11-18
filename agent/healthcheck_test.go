@@ -22,10 +22,8 @@ import (
 )
 
 func TestHealthCheckStuckMessage(t *testing.T) {
-	since := time.Date(2026, 11, 18, 10, 2, 3, 0, time.UTC)
-
-	got := healthCheckStuckMessage("gatherer registry", since)
-	want := `Glouton seems unhealthy (health check is no longer running, stuck in step "gatherer registry" since 2026-11-18T10:02:03Z), killing myself`
+	got := healthCheckStuckMessage("gatherer registry")
+	want := `Glouton seems unhealthy (health check is no longer running, stuck in step "gatherer registry"), killing myself`
 
 	if got != want {
 		t.Errorf("healthCheckStuckMessage() = %q, want %q", got, want)
