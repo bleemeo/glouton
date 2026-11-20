@@ -1025,8 +1025,8 @@ func (s *Synchronizer) GetToken(ctx context.Context) (string, error) {
 
 	disabledUntil, disableReason := s.getDisabledUntil()
 	if disableReason == bleemeoTypes.DisableAuthenticationError && s.now().Before(disabledUntil) {
-		// The MQTT health check logs this error, so it tells until when MQTT can't connect.
-		return "", fmt.Errorf("%w until %s: %s", ErrBleemeoDisabled, disabledUntil.Format(time.RFC3339), disableReason.String())
+		// MQTT doesn't try to connect again before disabledUntil when it gets this error.
+		return "", &bleemeoTypes.DisabledError{Until: disabledUntil, Reason: disableReason}
 	}
 
 	// This method is called by the MQTT client, so it doesn't run on the

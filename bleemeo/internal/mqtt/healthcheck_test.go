@@ -19,11 +19,13 @@ package mqtt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	"github.com/bleemeo/glouton/mqtt/client"
 	"github.com/bleemeo/glouton/types"
 
@@ -31,12 +33,17 @@ import (
 )
 
 var (
-	errTokenRefused = errors.New("unable to get OAuth token: bleemeo connector is disabled until 2026-11-13T22:14:13Z: authentication error with Bleemeo API")
-	errLost         = errors.New("EOF")
+	errTokenRefused = fmt.Errorf("unable to get OAuth token: %w", &bleemeoTypes.DisabledError{
+		Until:  time.Date(2026, 11, 13, 22, 14, 13, 0, time.UTC),
+		Reason: bleemeoTypes.DisableAuthenticationError,
+	})
+	errLost = errors.New("EOF")
 )
 
 func TestDisconnectedMessage(t *testing.T) {
 	t.Parallel()
+
+	const notEstablished = "Bleemeo connection (MQTT) is not established: "
 
 	now := time.Date(2026, 11, 9, 8, 30, 0, 0, time.UTC)
 
@@ -48,7 +55,7 @@ func TestDisconnectedMessage(t *testing.T) {
 	}{
 		{
 			name: "never tried",
-			want: "no attempt to connect yet; next attempt soon",
+			want: notEstablished + "no attempt to connect yet; next attempt soon",
 		},
 		{
 			name: "last attempt failed",
@@ -57,19 +64,31 @@ func TestDisconnectedMessage(t *testing.T) {
 				LastAttemptErr: errTokenRefused,
 				NextAttemptAt:  now.Add(7 * time.Minute),
 			},
-			want: "last attempt to connect at 2026-11-09T08:27:00Z (3m0s ago) failed: " + errTokenRefused.Error() +
+			want: notEstablished + "last attempt to connect at 2026-11-09T08:27:00Z (3m0s ago) failed: " + errTokenRefused.Error() +
 				"; next attempt at 2026-11-09T08:37:00Z (in 7m0s)",
 		},
 		{
 			name: "disabled after the next attempt date",
 			status: types.MQTTConnectionStatus{
 				LastAttemptAt:  now.Add(-time.Minute),
-				LastAttemptErr: errTokenRefused,
+				LastAttemptErr: errLost,
 				NextAttemptAt:  now.Add(time.Minute),
 				DisabledUntil:  now.Add(5 * time.Minute),
 			},
-			want: "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: " + errTokenRefused.Error() +
+			want: notEstablished + "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: EOF" +
 				"; connection is disabled, next attempt at 2026-11-09T08:35:00Z (in 5m0s)",
+		},
+		{
+			name: "connector disabled",
+			status: types.MQTTConnectionStatus{
+				LastAttemptAt:  now.Add(-time.Minute),
+				LastAttemptErr: errTokenRefused,
+				NextAttemptAt:  now.Add(9 * time.Minute),
+				DisabledUntil:  time.Date(2026, 11, 13, 22, 14, 13, 0, time.UTC),
+			},
+			failedPointsCount: maxPendingPoints,
+			want: "Bleemeo connection (MQTT) is disabled until 2026-11-13T22:14:13Z (in 109h44m) due to 'authentication error with Bleemeo API'. " +
+				"100000 points are waiting to be sent",
 		},
 		{
 			name: "disable over before the next attempt",
@@ -79,7 +98,7 @@ func TestDisconnectedMessage(t *testing.T) {
 				NextAttemptAt:  now.Add(9 * time.Minute),
 				DisabledUntil:  now.Add(time.Minute),
 			},
-			want: "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: " + errTokenRefused.Error() +
+			want: notEstablished + "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: " + errTokenRefused.Error() +
 				"; next attempt at 2026-11-09T08:39:00Z (in 9m0s)",
 		},
 		{
@@ -90,7 +109,7 @@ func TestDisconnectedMessage(t *testing.T) {
 				ConnectionLostErr: errLost,
 				NextAttemptAt:     now.Add(5 * time.Second),
 			},
-			want: "connection lost at 2026-11-09T08:29:50Z (10s ago): EOF; next attempt at 2026-11-09T08:30:05Z (in 5s)",
+			want: notEstablished + "connection lost at 2026-11-09T08:29:50Z (10s ago): EOF; next attempt at 2026-11-09T08:30:05Z (in 5s)",
 		},
 		{
 			name: "attempt in progress after a failure",
@@ -99,14 +118,14 @@ func TestDisconnectedMessage(t *testing.T) {
 				LastAttemptErr:    errLost,
 				AttemptInProgress: true,
 			},
-			want: "last attempt to connect at 2026-11-09T08:20:00Z (10m0s ago) failed: EOF; an attempt to connect is in progress",
+			want: notEstablished + "last attempt to connect at 2026-11-09T08:20:00Z (10m0s ago) failed: EOF; an attempt to connect is in progress",
 		},
 		{
 			name: "closed by Glouton",
 			status: types.MQTTConnectionStatus{
 				LastAttemptAt: now.Add(-time.Hour),
 			},
-			want: "connection established at 2026-11-09T07:30:00Z (1h0m0s ago) was closed by Glouton; next attempt soon",
+			want: notEstablished + "connection established at 2026-11-09T07:30:00Z (1h0m ago) was closed by Glouton; next attempt soon",
 		},
 		{
 			name: "points waiting",
@@ -116,8 +135,8 @@ func TestDisconnectedMessage(t *testing.T) {
 				NextAttemptAt:  now.Add(time.Minute),
 			},
 			failedPointsCount: 2000,
-			want: "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: EOF; next attempt at 2026-11-09T08:31:00Z (in 1m0s). " +
-				"2000 points are waiting to be sent to the Bleemeo Cloud platform",
+			want: notEstablished + "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: EOF; next attempt at 2026-11-09T08:31:00Z (in 1m0s). " +
+				"2000 points are waiting to be sent",
 		},
 		{
 			name: "points dropped",
@@ -127,8 +146,8 @@ func TestDisconnectedMessage(t *testing.T) {
 				NextAttemptAt:  now.Add(time.Minute),
 			},
 			failedPointsCount: maxPendingPoints,
-			want: "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: EOF; next attempt at 2026-11-09T08:31:00Z (in 1m0s). " +
-				"100000 points are waiting to be sent to the Bleemeo Cloud platform. Older points are being dropped",
+			want: notEstablished + "last attempt to connect at 2026-11-09T08:29:00Z (1m0s ago) failed: EOF; next attempt at 2026-11-09T08:31:00Z (in 1m0s). " +
+				"100000 points are waiting to be sent",
 		},
 	}
 
@@ -360,4 +379,129 @@ func TestDisconnectedLogsDuringLongOutage(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestGetTokenDisablesMQTT checks MQTT doesn't try to connect while the connector refuses to give a token.
+func TestGetTokenDisablesMQTT(t *testing.T) {
+	t.Parallel()
+
+	until := time.Now().Add(5 * 24 * time.Hour)
+
+	tests := []struct {
+		name string
+		err  error
+		want time.Time
+	}{
+		{
+			name: "connector disabled",
+			err:  &bleemeoTypes.DisabledError{Until: until, Reason: bleemeoTypes.DisableAuthenticationError},
+			want: until,
+		},
+		{
+			name: "other error",
+			err:  errLost,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := mockClient(t)
+			c.opts.GetToken = func(context.Context) (string, error) { return "", tt.err }
+
+			if _, err := c.getToken(t.Context()); !errors.Is(err, tt.err) {
+				t.Errorf("getToken() error = %v, want %v", err, tt.err)
+			}
+
+			if got := c.mqtt.DisabledUntil(); !got.Equal(tt.want) {
+				t.Errorf("MQTT disabled until %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestConnectorDisabledLogs replays a connector disabled for days: MQTT must make
+// a single attempt, and the health check must tell when the connector is enabled again.
+func TestConnectorDisabledLogs(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		t.Helper()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		const disable = 5 * 24 * time.Hour
+
+		until := time.Now().Add(disable)
+		attempts := 0
+
+		c := &Client{
+			opts: Option{
+				GetToken: func(context.Context) (string, error) {
+					attempts++
+
+					return "", &bleemeoTypes.DisabledError{Until: until, Reason: bleemeoTypes.DisableAuthenticationError}
+				},
+			},
+		}
+
+		reloadState := client.NewReloadState()
+		mqttClient := client.New(client.Options{
+			OptionsFunc: func(ctx context.Context) (*paho.ClientOptions, error) {
+				_, err := c.getToken(ctx)
+
+				return nil, err
+			},
+			ReloadState: reloadState,
+			ID:          "Bleemeo",
+		})
+		c.mqtt = mqttClient
+
+		done := make(chan struct{})
+
+		go func() {
+			mqttClient.Run(ctx)
+			close(done)
+		}()
+
+		time.Sleep(disable - time.Hour)
+		synctest.Wait()
+
+		got := disconnectedMessage(mqttClient.ConnectionStatus(), 0, time.Now())
+
+		cancel()
+		<-done
+		reloadState.Close()
+
+		if attempts != 1 {
+			t.Errorf("MQTT made %d attempts to connect while the connector is disabled, want 1", attempts)
+		}
+
+		want := "Bleemeo connection (MQTT) is disabled until " + until.Format(time.RFC3339) +
+			" (in 1h0m) due to 'authentication error with Bleemeo API'"
+		if got != want {
+			t.Errorf("disconnectedMessage() =\n%s\nwant\n%s", got, want)
+		}
+	})
+}
+
+func TestFormatDuration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{d: 0, want: "0s"},
+		{d: 9*time.Minute + 51*time.Second + 400*time.Millisecond, want: "9m51s"},
+		{d: time.Hour, want: "1h0m"},
+		{d: 118*time.Hour + 30*time.Minute + 53*time.Second, want: "118h31m"},
+	}
+
+	for _, tt := range tests {
+		if got := formatDuration(tt.d); got != tt.want {
+			t.Errorf("formatDuration(%v) = %s, want %s", tt.d, got, tt.want)
+		}
+	}
 }

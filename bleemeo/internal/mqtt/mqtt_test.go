@@ -99,8 +99,9 @@ func TestFailedPointsCache(t *testing.T) {
 type mockMQTTClient struct {
 	publishedPoints []metricPayload
 	// disconnected and status are what the health check sees of the connection.
-	disconnected bool
-	status       types.MQTTConnectionStatus
+	disconnected  bool
+	status        types.MQTTConnectionStatus
+	disabledUntil time.Time
 }
 
 func (m *mockMQTTClient) PublishAsJSON(topic string, payload any, retry bool) error {
@@ -132,9 +133,9 @@ func (m *mockMQTTClient) IsConnectionOpen() bool { return !m.disconnected }
 func (*mockMQTTClient) DiagnosticArchive(context.Context, types.ArchiveWriter) error {
 	return nil
 }
-func (*mockMQTTClient) LastReport() time.Time    { return time.Now() }
-func (*mockMQTTClient) Disable(time.Time)        {}
-func (*mockMQTTClient) DisabledUntil() time.Time { return time.Time{} }
+func (*mockMQTTClient) LastReport() time.Time      { return time.Now() }
+func (m *mockMQTTClient) Disable(until time.Time)  { m.disabledUntil = until }
+func (m *mockMQTTClient) DisabledUntil() time.Time { return m.disabledUntil }
 func (m *mockMQTTClient) ConnectionStatus() types.MQTTConnectionStatus {
 	return m.status
 }

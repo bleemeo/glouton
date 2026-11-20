@@ -117,3 +117,43 @@ func TestConnectionStatusRecordsAttempts(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+func TestRetryDelay(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 11, 20, 10, 34, 21, 0, time.UTC)
+	nextAttemptAt := now.Add(40 * time.Second)
+
+	tests := []struct {
+		name          string
+		disabledUntil time.Time
+		want          time.Duration
+	}{
+		{
+			name: "not disabled",
+			want: 40 * time.Second,
+		},
+		{
+			name:          "disable over before the next attempt",
+			disabledUntil: now.Add(10 * time.Second),
+			want:          40 * time.Second,
+		},
+		{
+			name:          "disabled after the next attempt",
+			disabledUntil: now.Add(4*time.Hour + 29*time.Minute),
+			want:          4*time.Hour + 29*time.Minute,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &Client{disabledUntil: tt.disabledUntil}
+
+			if got := c.retryDelay(nextAttemptAt.Add(-300*time.Millisecond), now); got != tt.want {
+				t.Errorf("retryDelay() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

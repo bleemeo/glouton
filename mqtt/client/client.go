@@ -283,6 +283,19 @@ func (c *Client) attemptFinished(startedAt time.Time, err error, nextAttemptAt t
 	}
 }
 
+// retryDelay returns the delay from now until the next attempt to connect: nextAttemptAt,
+// or the end of the disable when it's later. It's rounded to the second.
+func (c *Client) retryDelay(nextAttemptAt time.Time, now time.Time) time.Duration {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	if c.disabledUntil.After(nextAttemptAt) {
+		nextAttemptAt = c.disabledUntil
+	}
+
+	return nextAttemptAt.Sub(now).Round(time.Second)
+}
+
 // setNextAttempt records when the next attempt to connect may start.
 func (c *Client) setNextAttempt(nextAttemptAt time.Time) {
 	c.l.Lock()
@@ -367,7 +380,7 @@ mainLoop:
 				if err != nil {
 					c.attemptFinished(attemptAt, err, attemptAt.Add(currentConnectDelay))
 
-					delay := currentConnectDelay - time.Since(attemptAt)
+					delay := c.retryDelay(attemptAt.Add(currentConnectDelay), time.Now())
 					logger.V(1).Printf("Unable to connect to %s MQTT (retry in %v): %v", c.opts.ID, delay, err)
 
 					continue
@@ -401,7 +414,7 @@ mainLoop:
 
 					c.attemptFinished(attemptAt, err, attemptAt.Add(currentConnectDelay))
 
-					delay := currentConnectDelay - time.Since(attemptAt)
+					delay := c.retryDelay(attemptAt.Add(currentConnectDelay), time.Now())
 
 					logger.V(1).Printf("Unable to connect to %s MQTT (retry in %v): %v", c.opts.ID, delay, err)
 
