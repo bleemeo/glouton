@@ -62,9 +62,9 @@ const (
 
 // The causes of a refused gather, which the driver's errors don't tell.
 var (
-	errCredentialsRefused = errors.New("MongoDB refused the username and password of the service's configuration")
+	errCredentialsRefused = errors.New("MongoDB refused the service's username and password")
 	errAuthRequired       = errors.New("MongoDB requires authentication: set username and password in the service's configuration")
-	errMissingRole        = errors.New("the MongoDB user of the service's configuration lacks the clusterMonitor role")
+	errMissingRole        = errors.New("the service's MongoDB user lacks the clusterMonitor role")
 	errArbiter            = errors.New("this mongod is a replica set arbiter: arbiters hold no data and can't be monitored when authentication is enabled")
 )
 
