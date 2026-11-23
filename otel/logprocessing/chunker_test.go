@@ -607,3 +607,140 @@ func TestChunkerSpecialCases(t *testing.T) { //nolint: maintidx
 		}
 	})
 }
+
+// makeNestedLogs returns logs whose resources hold the given number of records per scope.
+// Each record body names its resource, scope and index.
+func makeNestedLogs(recordsPerScope [][]int) plog.Logs {
+	logs := plog.NewLogs()
+
+	for resIdx, scopes := range recordsPerScope {
+		resourceLogs := logs.ResourceLogs().AppendEmpty()
+		resourceLogs.Resource().Attributes().PutStr(testAttrServiceName, fmt.Sprintf("srv-%d", resIdx))
+
+		for scopeIdx, recordCount := range scopes {
+			scopeLogs := resourceLogs.ScopeLogs().AppendEmpty()
+			scopeLogs.Scope().SetName(fmt.Sprintf("scope-%d", scopeIdx))
+
+			for i := range recordCount {
+				record := scopeLogs.LogRecords().AppendEmpty()
+				record.Body().SetStr(fmt.Sprintf("srv-%d/scope-%d/%d", resIdx, scopeIdx, i))
+				record.Attributes().PutStr(testFieldKey, testFieldValue)
+			}
+		}
+	}
+
+	return logs
+}
+
+// flattenLogs returns "resource|scope|body" for each record of logs, in order.
+func flattenLogs(logs plog.Logs) []string {
+	var records []string
+
+	for _, resourceLogs := range logs.ResourceLogs().All() {
+		srv, _ := resourceLogs.Resource().Attributes().Get(testAttrServiceName)
+
+		for _, scopeLogs := range resourceLogs.ScopeLogs().All() {
+			for _, record := range scopeLogs.LogRecords().All() {
+				records = append(records, srv.Str()+"|"+scopeLogs.Scope().Name()+"|"+record.Body().Str())
+			}
+		}
+	}
+
+	return records
+}
+
+func TestChunkerKeepsRecords(t *testing.T) {
+	t.Parallel()
+
+	recordsPerScope := [][]int{
+		{3, 0, 5},
+		{},
+		{7},
+		{0},
+		{1, 2},
+		{20},
+	}
+
+	want := flattenLogs(makeNestedLogs(recordsPerScope))
+
+	for maxSize := 100; maxSize <= 3000; maxSize += 50 {
+		unmarshaler := new(plog.ProtoUnmarshaler)
+
+		var got []string
+
+		chunker := logChunker{
+			maxChunkSize: maxSize,
+			pushLogsFn: func(_ context.Context, b []byte) error {
+				logs, err := unmarshaler.UnmarshalLogs(b)
+				if err != nil {
+					return err
+				}
+
+				if len(b) > maxSize && logs.LogRecordCount() > 1 {
+					t.Errorf("maxSize=%d: chunk of %d records is %d bytes", maxSize, logs.LogRecordCount(), len(b))
+				}
+
+				got = append(got, flattenLogs(logs)...)
+
+				return nil
+			},
+		}
+
+		if err := chunker.push(t.Context(), makeNestedLogs(recordsPerScope)); err != nil {
+			t.Fatal(err)
+		}
+
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("maxSize=%d: records mismatch (-want +got):\n%s", maxSize, diff)
+		}
+	}
+}
+
+func TestChunkerAllocations(t *testing.T) {
+	const (
+		resourceCount   = 64
+		recordsPerScope = 8
+		runs            = 5
+	)
+
+	recordsPerResource := make([][]int, resourceCount)
+	for i := range recordsPerResource {
+		recordsPerResource[i] = []int{recordsPerScope}
+	}
+
+	// AllocsPerRun calls the function once more than runs.
+	inputs := make([]plog.Logs, runs+1)
+	for i := range inputs {
+		inputs[i] = makeNestedLogs(recordsPerResource)
+	}
+
+	var chunks int
+
+	chunker := logChunker{
+		// Each split halves the logs, so 3 levels of splits give 8 chunks.
+		maxChunkSize: new(plog.ProtoMarshaler).LogsSize(inputs[0])/8 + 100,
+		pushLogsFn: func(context.Context, []byte) error {
+			chunks++
+
+			return nil
+		},
+	}
+
+	run := 0
+	allocs := testing.AllocsPerRun(runs, func() {
+		if err := chunker.push(t.Context(), inputs[run]); err != nil {
+			t.Fatal(err)
+		}
+
+		run++
+	})
+
+	if chunks/(runs+1) != 8 {
+		t.Fatalf("Expected 8 chunks per push, got %d", chunks/(runs+1))
+	}
+
+	// Copying each record at each of the 3 split levels makes several allocations per record.
+	if recordCount := resourceCount * recordsPerScope; allocs > float64(recordCount) {
+		t.Errorf("push made %.0f allocations for %d records, want at most %d", allocs, recordCount, recordCount)
+	}
+}

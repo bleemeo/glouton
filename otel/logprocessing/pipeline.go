@@ -143,7 +143,7 @@ func makePipeline(
 }
 
 // init setups and start the pipeline components.
-func (p *pipelineContext) init(
+func (p *pipelineContext) init( //nolint:maintidx
 	ctx context.Context,
 	cfg config.OpenTelemetry,
 	facter Facter,
@@ -183,6 +183,8 @@ func (p *pipelineContext) init(
 
 			return nil
 		},
+		// The chunker moves the records out of the logs it pushes.
+		exporterhelper.WithCapabilities(consumer.Capabilities{MutatesData: true}),
 	)
 	if err != nil {
 		return fmt.Errorf("setup exporter: %w", err)
