@@ -17,6 +17,7 @@
 package collector
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -360,11 +361,14 @@ func (sa *shallowAcc) AddError(err error) {
 	sa.errs = append(sa.errs, err)
 }
 
-func (sa *shallowAcc) Errors() []error {
+func (sa *shallowAcc) TakeErrors() []error {
 	sa.l.Lock()
 	defer sa.l.Unlock()
 
-	return sa.errs
+	errs := sa.errs
+	sa.errs = nil
+
+	return errs
 }
 
 func (sa *shallowAcc) WithTracking(int) telegraf.TrackingAccumulator { return nil }
@@ -838,6 +842,42 @@ func TestErrorHandling(t *testing.T) {
 		}
 	}
 }
+
+// TestErrorsOfEachGather ensures RunGather only returns the errors of its own gather.
+func TestErrorsOfEachGather(t *testing.T) {
+	t.Parallel()
+
+	acc := &inputs.Accumulator{Pusher: noopPusher{}}
+	c := New(acc, gate.New(0))
+
+	var gatherCount int
+
+	input := inputFunc(func(acc telegraf.Accumulator) error {
+		gatherCount++
+
+		if gatherCount == 1 {
+			acc.AddError(os.ErrNotExist)
+		}
+
+		return nil
+	})
+
+	if _, err := c.AddInput(input, "input"); err != nil {
+		t.Fatal("Failed to add input to collector:", err)
+	}
+
+	if err := c.RunGather(t.Context(), time.Now()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("first gather: err = %v, want %v", err, os.ErrNotExist)
+	}
+
+	if err := c.RunGather(t.Context(), time.Now()); err != nil {
+		t.Errorf("second gather: err = %v, want nil", err)
+	}
+}
+
+type noopPusher struct{}
+
+func (noopPusher) PushPoints(context.Context, []types.MetricPoint) {}
 
 // failingStartInput is a telegraf.ServiceInput whose Start() always fails. Its
 // Gather() mimics inputs that only work once started (e.g. the docker input,

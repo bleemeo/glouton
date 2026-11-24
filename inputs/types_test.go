@@ -276,3 +276,19 @@ func TestAccumulatorIgnoresNilError(t *testing.T) {
 		t.Errorf("Errors() = %v, want 1 error", errs)
 	}
 }
+
+func TestAccumulatorTakeErrors(t *testing.T) {
+	t.Parallel()
+
+	acc := &Accumulator{Pusher: &mockStore{}}
+
+	acc.AddError(errNotImplemented)
+
+	if errs := acc.TakeErrors(); len(errs) != 1 {
+		t.Errorf("first TakeErrors() = %v, want 1 error", errs)
+	}
+
+	if errs := acc.TakeErrors(); len(errs) != 0 {
+		t.Errorf("second TakeErrors() = %v, want none", errs)
+	}
+}
