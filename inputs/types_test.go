@@ -257,3 +257,22 @@ func TestStoreAccumulatorWithStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestAccumulatorIgnoresNilError(t *testing.T) {
+	t.Parallel()
+
+	acc := &Accumulator{Pusher: &mockStore{}}
+
+	acc.AddError(nil)
+	FixedTimeAccumulator{Time: time.Now(), Acc: acc}.AddError(nil)
+
+	if errs := acc.Errors(); len(errs) != 0 {
+		t.Errorf("Errors() = %v, want none", errs)
+	}
+
+	acc.AddError(errNotImplemented)
+
+	if errs := acc.Errors(); len(errs) != 1 {
+		t.Errorf("Errors() = %v, want 1 error", errs)
+	}
+}

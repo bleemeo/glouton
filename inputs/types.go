@@ -107,8 +107,12 @@ func (a *Accumulator) WithTracking(maxTracked int) telegraf.TrackingAccumulator 
 	return nil
 }
 
-// AddError add an error to the Accumulator.
+// AddError add an error to the Accumulator. A nil error is ignored.
 func (a *Accumulator) AddError(err error) {
+	if err == nil {
+		return
+	}
+
 	a.l.Lock()
 	defer a.l.Unlock()
 
