@@ -224,7 +224,6 @@ type BleemeoReloadState interface {
 
 // MQTTReloadState allows changing some event handlers at runtime.
 type MQTTReloadState interface {
-	SetMQTT(mqtt MQTTClient)
 	OnConnect(cli paho.Client)
 	ConnectChannel() <-chan paho.Client
 	OnNotification(cli paho.Client, msg paho.Message)
