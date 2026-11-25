@@ -39,6 +39,7 @@ import (
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncagent"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncapplications"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncconfig"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncconfigstatus"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/synccontainers"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncdiagnostics"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/syncfacts"
@@ -231,6 +232,7 @@ func newWithNow(option types.Option, now func() time.Time) *Synchronizer {
 		s.monitors,
 		s.metrics,
 		syncregistrationstatus.New(option, s.metrics.MetricsState, s.now),
+		syncconfigstatus.New(option, s.now),
 		syncgloutonconfig.New(option.ConfigItems),
 		s.diagnostics,
 	}

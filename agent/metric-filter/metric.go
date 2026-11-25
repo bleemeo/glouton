@@ -49,7 +49,6 @@ var (
 		"system_pending_updates",
 		"system_pending_security_updates",
 		"time_drift",
-		"agent_config_warning",
 
 		// Services metrics that are not classified as a service in common.serviceType
 

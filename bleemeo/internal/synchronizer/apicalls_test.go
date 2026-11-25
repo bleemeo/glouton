@@ -134,6 +134,7 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 		types.EntityMonitor:            types.SyncTypeForceCacheRefresh,
 		types.EntityMetric:             types.SyncTypeForceCacheRefresh,
 		types.EntityRegistrationStatus: types.SyncTypeForceCacheRefresh,
+		types.EntityConfigStatus:       types.SyncTypeForceCacheRefresh,
 		types.EntityGloutonConfig:      types.SyncTypeForceCacheRefresh,
 		types.EntityDiagnostics:        types.SyncTypeForceCacheRefresh,
 	}

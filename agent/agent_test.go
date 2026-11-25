@@ -17,7 +17,10 @@
 package agent
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -620,6 +623,72 @@ func TestGetWarningsWithReloadError(t *testing.T) {
 
 	if got := a.getWarnings(); len(got) != 1 {
 		t.Errorf("getWarnings() = %v, want only the config warning once the reload succeeded", got)
+	}
+}
+
+// TestGetWarningsIsACopy checks that removeWarning, which rewrites the warnings in place, does
+// not change what getWarnings returned: the synchronizer reads it without the lock.
+//
+//nolint:err113
+func TestGetWarningsIsACopy(t *testing.T) {
+	t.Parallel()
+
+	first := errors.New("first warning")
+	second := errors.New("second warning")
+
+	a := &agent{reloadState: reloadStateStub{}}
+	a.addWarnings(first, second)
+
+	got := a.getWarnings()
+
+	a.removeWarning(first)
+
+	if len(got) != 2 || !errors.Is(got[0], first) || !errors.Is(got[1], second) {
+		t.Errorf("getWarnings() = %v after removeWarning, want the first and second warnings", got)
+	}
+}
+
+// bufferArchive is an archive holding a single file.
+type bufferArchive struct {
+	bytes.Buffer
+}
+
+func (b *bufferArchive) Create(string) (io.Writer, error) { return &b.Buffer, nil }
+func (b *bufferArchive) CurrentFileName() string          { return "" }
+
+// TestDiagnosticConfigStatus checks that the diagnostic archive holds the configuration warnings,
+// the reload error included, with their severity.
+//
+//nolint:err113
+func TestDiagnosticConfigStatus(t *testing.T) {
+	t.Parallel()
+
+	warning := errors.New("unable to start receiver")
+	reloadError := errors.New("the configuration couldn't be loaded")
+
+	a := &agent{reloadState: reloadStateStub{reloadError: reloadError}}
+	a.addWarnings(warning)
+
+	archive := &bufferArchive{}
+	if err := a.diagnosticConfigStatus(t.Context(), archive); err != nil {
+		t.Fatal(err)
+	}
+
+	var got config.Status
+	if err := json.Unmarshal(archive.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	want := config.Status{
+		Status: config.SeverityError,
+		Issues: []config.Issue{
+			{Severity: config.SeverityError, Message: warning.Error()},
+			{Severity: config.SeverityError, Message: reloadError.Error()},
+		},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("config-status.json mismatch (-want +got):\n%s", diff)
 	}
 }
 

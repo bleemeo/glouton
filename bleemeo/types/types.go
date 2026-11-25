@@ -64,6 +64,8 @@ type GlobalOption struct {
 	LastMetricAnnotationChange     func() time.Time
 	// IsMetricAllowed returns whether a metric is allowed or not in the config files.
 	IsMetricAllowed func(lbls map[string]string) bool
+	// ConfigWarnings returns the current configuration warnings, sent as the config status.
+	ConfigWarnings func() []error
 }
 
 // MonitorManager is the interface used by Bleemeo to update the dynamic monitors list.
@@ -196,6 +198,9 @@ type GloutonAccountConfig struct {
 	// SendRegistrationStatus is true only when the account's config is the boolean true: a
 	// missing config disables the feature.
 	SendRegistrationStatus bool
+	// SendConfigStatus is true only when the account's config is the boolean true: a missing
+	// config disables the feature.
+	SendConfigStatus bool
 }
 
 type GloutonAgentConfig struct {

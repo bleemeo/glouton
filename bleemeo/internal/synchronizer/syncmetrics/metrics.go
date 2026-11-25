@@ -137,7 +137,7 @@ func newComparator() *metricComparator {
 		"io_utilization", "io_read_bytes", "io_write_bytes", "io_reads",
 		"io_writes", "net_bits_recv", "net_bits_sent", "net_packets_recv",
 		"net_packets_sent", "net_err_in", "net_err_out", "disk_used_perc",
-		"swap_used_perc", MetricCPUUsed, "mem_used_perc", "agent_config_warning", types.AgentStatusName,
+		"swap_used_perc", MetricCPUUsed, "mem_used_perc", types.AgentStatusName,
 	}
 
 	highCard := []string{

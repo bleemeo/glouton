@@ -32,6 +32,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1165,6 +1166,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			IsMetricAllowed:            a.metricFilter.IsAllowedAndNotDeniedMap,
 			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
+			ConfigWarnings:             func() []error { return a.getWarnings() },
 		})
 		if err != nil {
 			logger.Printf("unable to start Bleemeo SAAS connector: %v", err)
@@ -1320,12 +1322,11 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			ApplyDynamicRelabel: true,
 		},
 		miscAppenderMinute{
-			containerRuntime:  a.containerRuntime,
-			discovery:         a.discovery,
-			store:             a.store,
-			runner:            a.commandRunner,
-			getConfigWarnings: a.getWarnings,
-			queueSizeState:    queueState,
+			containerRuntime: a.containerRuntime,
+			discovery:        a.discovery,
+			store:            a.store,
+			runner:           a.commandRunner,
+			queueSizeState:   queueState,
 		},
 	)
 	if err != nil {
@@ -2448,6 +2449,7 @@ func (a *agent) writeDiagnosticArchive(ctx context.Context, archive types.Archiv
 		a.taskRegistry.DiagnosticArchive,
 		a.store.DiagnosticArchive,
 		a.diagnosticConfig,
+		a.diagnosticConfigStatus,
 		a.discovery.DiagnosticArchive,
 		a.diagnosticContainers,
 		a.diagnosticSNMP,
@@ -2746,6 +2748,19 @@ func (a *agent) diagnosticConfig(_ context.Context, archive types.ArchiveWriter)
 	return nil
 }
 
+// diagnosticConfigStatus writes the configuration warnings, with their severity.
+func (a *agent) diagnosticConfigStatus(_ context.Context, archive types.ArchiveWriter) error {
+	file, err := archive.Create("config-status.json")
+	if err != nil {
+		return err
+	}
+
+	enc := json.NewEncoder(file)
+	enc.SetIndent("", "  ")
+
+	return enc.Encode(config.NewStatus(a.getWarnings()))
+}
+
 func (a *agent) diagnosticFilterResult(_ context.Context, archive types.ArchiveWriter) error {
 	file, err := archive.Create("metric-filter-result.txt")
 	if err != nil {
@@ -2921,14 +2936,15 @@ func (a *agent) removeWarning(warning error) {
 	a.configWarnings = a.configWarnings[:i]
 }
 
-// Get configuration warnings.
+// Get configuration warnings. The result is the caller's own.
 func (a *agent) getWarnings() prometheus.MultiError {
 	a.l.Lock()
 	defer a.l.Unlock()
 
 	reloadErr := a.reloadState.ReloadError()
 	if reloadErr == nil {
-		return a.configWarnings
+		// A copy: callers read it without the lock, while removeWarning rewrites it in place.
+		return slices.Clone(a.configWarnings)
 	}
 
 	// The agent runs with a configuration older than the files on disk: tell
