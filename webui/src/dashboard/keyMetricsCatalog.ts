@@ -1,8 +1,9 @@
 // Per-service-type lookup of the 2-3 metrics worth showing in the
-// service drawer. The PromQL metric names follow Glouton's emitted
-// naming for each Telegraf input. If a metric is not present for a
-// given install, the corresponding card silently doesn't render —
-// adding an entry here is opt-in, not load-bearing.
+// service drawer. Each name must be one Glouton emits for that service
+// by default (agent/metric-filter/metric.go, checked by
+// TestKeyMetricsCatalogNames) and have a single series per service
+// instance, unless `sum` is set. If a metric is not present for a given
+// install, the corresponding card silently doesn't render.
 
 export type ServiceKeyMetric = {
   // PromQL metric name (without the service filter, which is added at
@@ -10,9 +11,12 @@ export type ServiceKeyMetric = {
   metric: string;
   // User-facing label.
   label: string;
-  // How to format the value. "rate" applies a PromQL rate() so the
-  // metric is read as per-second.
+  // How to format the value. "rate" is for metrics Glouton already
+  // stores per second: it only adds the "/s" unit.
   format: "percent" | "bytes" | "count" | "rate";
+  // The metric has one series per sub-item of the service (e.g. per
+  // haproxy proxy): the card shows their sum.
+  sum?: boolean;
   // Optional Y-axis cap for the sparkline (only useful for bounded
   // metrics like memory used %).
   yMax?: number;
@@ -33,7 +37,7 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
       color: ACCENT_BLUE,
     },
     {
-      metric: "redis_current_connections",
+      metric: "redis_current_connections_clients",
       label: "Connected clients",
       format: "count",
       color: ACCENT_VIOLET,
@@ -46,21 +50,16 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
     },
   ],
   postgresql: [
+    // postgresql_commit and postgresql_rollback only exist per database,
+    // for the databases listed in the service's detailed_items.
     {
-      metric: "postgresql_connections_used_perc",
-      label: "Connections",
-      format: "percent",
-      yMax: 100,
-      color: ACCENT_BLUE,
-    },
-    {
-      metric: "postgresql_commit",
+      metric: "postgresql_commit_sum",
       label: "Commits/s",
       format: "rate",
       color: ACCENT_VIOLET,
     },
     {
-      metric: "postgresql_rollback",
+      metric: "postgresql_rollback_sum",
       label: "Rollbacks/s",
       format: "rate",
       color: "#EF4444",
@@ -68,7 +67,7 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
   ],
   mysql: [
     {
-      metric: "mysql_threads",
+      metric: "mysql_threads_running",
       label: "Active threads",
       format: "count",
       color: ACCENT_BLUE,
@@ -116,7 +115,7 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
   ],
   mongodb: [
     {
-      metric: "mongodb_connections_current",
+      metric: "mongodb_open_connections",
       label: "Connections",
       format: "count",
       color: ACCENT_BLUE,
@@ -130,19 +129,19 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
   ],
   rabbitmq: [
     {
-      metric: "rabbitmq_queue_messages",
+      metric: "rabbitmq_messages_count",
       label: "Queued messages",
       format: "count",
       color: ACCENT_BLUE,
     },
     {
-      metric: "rabbitmq_queue_consumers",
+      metric: "rabbitmq_consumers",
       label: "Consumers",
       format: "count",
       color: ACCENT_VIOLET,
     },
     {
-      metric: "rabbitmq_queue_messages_unacked",
+      metric: "rabbitmq_messages_unacked_count",
       label: "Unacked",
       format: "count",
       color: "#F59E0B",
@@ -150,7 +149,7 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
   ],
   elasticsearch: [
     {
-      metric: "elasticsearch_search_query",
+      metric: "elasticsearch_search",
       label: "Queries/s",
       format: "rate",
       color: ACCENT_BLUE,
@@ -170,35 +169,40 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
       color: ACCENT_BLUE,
     },
     {
-      metric: "cassandra_read_requests",
+      // cassandra_read_requests is per table.
+      metric: "cassandra_read_requests_sum",
       label: "Reads/s",
       format: "rate",
       color: ACCENT_VIOLET,
     },
   ],
   haproxy: [
+    // Split per proxy. Only backends report act and qcur, so their sum
+    // doesn't count frontends a second time.
     {
-      metric: "haproxy_scur",
-      label: "Current sessions",
+      metric: "haproxy_act",
+      label: "Active servers",
       format: "count",
-      color: ACCENT_BLUE,
+      sum: true,
+      color: ACCENT_GREEN,
     },
     {
-      metric: "haproxy_req_tot",
-      label: "Requests/s",
-      format: "rate",
-      color: ACCENT_VIOLET,
+      metric: "haproxy_qcur",
+      label: "Queued requests",
+      format: "count",
+      sum: true,
+      color: "#F59E0B",
     },
   ],
   memcached: [
     {
-      metric: "memcached_curr_connections",
+      metric: "memcached_connections_current",
       label: "Connections",
       format: "count",
       color: ACCENT_BLUE,
     },
     {
-      metric: "memcached_get_hits",
+      metric: "memcached_ops_get_hits",
       label: "Cache hits/s",
       format: "rate",
       color: ACCENT_VIOLET,
@@ -220,14 +224,14 @@ export const SERVICE_KEY_METRICS: Record<string, ServiceKeyMetric[]> = {
   ],
   zookeeper: [
     {
-      metric: "zookeeper_num_alive_connections",
+      metric: "zookeeper_connections",
       label: "Connections",
       format: "count",
       color: ACCENT_BLUE,
     },
     {
-      metric: "zookeeper_outstanding_requests",
-      label: "Outstanding requests",
+      metric: "zookeeper_znode_count",
+      label: "Znodes",
       format: "count",
       color: ACCENT_VIOLET,
     },

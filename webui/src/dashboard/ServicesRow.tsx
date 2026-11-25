@@ -5,8 +5,10 @@ import { useFetch } from "../api/hooks";
 import type { Service } from "../api/types";
 import { ServiceDrawer } from "./ServiceDrawer";
 
+// A service is identified by its name and instance, like in the
+// discovery: two redis containers share the name, not the instance.
 function serviceKey(s: Service): string {
-  return `${s.name}-${s.containerId}-${s.ipAddress}`;
+  return JSON.stringify([s.name, s.instance]);
 }
 
 const STATUS_COLOR: Record<number, string> = {
@@ -78,9 +80,12 @@ function ServiceChip({
   onClick: () => void;
 }) {
   const color = statusColor(service.status);
+  const label = service.instance
+    ? `${service.name} (${service.instance})`
+    : service.name;
   const detail =
     service.statusDescription ||
-    `${service.name}${service.ipAddress ? " — " + service.ipAddress : ""}`;
+    `${label}${service.ipAddress ? " — " + service.ipAddress : ""}`;
 
   return (
     <chakra.button
@@ -102,7 +107,7 @@ function ServiceChip({
     >
       <Box w="2" h="2" borderRadius="full" bg={color} />
       <Text fontSize="xs" fontFamily="mono" color="fg.default">
-        {service.name}
+        {label}
       </Text>
     </chakra.button>
   );
