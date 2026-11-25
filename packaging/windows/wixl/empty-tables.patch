@@ -1,0 +1,21 @@
+diff --git a/tools/wixl/msi.vala b/tools/wixl/msi.vala
+index 89b9028..a042f7e 100644
+--- a/tools/wixl/msi.vala
++++ b/tools/wixl/msi.vala
+@@ -1578,8 +1578,14 @@ namespace Wixl {
+ 
+             var it = HashTableIter <string, MsiTable> (tables);
+             while (it.next (out name, out table)) {
+-                // like WiX, don't create tables that have no records
+-                if (table.records.length () == 0 && table.sql_create != null)
++                // like WiX, don't create tables that have no records, except the ones Windows Installer
++                // queries even empty: Signature when there are searches, which AppSearch queries even for
++                // a registry search (error 2228 when missing), and ListBox with the UI extension, where
++                // the FilesInUse and MsiRMFilesInUse dialogs list the processes using files (error 2205
++                // when missing, on a repair with the UI)
++                if (table.records.length () == 0 && table.sql_create != null &&
++                    !(table == table_signature && table_app_search.records.length () > 0) &&
++                    table != table_list_box)
+                     continue;
+                 table.create (db);
+             }

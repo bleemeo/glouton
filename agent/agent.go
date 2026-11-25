@@ -32,10 +32,12 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bleemeo/glouton/agent/diagnostic"
@@ -86,6 +88,7 @@ import (
 	"github.com/bleemeo/glouton/types"
 	"github.com/bleemeo/glouton/utils/envsetup"
 	"github.com/bleemeo/glouton/utils/gloutonexec"
+	"github.com/bleemeo/glouton/utils/heartbeat"
 	"github.com/bleemeo/glouton/version"
 	"github.com/bleemeo/glouton/zabbix"
 
@@ -165,6 +168,8 @@ type agent struct {
 	lastHealthCheck        time.Time
 	lastContainerEventTime time.Time
 	watchdogRunAt          []time.Time
+	healthCheckStep        atomic.Pointer[healthCheckStep]
+	heartbeat              *heartbeat.Heartbeat
 	metricFilter           *metricfilter.Filter
 	promFilter             *metricfilter.Filter
 	mergeMetricFilter      *metricfilter.Filter
@@ -238,8 +243,11 @@ func (a *agent) init(ctx context.Context, loadedConfig LoadedConfig, firstRun bo
 	a.lastHealthCheck = time.Now()
 	a.l.Unlock()
 
+	a.setHealthCheckStep(healthCheckStepWaiting)
+
 	a.taskRegistry = task.NewRegistry(ctx)
 	a.taskIDs = make(map[string]int)
+	a.heartbeat = heartbeat.New()
 
 	if loadedConfig.warnings != nil {
 		a.addWarnings(loadedConfig.warnings...)
@@ -1051,6 +1059,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	}
 
 	tasks := []taskInfo{
+		{a.heartbeat.Run, "Heartbeat"},
 		{a.watchdog, "Agent Watchdog"},
 		{a.store.Run, "Metric store"},
 		{a.containerRuntime.Run, "Docker connector"},
@@ -1165,6 +1174,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			IsMetricAllowed:            a.metricFilter.IsAllowedAndNotDeniedMap,
 			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
+			ConfigWarnings:             func() []error { return a.getWarnings() },
 		})
 		if err != nil {
 			logger.Printf("unable to start Bleemeo SAAS connector: %v", err)
@@ -1320,12 +1330,11 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			ApplyDynamicRelabel: true,
 		},
 		miscAppenderMinute{
-			containerRuntime:  a.containerRuntime,
-			discovery:         a.discovery,
-			store:             a.store,
-			runner:            a.commandRunner,
-			getConfigWarnings: a.getWarnings,
-			queueSizeState:    queueState,
+			containerRuntime: a.containerRuntime,
+			discovery:        a.discovery,
+			store:            a.store,
+			runner:           a.commandRunner,
+			queueSizeState:   queueState,
 		},
 	)
 	if err != nil {
@@ -1790,7 +1799,7 @@ func (a *agent) watchdog(ctx context.Context) error {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 
-	failingCount := 0
+	var state watchdogState
 
 	for {
 		select {
@@ -1813,24 +1822,18 @@ func (a *agent) watchdog(ctx context.Context) error {
 
 		a.l.Unlock()
 
-		switch {
-		case time.Since(lastHealthCheck) > 15*time.Minute && failingCount < 3:
-			logger.V(2).Printf("Healthcheck are no longer running. Last run was at %s", lastHealthCheck.Format(time.RFC3339))
+		stepName, stepSince := a.currentHealthCheckStep()
 
-			failingCount++
-		case time.Since(lastHealthCheck) > 15*time.Minute && failingCount >= 3:
-			logger.Printf("Healthcheck are no longer running. Last run was at %s", lastHealthCheck.Format(time.RFC3339))
-			// We don't know how big the buffer needs to be to collect
-			// all the goroutines. Use 2MB buffer which hopefully is enough
-			buffer := make([]byte, 1<<21)
-
-			n := runtime.Stack(buffer, true)
-			logger.Printf("%s", string(buffer[:n]))
-			logger.Printf("Glouton seems unhealthy, killing myself")
-			panic("Glouton seems unhealthy (health check is no longer running), killing myself")
-		default:
-			failingCount = 0
-		}
+		state.check(
+			watchdogInput{
+				healthCheckAge:  now.Sub(lastHealthCheck),
+				lastHealthCheck: lastHealthCheck,
+				stepName:        stepName,
+				stepSince:       stepSince,
+				maxDelay:        a.heartbeat.MaxDelaySince(starvationWindowStart(now, lastHealthCheck)),
+			},
+			os.Exit,
+		)
 	}
 }
 
@@ -1845,27 +1848,63 @@ func (a *agent) healthCheck(ctx context.Context) error {
 			return nil
 		}
 
-		mandatoryTasks := []string{"Bleemeo SAAS connector", "Metric collector", "Metric store"}
-		for _, name := range mandatoryTasks {
-			if crashed, err := a.doesTaskCrashed(ctx, name); crashed && err != nil {
-				logger.Printf("Task %#v crashed: %v", name, err)
-				logger.Printf("Stopping the agent as task %#v is critical", name)
-				a.cancel()
-			}
-		}
-
-		if a.bleemeoConnector != nil {
-			a.bleemeoConnector.HealthCheck()
-		}
-
-		if a.gathererRegistry != nil {
-			a.gathererRegistry.HealthCheck()
-		}
-
-		a.l.Lock()
-		a.lastHealthCheck = time.Now()
-		a.l.Unlock()
+		a.runHealthCheck(ctx)
 	}
+}
+
+// healthCheckStep is the step the health check is running and when it started.
+type healthCheckStep struct {
+	name  string
+	since time.Time
+}
+
+const healthCheckStepWaiting = "waiting for the next run"
+
+// setHealthCheckStep records the step the health check starts.
+func (a *agent) setHealthCheckStep(name string) {
+	a.healthCheckStep.Store(&healthCheckStep{name: name, since: time.Now()})
+}
+
+// currentHealthCheckStep returns the step the health check is running and when
+// it started. The name is empty before the agent initialization.
+func (a *agent) currentHealthCheckStep() (string, time.Time) {
+	step := a.healthCheckStep.Load()
+	if step == nil {
+		return "", time.Time{}
+	}
+
+	return step.name, step.since
+}
+
+func (a *agent) runHealthCheck(ctx context.Context) {
+	a.setHealthCheckStep("mandatory tasks")
+
+	mandatoryTasks := []string{"Bleemeo SAAS connector", "Metric collector", "Metric store"}
+	for _, name := range mandatoryTasks {
+		if crashed, err := a.doesTaskCrashed(ctx, name); crashed && err != nil {
+			logger.Printf("Task %#v crashed: %v", name, err)
+			logger.Printf("Stopping the agent as task %#v is critical", name)
+			a.cancel()
+		}
+	}
+
+	if a.bleemeoConnector != nil {
+		a.setHealthCheckStep("Bleemeo connector")
+		a.bleemeoConnector.HealthCheck()
+	}
+
+	if a.gathererRegistry != nil {
+		a.setHealthCheckStep("gatherer registry")
+		a.gathererRegistry.HealthCheck()
+	}
+
+	a.setHealthCheckStep("last health check update")
+
+	a.l.Lock()
+	a.lastHealthCheck = time.Now()
+	a.l.Unlock()
+
+	a.setHealthCheckStep(healthCheckStepWaiting)
 }
 
 // Return true if the given task exited before ctx was terminated
@@ -2448,6 +2487,7 @@ func (a *agent) writeDiagnosticArchive(ctx context.Context, archive types.Archiv
 		a.taskRegistry.DiagnosticArchive,
 		a.store.DiagnosticArchive,
 		a.diagnosticConfig,
+		a.diagnosticConfigStatus,
 		a.discovery.DiagnosticArchive,
 		a.diagnosticContainers,
 		a.diagnosticSNMP,
@@ -2527,12 +2567,16 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 
 	persistentSize, cacheSize := a.state.FileSizes()
 
+	healthCheckStepName, healthCheckStepSince := a.currentHealthCheckStep()
+
 	a.l.Lock()
 	a.triggerLock.Lock()
 
 	obj := struct {
 		HostRootPath              string
 		LastHealthCheck           time.Time
+		HealthCheckStep           string
+		HealthCheckStepSince      time.Time
 		LastContainerEventTime    time.Time
 		TriggerDiscAt             time.Time
 		TriggerDiscImmediate      bool
@@ -2548,6 +2592,8 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 	}{
 		HostRootPath:              a.hostRootPath,
 		LastHealthCheck:           a.lastHealthCheck,
+		HealthCheckStep:           healthCheckStepName,
+		HealthCheckStepSince:      healthCheckStepSince,
 		LastContainerEventTime:    a.lastContainerEventTime,
 		TriggerDiscAt:             a.triggerDiscAt,
 		TriggerDiscImmediate:      a.triggerDiscImmediate,
@@ -2569,56 +2615,6 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 	enc.SetIndent("", "  ")
 
 	return enc.Encode(obj)
-}
-
-func (a *agent) diagnosticJitter(_ context.Context, archive types.ArchiveWriter) error {
-	file, err := archive.Create("jitter.txt")
-	if err != nil {
-		return err
-	}
-
-	a.l.Lock()
-	defer a.l.Unlock()
-
-	fmt.Fprintln(file, "# This file contains time & jitter delay")
-	fmt.Fprintln(file, "# A variable jitter may indidate overloaded system")
-
-	var (
-		previousTime time.Time
-		maxJitter    time.Duration
-		avgJitter    time.Duration
-	)
-
-	for i, t := range a.watchdogRunAt {
-		if i == 0 {
-			fmt.Fprintf(file, "run_at=%v jitter=n/a\n", t)
-		} else {
-			delay := t.Sub(previousTime)
-			jitter := delay - time.Minute
-
-			fmt.Fprintf(file, "run_at=%v jitter=%v\n", t, jitter)
-
-			if jitter < 0 {
-				jitter = -jitter
-			}
-
-			if jitter > maxJitter {
-				maxJitter = jitter
-			}
-
-			avgJitter += maxJitter
-		}
-
-		previousTime = t
-	}
-
-	if len(a.watchdogRunAt) > 1 {
-		avgJitter /= time.Duration(len(a.watchdogRunAt) - 1)
-	}
-
-	fmt.Fprintf(file, "max jitter=%v, avg jitter=%v\n", maxJitter, avgJitter)
-
-	return nil
 }
 
 func (a *agent) diagnosticContainers(ctx context.Context, archive types.ArchiveWriter) error {
@@ -2744,6 +2740,19 @@ func (a *agent) diagnosticConfig(_ context.Context, archive types.ArchiveWriter)
 	}
 
 	return nil
+}
+
+// diagnosticConfigStatus writes the configuration warnings, with their severity.
+func (a *agent) diagnosticConfigStatus(_ context.Context, archive types.ArchiveWriter) error {
+	file, err := archive.Create("config-status.json")
+	if err != nil {
+		return err
+	}
+
+	enc := json.NewEncoder(file)
+	enc.SetIndent("", "  ")
+
+	return enc.Encode(config.NewStatus(a.getWarnings()))
 }
 
 func (a *agent) diagnosticFilterResult(_ context.Context, archive types.ArchiveWriter) error {
@@ -2921,14 +2930,15 @@ func (a *agent) removeWarning(warning error) {
 	a.configWarnings = a.configWarnings[:i]
 }
 
-// Get configuration warnings.
+// Get configuration warnings. The result is the caller's own.
 func (a *agent) getWarnings() prometheus.MultiError {
 	a.l.Lock()
 	defer a.l.Unlock()
 
 	reloadErr := a.reloadState.ReloadError()
 	if reloadErr == nil {
-		return a.configWarnings
+		// A copy: callers read it without the lock, while removeWarning rewrites it in place.
+		return slices.Clone(a.configWarnings)
 	}
 
 	// The agent runs with a configuration older than the files on disk: tell

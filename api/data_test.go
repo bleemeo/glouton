@@ -26,8 +26,11 @@ import (
 	"time"
 
 	"github.com/bleemeo/glouton/discovery"
+	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/threshold"
 	"github.com/bleemeo/glouton/types"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 const (
@@ -301,5 +304,153 @@ func TestServicesNilDB(t *testing.T) {
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("Services() status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
+// TestServiceFromDiscovery checks that the service instance is returned: the web UI needs it to
+// tell apart two services of the same type in its queries.
+func TestServiceFromDiscovery(t *testing.T) {
+	t.Parallel()
+
+	got := serviceFromDiscovery(discovery.Service{
+		Name:            "redis",
+		Instance:        "redis-cache",
+		ContainerID:     "1234",
+		IPAddress:       "172.17.0.2",
+		ListenAddresses: []facts.ListenAddress{{NetworkFamily: "tcp", Address: "172.17.0.2", Port: 6379}},
+		ExePath:         "/usr/local/bin/redis-server",
+		Active:          true,
+	})
+
+	want := &Service{
+		Name:            "redis",
+		Instance:        "redis-cache",
+		ContainerID:     "1234",
+		IPAddress:       "172.17.0.2",
+		ListenAddresses: []string{"172.17.0.2:6379"},
+		ExePath:         "/usr/local/bin/redis-server",
+		Active:          true,
+		MetricItems:     []string{},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("serviceFromDiscovery() mismatch (-want +got):\n%s", diff)
+	}
+
+	body, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var decoded map[string]any
+
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if decoded["instance"] != "redis-cache" {
+		t.Errorf("JSON instance = %v, want %q", decoded["instance"], "redis-cache")
+	}
+
+	// A host service has no instance: the field is still sent, empty.
+	body, err = json.Marshal(serviceFromDiscovery(discovery.Service{Name: "nginx"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decoded = nil
+
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if v, ok := decoded["instance"]; !ok || v != "" {
+		t.Errorf("JSON instance = %v (present: %v), want an empty string", v, ok)
+	}
+}
+
+type fakeServiceMetric struct {
+	labels      map[string]string
+	annotations types.MetricAnnotations
+}
+
+func (m fakeServiceMetric) Labels() map[string]string                          { return m.labels }
+func (m fakeServiceMetric) Annotations() types.MetricAnnotations               { return m.annotations }
+func (m fakeServiceMetric) Points(time.Time, time.Time) ([]types.Point, error) { return nil, nil }
+func (m fakeServiceMetric) LastPointReceivedAt() time.Time                     { return time.Time{} }
+
+// TestServiceMetricItems checks that each service gets the items of its own metrics, found
+// through their annotations, so the web UI can select them without guessing.
+func TestServiceMetricItems(t *testing.T) {
+	t.Parallel()
+
+	metric := func(name, item, service, instance string) types.Metric {
+		labels := map[string]string{types.LabelName: name}
+		if item != "" {
+			labels[types.LabelItem] = item
+		}
+
+		return fakeServiceMetric{
+			labels:      labels,
+			annotations: types.MetricAnnotations{ServiceName: service, ServiceInstance: instance},
+		}
+	}
+
+	got := serviceMetricItems([]types.Metric{
+		// A host service: its metrics have no item.
+		metric("nginx_requests", "", "nginx", ""),
+		metric("nginx_connections_active", "", "nginx", ""),
+		// Two instances of a service, with metrics split per sub-item.
+		metric("haproxy_act", "web_be1", "haproxy", "web"),
+		metric("haproxy_act", "web_be2", "haproxy", "web"),
+		metric("haproxy_act", "be1", "haproxy", ""),
+		// service_status has no item even for a service with an instance: it must not add "".
+		metric(types.MetricServiceStatus, "", "haproxy", "web"),
+		// Metrics of no service are ignored.
+		metric("cpu_used", "", "", ""),
+		metric("container_cpu_used", "web", "", ""),
+	})
+
+	want := map[discovery.NameInstance][]string{
+		{Name: "nginx", Instance: ""}:      {""},
+		{Name: "haproxy", Instance: "web"}: {"web_be1", "web_be2"},
+		{Name: "haproxy", Instance: ""}:    {"be1"},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("serviceMetricItems() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestSortServices checks that services are sorted by name then instance: the discovery
+// returns them in map order, which reordered the web UI's service list on every refresh.
+func TestSortServices(t *testing.T) {
+	t.Parallel()
+
+	services := []discovery.Service{
+		{Name: "redis", Instance: "redis-session"},
+		{Name: "nginx"},
+		{Name: "redis", Instance: "redis-cache"},
+		{Name: "apache"},
+		{Name: "redis"},
+	}
+
+	sortServices(services)
+
+	got := make([]discovery.NameInstance, 0, len(services))
+	for _, s := range services {
+		got = append(got, discovery.NameInstance{Name: s.Name, Instance: s.Instance})
+	}
+
+	want := []discovery.NameInstance{
+		{Name: "apache"},
+		{Name: "nginx"},
+		{Name: "redis"},
+		{Name: "redis", Instance: "redis-cache"},
+		{Name: "redis", Instance: "redis-session"},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("sortServices() mismatch (-want +got):\n%s", diff)
 	}
 }

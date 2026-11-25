@@ -2,6 +2,7 @@ import { Box, chakra, HStack, Text, VStack } from "@chakra-ui/react";
 import { useMemo, useState } from "react";
 
 import { usePromQLRange, useStoreInfo } from "../api/hooks";
+import type { Service } from "../api/types";
 import { samplesOf, type Sample } from "./promql";
 import {
   DEFAULT_RANGE_ID,
@@ -9,6 +10,7 @@ import {
   RANGES,
   type Range,
 } from "./ranges";
+import { serviceStatusSelector } from "./serviceSelectors";
 
 const STATUS_COLOR: Record<number, string> = {
   0: "#10B981", // ok
@@ -96,10 +98,10 @@ function formatTime(unixSec: number): string {
 const RECENT_CHANGES = 5;
 
 type Props = {
-  serviceName: string;
+  service: Service;
 };
 
-export function ServiceAvailability({ serviceName }: Props) {
+export function ServiceAvailability({ service }: Props) {
   const storeInfo = useStoreInfo();
   const [range, setRange] = useState<Range>(
     () =>
@@ -108,15 +110,9 @@ export function ServiceAvailability({ serviceName }: Props) {
       RANGES[0],
   );
 
-  // PromQL escape: service names should never contain " or \, but
-  // play it safe.
-  const escapedName = serviceName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const query = `service_status{service="${escapedName}"}`;
+  const query = `service_status${serviceStatusSelector(service)}`;
   const res = usePromQLRange(query, range.seconds, range.step);
 
-  // Take the first series. If a host has multiple instances of the same
-  // service (e.g. two redis containers), v1 keeps it simple and shows
-  // the first one returned.
   const series = res.data?.data?.result?.[0];
   const samples = useMemo(() => samplesOf(series), [series]);
 

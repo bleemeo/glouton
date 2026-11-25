@@ -17,6 +17,10 @@
 package mongodb
 
 import (
+	"context"
+	"errors"
+	"net/url"
+
 	"github.com/bleemeo/glouton/inputs"
 	"github.com/bleemeo/glouton/inputs/internal"
 
@@ -25,31 +29,59 @@ import (
 	"github.com/influxdata/telegraf/plugins/inputs/mongodb"
 )
 
+var errInvalidURL = errors.New("invalid MongoDB URL")
+
 // New initialise mongodb.Input.
-func New(url string) (i telegraf.Input, err error) {
+func New(mongoURL string) (telegraf.Input, error) {
 	input, ok := telegraf_inputs.Inputs["mongodb"]
-	if ok {
-		mongodbInput, ok := input().(*mongodb.MongoDB)
-		if ok {
-			slice := append(make([]string, 0), url)
-			mongodbInput.Servers = slice
-			mongodbInput.Log = internal.NewLogger()
-			i = &internal.Input{
-				Input: mongodbInput,
-				Accumulator: internal.Accumulator{
-					DifferentiatedMetrics: []string{"net_out_bytes", "net_in_bytes"},
-					TransformMetrics:      transformMetrics,
-				},
-				Name: "mongodb",
-			}
-		} else {
-			err = inputs.ErrUnexpectedType
-		}
-	} else {
-		err = inputs.ErrDisabledInput
+	if !ok {
+		return nil, inputs.ErrDisabledInput
 	}
 
-	return
+	mongodbInput, ok := input().(*mongodb.MongoDB)
+	if !ok {
+		return nil, inputs.ErrUnexpectedType
+	}
+
+	mongodbInput.Servers = []string{mongoURL}
+	// Don't fail the start when mongod doesn't answer: the input would not be created again
+	// until the service changes. Each gather pings it instead, and errorReporter returns the
+	// failure.
+	mongodbInput.DisconnectedServersBehavior = "skip"
+
+	u, err := url.Parse(mongoURL)
+	if err != nil {
+		// Not err, which holds the URL with its password.
+		return nil, errInvalidURL
+	}
+
+	hasCredentials := u.User != nil
+	// Asking whether mongod is an arbiter needs no authentication: don't send the password.
+	u.User = nil
+	helloURL := u.String()
+
+	reporter := &errorReporter{
+		input:          mongodbInput,
+		address:        u.Host,
+		hasCredentials: hasCredentials,
+		isArbiter: func(ctx context.Context) (bool, error) {
+			return helloArbiter(ctx, helloURL)
+		},
+	}
+
+	return &internal.Input{
+		Input:       reporter,
+		Accumulator: newAccumulator(),
+		Name:        "mongodb",
+	}, nil
+}
+
+// newAccumulator derives the network and query counters.
+func newAccumulator() internal.Accumulator {
+	return internal.Accumulator{
+		DifferentiatedMetrics: []string{"net_in_bytes_count", "net_out_bytes_count", "queries"},
+		TransformMetrics:      transformMetrics,
+	}
 }
 
 func transformMetrics(currentContext internal.GatherContext, fields map[string]float64, originalFields map[string]any) map[string]float64 {
@@ -59,10 +91,12 @@ func transformMetrics(currentContext internal.GatherContext, fields map[string]f
 
 	for metricName, value := range fields {
 		switch metricName {
-		case "open_connections", "queued_reads", "queued_writes", "active_reads", "active_writes", "net_out_bytes", "net_in_bytes":
+		case "open_connections", "queued_reads", "queued_writes", "active_reads", "active_writes", "queries":
 			newFields[metricName] = value
-		case "queries_per_sec":
-			newFields["queries"] = value
+		case "net_in_bytes_count":
+			newFields["net_in_bytes"] = value
+		case "net_out_bytes_count":
+			newFields["net_out_bytes"] = value
 		}
 	}
 

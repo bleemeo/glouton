@@ -1351,6 +1351,59 @@ func TestDynamicDiscoverySingle(t *testing.T) { //nolint:maintidx
 			},
 		},
 		{
+			testName:    "mongodb-credentials-from-env",
+			containerID: "mongodb1",
+			containerIP: testIP17217049,
+			cmdLine:     []string{"mongod", "--bind_ip_all"},
+			containerAddresses: []facts.ListenAddress{
+				{NetworkFamily: tcpProtocol, Address: testIP17217049, Port: 27017},
+			},
+			containerEnv: map[string]string{
+				"MONGO_INITDB_ROOT_USERNAME": "admin",
+				"MONGO_INITDB_ROOT_PASSWORD": "adminpass",
+			},
+			want: mongoDBContainerService(t0, config.Service{ //nolint:exhaustruct
+				Username: "admin",
+				Password: "adminpass",
+			}),
+		},
+		{
+			// The image refuses one without the other: a lone variable is left out.
+			testName:    "mongodb-password-only-from-env",
+			containerID: "mongodb1",
+			containerIP: testIP17217049,
+			cmdLine:     []string{"mongod", "--bind_ip_all"},
+			containerAddresses: []facts.ListenAddress{
+				{NetworkFamily: tcpProtocol, Address: testIP17217049, Port: 27017},
+			},
+			containerEnv: map[string]string{
+				"MONGO_INITDB_ROOT_PASSWORD": "adminpass",
+			},
+			want: mongoDBContainerService(t0, config.Service{}), //nolint:exhaustruct
+		},
+		{
+			// Labels override the environment.
+			testName:    "mongodb-credentials-from-labels",
+			containerID: "mongodb1",
+			containerIP: testIP17217049,
+			cmdLine:     []string{"mongod", "--bind_ip_all"},
+			containerAddresses: []facts.ListenAddress{
+				{NetworkFamily: tcpProtocol, Address: testIP17217049, Port: 27017},
+			},
+			containerEnv: map[string]string{
+				"MONGO_INITDB_ROOT_USERNAME": "admin",
+				"MONGO_INITDB_ROOT_PASSWORD": "adminpass",
+			},
+			containerLabels: map[string]string{
+				"glouton.username": "monitor",
+				"glouton.password": "monitorpass",
+			},
+			want: mongoDBContainerService(t0, config.Service{ //nolint:exhaustruct
+				Username: "monitor",
+				Password: "monitorpass",
+			}),
+		},
+		{
 			testName: "mosquitto-ubuntu-14.04",                                               //nolint:misspell
 			cmdLine:  []string{"/usr/sbin/mosquitto", "-c", "/etc/mosquitto/mosquitto.conf"}, //nolint:misspell
 			want: Service{
@@ -3173,5 +3226,22 @@ func Test_fillGenericExtraAttributes(t *testing.T) {
 				t.Fatalf("Unexpected config:\n%s", diff)
 			}
 		})
+	}
+}
+
+// mongoDBContainerService is the service discovered for the mongod of container mongodb1, with cfg.
+func mongoDBContainerService(t0 time.Time, cfg config.Service) Service {
+	return Service{
+		Name:            "mongodb",
+		ServiceType:     MongoDBService,
+		ContainerID:     "mongodb1",
+		ListenAddresses: []facts.ListenAddress{{NetworkFamily: tcpProtocol, Address: testIP17217049, Port: 27017}},
+		IPAddress:       testIP17217049,
+		IgnoredPorts:    map[int]bool{},
+		Active:          true,
+		HasNetstatInfo:  true,
+		LastNetstatInfo: t0,
+		LastTimeSeen:    t0,
+		Config:          cfg,
 	}
 }

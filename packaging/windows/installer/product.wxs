@@ -1,87 +1,98 @@
-﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" >
-	<Package Name="Glouton" Language="1033" Version="1.2.3.4" Manufacturer="Bleemeo" UpgradeCode="9A2085DA-6D2E-4D89-938C-625F94EEE312" Compressed="yes" Scope="perMachine">
+﻿<!-- Built with wixl (GNOME msitools), which needs the WiX v3 document layout: <Product> root, TARGETDIR tree, one ComponentGroup per directory. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+	<Product Id="*" Name="Glouton" Language="1033" Version="$(var.Version)" Manufacturer="Bleemeo" UpgradeCode="9A2085DA-6D2E-4D89-938C-625F94EEE312">
+		<Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
 		<MajorUpgrade AllowDowngrades="no" AllowSameVersionUpgrades="no" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
-		
+
 		<!-- Embed the executable and config files in the installer -->
-		<Media Id="1" Cabinet="glouton.cab" EmbedCab="yes" CompressionLevel="mszip" />
+		<Media Id="1" Cabinet="glouton.cab" EmbedCab="yes" />
 
 		<!-- Include app icon in shortcuts and uninstall menu -->
 		<Icon Id="Icon.ico" SourceFile="$(var.AssetsPath)bleemeo.ico" />
 		<Property Id="ARPPRODUCTICON" Value="Icon.ico" />
 		<Property Id="ARPHELPLINK" Value="https://docs.bleemeo.com/" />
 
-		<!-- Customize dialog and banner with the Bleemeo logo -->
-		<WixVariable Id="WixUIBannerBmp" Value="$(var.AssetsPath)banner.bmp" />
-		<WixVariable Id="WixUIDialogBmp" Value="$(var.AssetsPath)dialog.bmp" />
+		<!-- The Bleemeo banner and dialog bitmaps are mounted over the UI extension ones by generate_installer.sh -->
 
 		<!-- Properties for user credentials that can be set on command line -->
 		<Property Id="ACCOUNT" Secure="yes" />
-		<Property Id="REGKEY" Secure="yes" />
+		<Property Id="REGKEY" Secure="yes" Hidden="yes" />
 
 		<!-- Enable auto-upgrade by default -->
 		<Property Id="ENABLEAUTOUPDATE" Value="1" />
 
 		<!-- Let the user choose a directory where Glouton will be installed -->
-		<ui:WixUI Id="WixUI_Custom_InstallDir" InstallDirectory="INSTALLFOLDER" />
+		<Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+		<UIRef Id="WixUI_Custom_InstallDir" />
 
 		<!-- Retrieve the install folder used during the installation from the registry -->
 		<Property Id="INSTALLFOLDER">
 			<RegistrySearch Id="SearchRegInstallDir" Type="raw" Root="HKLM" Key="Software\Bleemeo\Glouton" Name="InstallDir" />
 		</Property>
-		
+
+		<!-- Same registry value without a default, only set while Glouton is installed: the UI doesn't ask the credentials again -->
+		<Property Id="GLOUTONINSTALLED">
+			<RegistrySearch Id="SearchRegGloutonInstalled" Type="raw" Root="HKLM" Key="Software\Bleemeo\Glouton" Name="InstallDir" />
+		</Property>
 
 		<!-- Directory layout -->
-		<ComponentGroup Id="Files">
-			<Component Id="GloutonExecutable" Directory="INSTALLFOLDER" Guid="F70F7265-938F-4E81-958E-B96B90997B6B">
+		<Directory Id="TARGETDIR" Name="SourceDir">
+			<Directory Id="ProgramFiles64Folder">
+				<Directory Id="INSTALLFOLDER" Name="Glouton" />
+			</Directory>
+
+			<Directory Id="CommonAppDataFolder">
+				<Directory Id="ProgramDataFolder" Name="glouton">
+					<Directory Id="ConfigFolder" Name="conf.d" />
+					<Directory Id="LogsFolder" Name="logs" />
+				</Directory>
+			</Directory>
+		</Directory>
+
+		<ComponentGroup Id="InstallFolderFiles" Directory="INSTALLFOLDER">
+			<Component Id="GloutonExecutable" Guid="F70F7265-938F-4E81-958E-B96B90997B6B">
 				<File Id="___var.AssetsPath_glouton.exe" Source="$(var.AssetsPath)glouton.exe" KeyPath="yes" />
 
 				<!-- Keep the chosen install folder in the registry to use it on the next upgrade -->
 				<RegistryValue Root="HKLM" Key="Software\Bleemeo\Glouton" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
 
 				<!-- Create the Glouton service -->
+				<!-- The failure actions are set by the ServiceFailureActions custom action -->
 				<ServiceInstall Id="InstallGloutonService" Name="glouton" DisplayName="Glouton monitoring agent" Description="Bleemeo monitoring agent for servers, containers, and applications" Vital="yes" Account="NT AUTHORITY\LocalService" Interactive="no" ErrorControl="normal" Start="auto" Type="ownProcess">
-
-					<util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="60" />
 
 					<!-- glouton depends on Windows Management Instrumentation Service Provider -->
 					<ServiceDependency Id="wmiApSrv" />
 				</ServiceInstall>
-				
+
 				<ServiceControl Id="ServiceStateControl" Name="glouton" Remove="uninstall" Start="install" Stop="both" />
 			</Component>
 
-			<Component Id="WindowsUpdateChecker" Directory="INSTALLFOLDER" Guid="C995B88F-3D0F-4363-A83A-5BC7CB5CB82D">
+			<Component Id="WindowsUpdateChecker" Guid="C995B88F-3D0F-4363-A83A-5BC7CB5CB82D">
 				<File Id="___var.AssetsPath_windows_update_checker.ps1" Source="$(var.AssetsPath)windows_update_checker.ps1" KeyPath="yes" />
 			</Component>
 
-			<Component Id="PostInstallScript" Directory="INSTALLFOLDER" Guid="9DBECD11-6909-45FA-914B-D04BF9C855C2">
+			<Component Id="PostInstallScript" Guid="9DBECD11-6909-45FA-914B-D04BF9C855C2">
 				<File Id="___var.AssetsPath_post_install.ps1" Source="$(var.AssetsPath)post_install.ps1" KeyPath="yes" />
 			</Component>
 
-			<Component Id="PreInstallScript" Directory="INSTALLFOLDER" Guid="96665693-905F-4F25-94DF-06830B02DAAE">
+			<Component Id="PreInstallScript" Guid="96665693-905F-4F25-94DF-06830B02DAAE">
 				<File Id="___var.AssetsPath_pre_uninstall.ps1" Source="$(var.AssetsPath)pre_uninstall.ps1" KeyPath="yes" />
 			</Component>
 
-			<Component Id="GloutonAutoUpdateScript" Directory="INSTALLFOLDER" Guid="DFA10ED1-033D-43F6-9AAA-C0E9C4C4F003">
+			<Component Id="GloutonAutoUpdateScript" Guid="DFA10ED1-033D-43F6-9AAA-C0E9C4C4F003">
 				<File Id="___var.AssetsPath_glouton_auto_upgrade.ps1" Source="$(var.AssetsPath)glouton_auto_upgrade.ps1" KeyPath="yes" />
 			</Component>
+		</ComponentGroup>
 
-			<Component Id="SystemConfig" Directory="ConfigFolder" Guid="741C2E8E-C3D3-4105-A40A-FF144FC41540">
+		<!-- credentials.xml is written by the WriteCredentials custom action, it's not part of the installed files -->
+		<ComponentGroup Id="ConfigFolderFiles" Directory="ConfigFolder">
+			<Component Id="SystemConfig" Guid="741C2E8E-C3D3-4105-A40A-FF144FC41540">
 				<File Id="_05_system.conf" Source="$(var.AssetsPath)glouton.conf" Name="05-system.conf" />
 			</Component>
+		</ComponentGroup>
 
-			<Component Id="SetCredentials" Directory="ConfigFolder" Permanent="yes" Guid="748B2FFD-5461-4F7E-A93B-6903FE029CEB" Condition="NOT WIX_UPGRADE_DETECTED">
-				<!-- Update credentials.xml with the user input during installation -->
-				<!-- Skip this component on upgrades because we don't ask users for their credentials -->
-
-				<File Id="CredentialsFile" Source="$(var.AssetsPath)credentials.xml" KeyPath="yes" />
-				
-				<util:XmlFile Id="XmlAccountID" File="[#CredentialsFile]" Action="setValue" Name="account_id" Value="[ACCOUNT]" ElementPath="//credentials" Sequence="1" />
-
-				<util:XmlFile Id="XmlRegistrationKey" File="[#CredentialsFile]" Action="setValue" Name="registration_key" Value="[REGKEY]" ElementPath="//credentials" Sequence="2" />
-			</Component>
-
-			<Component Id="CreateLogsFolder" Directory="LogsFolder" Guid="095B9638-D1B6-46EF-B73B-0E7D0951A261">
+		<ComponentGroup Id="LogsFolderFiles" Directory="LogsFolder">
+			<Component Id="CreateLogsFolder" Guid="095B9638-D1B6-46EF-B73B-0E7D0951A261">
 				<CreateFolder />
 			</Component>
 		</ComponentGroup>
@@ -89,44 +100,65 @@
 
 		<!-- Add checkbox to open the local web dashboard after the installation -->
 		<Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open Glouton local web dashboard" />
-		<CustomAction Id="OpenDashboard" Directory="TARGETDIR" Execute="immediate" Impersonate="yes" Return="asyncNoWait" ExeCommand="explorer.exe http://localhost:8015" />
+		<SetProperty Id="EXPLOREREXE" Value="[WindowsFolder]explorer.exe" Before="CostFinalize" />
+		<CustomAction Id="OpenDashboard" Property="EXPLOREREXE" ExeCommand="http://localhost:8015" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
-		<!-- Post install script auto update -->
-		<SetProperty Id="PostInstallAutoUpdate" Value="&quot;powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]post_install.ps1&quot; -AutoUpdate &quot;[INSTALLFOLDER]&quot;" Sequence="execute" Before="PostInstallAutoUpdate" />
-		<CustomAction Id="PostInstallAutoUpdate" Return="ignore" Impersonate="no" Execute="deferred" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_X64" />
+		<!-- The scripts and sc.exe are run without a console window by quiet_exec.dll, built from customaction/quiet_exec.c by
+		     generate_installer.sh, which replaces the WixQuietExec of WiX. Its CustomActionData is the command line,
+		     set after CostFinalize, which resolves [INSTALLFOLDER] -->
+		<Binary Id="QuietExecDll" SourceFile="$(var.AssetsPath)quiet_exec.dll" />
 
-		<!-- Post install script no auto update -->
-		<SetProperty Id="PostInstallNoAutoUpdate" Value="&quot;powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]post_install.ps1&quot; &quot;[INSTALLFOLDER]&quot;" Sequence="execute" Before="PostInstallNoAutoUpdate" />
-		<CustomAction Id="PostInstallNoAutoUpdate" Return="ignore" Impersonate="no" Execute="deferred" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_X64" />
+		<!-- credentials.xml is written by write_credentials.dll, built from customaction/write_credentials.c by generate_installer.sh -->
+		<!-- The CustomActionData are set after CostFinalize, which resolves [ConfigFolder] -->
+		<!-- The hidden property named after the action and HideTarget keep the credentials out of the MSI logs -->
+		<Binary Id="WriteCredentialsDll" SourceFile="$(var.AssetsPath)write_credentials.dll" />
+		<Property Id="WriteCredentials" Hidden="yes" />
+		<SetProperty Id="WriteCredentials" Value="[ConfigFolder]|[ACCOUNT];[REGKEY]" After="CostFinalize" />
+		<SetProperty Id="WriteCredentialsRollback" Value="[ConfigFolder]" After="CostFinalize" />
+		<SetProperty Id="WriteCredentialsCommit" Value="[ConfigFolder]" After="CostFinalize" />
+		<CustomAction Id="WriteCredentials" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentials" Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+		<CustomAction Id="WriteCredentialsRollback" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentialsRollback" Execute="rollback" Impersonate="no" Return="ignore" />
+		<CustomAction Id="WriteCredentialsCommit" BinaryKey="WriteCredentialsDll" DllEntry="WriteCredentialsCommit" Execute="commit" Impersonate="no" Return="ignore" />
+
+		<!-- Post install script, with -AutoUpdate when auto update is enabled -->
+		<!-- wixl also sets the property in the UI sequence, before the dialogs: it's private so the value set there,
+		     before the auto update checkbox can be unchecked, isn't passed to the execute sequence, which sets it again -->
+		<SetProperty Id="AutoUpdateArg" Value="-AutoUpdate" Before="CostFinalize" Condition="ENABLEAUTOUPDATE" />
+		<SetProperty Id="PostInstall" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]post_install.ps1&quot; [AutoUpdateArg] &quot;[INSTALLFOLDER]&quot;" After="CostFinalize" />
+		<CustomAction Id="PostInstall" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
+		<!-- Restart the service 60 s after each failure. wixl turns util:ServiceConfig into sc.exe run from a property,
+		     whose console window flashes, so sc.exe is run by quiet_exec.dll too -->
+		<SetProperty Id="ServiceFailureActions" Value="&quot;[System64Folder]sc.exe&quot; failure glouton reset= 0 actions= restart/60000/restart/60000/restart/60000" After="CostFinalize" />
+		<CustomAction Id="ServiceFailureActions" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="check" />
 
 		<!-- Pre uninstall script -->
-		<SetProperty Id="PreUninstall" Value="&quot;powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]pre_uninstall.ps1&quot;" Sequence="execute" Before="PreUninstall" />
-		<CustomAction Id="PreUninstall" Return="ignore" Impersonate="no" Execute="deferred" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_X64" />
+		<SetProperty Id="PreUninstall" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -ExecutionPolicy Bypass -NonInteractive -File &quot;[INSTALLFOLDER]pre_uninstall.ps1&quot;" After="CostFinalize" />
+		<CustomAction Id="PreUninstall" BinaryKey="QuietExecDll" DllEntry="QuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
 		<!-- _UNINSTALL is only true during uninstallation: https://stackoverflow.com/a/731700 -->
 		<SetProperty Id="_UNINSTALL" After="FindRelatedProducts" Value="1" Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
-		
+
 		<InstallExecuteSequence>
-			<Custom Action="PostInstallAutoUpdate" After="InstallFiles" Condition="(NOT _UNINSTALL) AND (ENABLEAUTOUPDATE)" />
-			<Custom Action="PostInstallNoAutoUpdate" After="PostInstallAutoUpdate" Condition="(NOT _UNINSTALL) AND (NOT ENABLEAUTOUPDATE)" />
+			<!-- Skip the credentials on upgrades because we don't ask users for their credentials -->
+			<!-- A rollback action comes before the action it undoes -->
+			<Custom Action="WriteCredentialsRollback" Before="WriteCredentials" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
+			<Custom Action="WriteCredentials" After="InstallFiles" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
+			<Custom Action="WriteCredentialsCommit" After="WriteCredentials" Condition="(NOT _UNINSTALL) AND (NOT WIX_UPGRADE_DETECTED)" />
+			<Custom Action="PostInstall" After="WriteCredentialsCommit" Condition="NOT _UNINSTALL" />
+			<!-- When the service is installed or reinstalled. wixl drops a $ that isn't followed by ( or $, and the
+			     default VersionNT condition of a standard action named in After, which is set again -->
+			<Custom Action="ServiceFailureActions" After="InstallServices" Condition="$$GloutonExecutable&gt;2" />
+			<InstallServices Condition="VersionNT" />
 
 			<Custom Action="PreUninstall" After="InstallInitialize" Condition="_UNINSTALL" />
 		</InstallExecuteSequence>
 
 		<!-- List components to install -->
 		<Feature Id="DefaultFeature" Title="Glouton" Level="1">
-			<ComponentGroupRef Id="Files" />
+			<ComponentGroupRef Id="InstallFolderFiles" />
+			<ComponentGroupRef Id="ConfigFolderFiles" />
+			<ComponentGroupRef Id="LogsFolderFiles" />
 		</Feature>
-	
-		<StandardDirectory Id="ProgramFiles6432Folder">
-			<Directory Id="INSTALLFOLDER" Name="Glouton" />
-		</StandardDirectory>
-
-		<StandardDirectory Id="CommonAppDataFolder">
-			<Directory Id="ProgramDataFolder" Name="glouton">
-				<Directory Id="ConfigFolder" Name="conf.d" />
-				<Directory Id="LogsFolder" Name="logs" />
-			</Directory>
-		</StandardDirectory>
-	</Package>
+	</Product>
 </Wix>

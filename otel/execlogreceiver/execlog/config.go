@@ -17,6 +17,7 @@
 package execlog
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -89,8 +90,19 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		return nil, fmt.Errorf("failed to lookup encoding %q: %w", c.Encoding, err)
 	}
 
-	splitFunc, err := c.SplitConfig.Func(enc, true, c.BaseConfig.MaxLogSize)
-	if err != nil {
+	splitConfig := c.SplitConfig
+	maxLogSize := c.BaseConfig.MaxLogSize
+
+	newSplitFunc := func() (bufio.SplitFunc, error) {
+		splitFunc, err := splitConfig.Func(enc, true, maxLogSize)
+		if err != nil {
+			return nil, err
+		}
+
+		return trim.ToLength(splitFunc, maxLogSize), nil
+	}
+
+	if _, err := newSplitFunc(); err != nil {
 		return nil, fmt.Errorf("failed to create split function: %w", err)
 	}
 
@@ -104,9 +116,9 @@ func (c *Config) Build(set component.TelemetrySettings) (operator.Operator, erro
 		commandRunner: c.CommandRunner,
 		runAsRoot:     c.RunAsRoot,
 		sudoWrapper:   c.SudoWrapper,
-		buffer:        make([]byte, c.BaseConfig.MaxLogSize),
+		maxLogSize:    maxLogSize,
 		argv:          c.Argv,
-		splitFunc:     splitFunc,
+		newSplitFunc:  newSplitFunc,
 		trimFunc:      c.TrimConfig.Func(),
 		backoff:       backOff,
 	}, nil

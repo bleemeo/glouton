@@ -24,7 +24,7 @@ import (
 // Test that a receiver's from_listeners entry naming a listener opentelemetry.listeners
 // doesn't define is rejected at load time -- since there's no implicit/default listener to fall back to
 // anymore, an undefined name is unambiguously a typo or a forgotten listeners entry, and should be
-// caught immediately instead of only surfacing later as a runtime agent_config_warning.
+// caught immediately instead of only surfacing later as a runtime config warning.
 func TestValidateLogReceiversRejectsUndefinedNetworkListener(t *testing.T) {
 	t.Parallel()
 

@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/bleemeoapi"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	"github.com/bleemeo/glouton/config"
@@ -134,9 +135,13 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 		types.EntityMonitor:            types.SyncTypeForceCacheRefresh,
 		types.EntityMetric:             types.SyncTypeForceCacheRefresh,
 		types.EntityRegistrationStatus: types.SyncTypeForceCacheRefresh,
+		types.EntityConfigStatus:       types.SyncTypeForceCacheRefresh,
 		types.EntityGloutonConfig:      types.SyncTypeForceCacheRefresh,
 		types.EntityDiagnostics:        types.SyncTypeForceCacheRefresh,
 	}
+
+	// restoreMetricHooks stops refusing the metrics over the limit.
+	var restoreMetricHooks func()
 
 	steps := []struct {
 		name string
@@ -679,6 +684,36 @@ func TestAPICallsBaseline(t *testing.T) { //nolint:maintidx // The script is a t
 			},
 			wantCalls: map[string]int{"GetMonitorByID": 1},
 			wantSync:  map[types.EntityName]types.SyncType{types.EntityMonitor: types.SyncTypeNormal},
+		},
+		{
+			// The agent is at its metric limit: one new metric is refused, the others aren't
+			// sent, and the synchronization doesn't fail.
+			name: "metric limit reached",
+			prepare: func() {
+				agentID, _ := helper.state.BleemeoCredentials()
+
+				limit := len(helper.wrapperClientMock.resources.metrics.filterResources(func(m bleemeoapi.MetricPayload) bool {
+					return m.AgentID == agentID && m.DeactivatedAt.IsZero()
+				}))
+
+				restoreMetricHooks = refuseOverLimit(helper, &limit)
+
+				helper.pushPoints(t, namedMetrics(metricCPUUsed, "new1", "new2", "new3", "new4", "new5"))
+			},
+			// The new metrics are looked for in the inactive metrics first.
+			wantCalls: map[string]int{"ListActiveMetrics": 1, "ListMetricsBy": 5, "RegisterMetric": 1},
+			wantSync:  map[types.EntityName]types.SyncType{types.EntityMetric: types.SyncTypeNormal},
+		},
+		{
+			// The API would accept the metrics again, but they are only retried on a cache
+			// refresh: no request, and no full synchronization.
+			name: "after the metric limit",
+			prepare: func() {
+				restoreMetricHooks()
+
+				helper.pushPoints(t, namedMetrics(metricCPUUsed, "new1", "new2", "new3", "new4", "new5"))
+			},
+			wantCalls: map[string]int{},
 		},
 	}
 
