@@ -24,6 +24,7 @@ import (
 	"errors"
 	"sync/atomic"
 
+	"github.com/bleemeo/bleemeo-go"
 	"github.com/bleemeo/glouton/bleemeo/internal/cache"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/bleemeoapi"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
@@ -145,7 +146,7 @@ func (s *SyncAgent) updateMainAgent(ctx context.Context, apiClient types.AgentCl
 
 	for _, t := range tags {
 		if len(t) <= bleemeoapi.APITagsLength && t != "" {
-			data["tags"] = append(data["tags"], bleemeoTypes.Tag{Name: t})
+			data["tags"] = append(data["tags"], bleemeoTypes.Tag{Name: t, TagType: bleemeo.TagType_CreatedByGlouton})
 		}
 	}
 

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bleemeo/bleemeo-go"
 	"github.com/bleemeo/glouton/bleemeo/internal/cache"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
@@ -121,8 +122,8 @@ func run(t *testing.T, s *SyncAgent, execution *fakeExecution, syncType types.Sy
 	}
 }
 
-// TestUpdateMainAgent checks the tags the API accepts are sent, and the agent and its account
-// are cached.
+// TestUpdateMainAgent checks the tags the API accepts are sent as created by Glouton, and the
+// agent and its account are cached.
 func TestUpdateMainAgent(t *testing.T) {
 	t.Parallel()
 
@@ -134,7 +135,7 @@ func TestUpdateMainAgent(t *testing.T) {
 
 	run(t, New(), execution, types.SyncTypeNormal)
 
-	want := []any{map[string][]bleemeoTypes.Tag{"tags": {{Name: "web"}}}}
+	want := []any{map[string][]bleemeoTypes.Tag{"tags": {{Name: "web", TagType: bleemeo.TagType_CreatedByGlouton}}}}
 	if diff := cmp.Diff(want, execution.client.updates); diff != "" {
 		t.Errorf("updates mismatch (-want +got)\n%s", diff)
 	}
