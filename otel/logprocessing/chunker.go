@@ -19,7 +19,6 @@ package logprocessing
 import (
 	"context"
 	"errors"
-	"sync"
 
 	"go.opentelemetry.io/collector/pdata/plog"
 )
@@ -30,6 +29,9 @@ type logChunker struct {
 	pushLogsFn   func(context.Context, []byte) error
 }
 
+// push sends ld with pushLogsFn, split in halves until each part is at most maxChunkSize bytes
+// or holds a single record.
+// The records are moved from ld to the parts, so ld must not be used after push.
 func (lc logChunker) push(ctx context.Context, ld plog.Logs) error {
 	if ld.LogRecordCount() > 1 && lc.marshaller.LogsSize(ld) > lc.maxChunkSize {
 		half1, half2 := lc.split(ld)
@@ -45,58 +47,115 @@ func (lc logChunker) push(ctx context.Context, ld plog.Logs) error {
 	return lc.pushLogsFn(ctx, b)
 }
 
-// split returns two plog.Logs object, each containing a half of the records of the given one.
+// split moves the records of ld to two plog.Logs, the first one holding the first half of the records
+// and the second one the others. Resources without records are dropped.
+// Whole resources and scopes are moved; only the resource and scope that hold records of both halves
+// are copied, and the records of the smaller part of that scope are moved one by one.
 func (lc logChunker) split(ld plog.Logs) (plog.Logs, plog.Logs) {
-	recordsMid := ld.LogRecordCount() / 2
-	recordIdx := 0
+	firstCount := ld.LogRecordCount() / 2
 
 	firstHalf := plog.NewLogs()
 	secondHalf := plog.NewLogs()
 
-	// The goal is to produce two plog.Logs objects with the same number of records in each.
-	// To achieve this, we base our iteration index solely on the total number of records we ranged through,
-	// regardless of the resource or the scope. This is why we initialize these as late as possible,
-	// only when we're about to append a record to the final objects.
+	for _, resourceLogs := range ld.ResourceLogs().All() {
+		count := resourceRecordCount(resourceLogs)
 
-	for _, origResourceLogs := range ld.ResourceLogs().All() {
-		var (
-			firstResourceLogs, secondResourceLogs plog.ResourceLogs
-			copyResOnce1, copyResOnce2            sync.Once
-		)
+		switch {
+		case count == 0:
+		case firstCount == 0:
+			resourceLogs.MoveTo(secondHalf.ResourceLogs().AppendEmpty())
+		case count <= firstCount:
+			resourceLogs.MoveTo(firstHalf.ResourceLogs().AppendEmpty())
 
-		for _, origScopeLogs := range origResourceLogs.ScopeLogs().All() {
-			var (
-				firstScopeLogs, secondScopeLogs plog.ScopeLogs
-				copyScopeOnce1, copyScopeOnce2  sync.Once
-			)
+			firstCount -= count
+		default:
+			firstResourceLogs := firstHalf.ResourceLogs().AppendEmpty()
+			copyResourceLogsHeader(resourceLogs, firstResourceLogs)
 
-			for _, origRecord := range origScopeLogs.LogRecords().All() {
-				if recordIdx < recordsMid {
-					copyResOnce1.Do(func() {
-						firstResourceLogs = firstHalf.ResourceLogs().AppendEmpty()
-						origResourceLogs.Resource().CopyTo(firstResourceLogs.Resource())
-					})
-					copyScopeOnce1.Do(func() {
-						firstScopeLogs = firstResourceLogs.ScopeLogs().AppendEmpty()
-						origScopeLogs.Scope().CopyTo(firstScopeLogs.Scope())
-					})
-					origRecord.CopyTo(firstScopeLogs.LogRecords().AppendEmpty())
-				} else {
-					copyResOnce2.Do(func() {
-						secondResourceLogs = secondHalf.ResourceLogs().AppendEmpty()
-						origResourceLogs.Resource().CopyTo(secondResourceLogs.Resource())
-					})
-					copyScopeOnce2.Do(func() {
-						secondScopeLogs = secondResourceLogs.ScopeLogs().AppendEmpty()
-						origScopeLogs.Scope().CopyTo(secondScopeLogs.Scope())
-					})
-					origRecord.CopyTo(secondScopeLogs.LogRecords().AppendEmpty())
-				}
+			splitResourceLogs(resourceLogs, firstResourceLogs, firstCount)
 
-				recordIdx++
-			}
+			resourceLogs.MoveTo(secondHalf.ResourceLogs().AppendEmpty())
+
+			firstCount = 0
 		}
 	}
 
 	return firstHalf, secondHalf
+}
+
+// splitResourceLogs moves the scopes holding the first firstCount records of src to dst.
+// src keeps the other records.
+func splitResourceLogs(src, dst plog.ResourceLogs, firstCount int) {
+	for _, scopeLogs := range src.ScopeLogs().All() {
+		count := scopeLogs.LogRecords().Len()
+
+		switch {
+		case count == 0 || firstCount == 0:
+		case count <= firstCount:
+			scopeLogs.MoveTo(dst.ScopeLogs().AppendEmpty())
+
+			firstCount -= count
+		default:
+			splitScopeLogs(scopeLogs, dst.ScopeLogs().AppendEmpty(), firstCount)
+
+			firstCount = 0
+		}
+	}
+
+	src.ScopeLogs().RemoveIf(func(scopeLogs plog.ScopeLogs) bool {
+		return scopeLogs.LogRecords().Len() == 0
+	})
+}
+
+// splitScopeLogs moves the first firstCount records of src to dst, which must be empty.
+// src keeps the other records. Both end up with the scope of src.
+func splitScopeLogs(src, dst plog.ScopeLogs, firstCount int) {
+	count := src.LogRecords().Len()
+
+	if firstCount <= count-firstCount {
+		copyScopeLogsHeader(src, dst)
+		moveRecords(src.LogRecords(), dst.LogRecords(), 0, firstCount)
+
+		return
+	}
+
+	src.MoveTo(dst)
+	copyScopeLogsHeader(dst, src)
+	moveRecords(dst.LogRecords(), src.LogRecords(), firstCount, count)
+}
+
+// moveRecords moves the records of src from index start (included) to end (excluded) to the end of dst.
+func moveRecords(src, dst plog.LogRecordSlice, start, end int) {
+	idx := 0
+
+	src.RemoveIf(func(record plog.LogRecord) bool {
+		move := idx >= start && idx < end
+		idx++
+
+		if move {
+			record.MoveTo(dst.AppendEmpty())
+		}
+
+		return move
+	})
+}
+
+func resourceRecordCount(resourceLogs plog.ResourceLogs) int {
+	count := 0
+
+	for _, scopeLogs := range resourceLogs.ScopeLogs().All() {
+		count += scopeLogs.LogRecords().Len()
+	}
+
+	return count
+}
+
+func copyResourceLogsHeader(src, dst plog.ResourceLogs) {
+	src.Resource().CopyTo(dst.Resource())
+	dst.SetSchemaUrl(src.SchemaUrl())
+}
+
+func copyScopeLogsHeader(src, dst plog.ScopeLogs) {
+	src.Scope().CopyTo(dst.Scope())
+	dst.SetSchemaUrl(src.SchemaUrl())
 }

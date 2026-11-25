@@ -34,15 +34,24 @@ import (
 	"go.uber.org/zap"
 )
 
+const (
+	// initialBufferSize is the size of the buffer a scanner starts with.
+	// It grows as needed, up to maxLogSize.
+	initialBufferSize = 4 * 1024
+	// shrinkThreshold is the buffered data size above which a scanner is replaced
+	// once it holds no unread data, to release its grown buffer.
+	shrinkThreshold = 64 * 1024
+)
+
 type Input struct {
 	helper.InputOperator
 
 	commandRunner Runner
 	runAsRoot     bool
 	sudoWrapper   string
-	buffer        []byte
+	maxLogSize    int
 	argv          []string
-	splitFunc     bufio.SplitFunc
+	newSplitFunc  func() (bufio.SplitFunc, error)
 	trimFunc      trim.Func
 	backoff       backoff.BackOff
 	cancel        context.CancelFunc
@@ -111,10 +120,12 @@ func (i *Input) processWatcher(ctx context.Context) {
 	stdoutDone := make(chan struct{}, 1)
 	stderrDone := make(chan struct{}, 1)
 
-	buffer := make([]byte, len(i.buffer))
+	var scanners sync.WaitGroup
 
 	for ctx.Err() == nil {
 		startTime := time.Now()
+
+		scanners.Add(2)
 
 		// We need to start both i.processStdout and i.processStderr in new goroutines,
 		// because they can be stuck indefinitely scanning the pipe.
@@ -122,6 +133,7 @@ func (i *Input) processWatcher(ctx context.Context) {
 		// which obviously can't be done from the same goroutine.
 		go func() {
 			defer crashreport.ProcessPanic()
+			defer scanners.Done()
 
 			i.processStdout(ctx)
 
@@ -130,8 +142,9 @@ func (i *Input) processWatcher(ctx context.Context) {
 
 		go func() {
 			defer crashreport.ProcessPanic()
+			defer scanners.Done()
 
-			i.processStderr(buffer)
+			i.processStderr()
 
 			stderrDone <- struct{}{}
 		}()
@@ -145,6 +158,10 @@ func (i *Input) processWatcher(ctx context.Context) {
 
 		_ = i.stderr.Close()
 		_ = i.stdout.Close()
+
+		// When ctx is done, the goroutines may still be running: they return
+		// once they have read what is left in the closed pipes.
+		scanners.Wait()
 
 		next := i.backoff.NextBackOff()
 
@@ -160,49 +177,78 @@ func (i *Input) processWatcher(ctx context.Context) {
 	}
 }
 
-func (i *Input) processStderr(buffer []byte) {
+func (i *Input) processStderr() {
 	i.l.Lock()
-	scan := bufio.NewScanner(i.stderr)
+	stderr := i.stderr
 	i.l.Unlock()
 
-	scan.Split(i.splitFunc)
-	scan.Buffer(buffer, len(buffer))
-
-	for scan.Scan() {
-		line := scan.Text()
-		if len(line) == 0 {
-			continue
-		}
-
-		i.Logger().Warn("process send stderr message", zap.String("stderr", line))
-	}
-
-	if err := scan.Err(); err != nil {
+	err := i.scanLines(stderr, func(line []byte) {
+		i.Logger().Warn("process send stderr message", zap.String("stderr", string(line)))
+	})
+	if err != nil {
 		i.Logger().Debug("reading stderr failed", zap.Error(err))
 	}
 
-	err := i.cmdWait()
+	err = i.cmdWait()
 	i.Logger().Debug("process terminated", zap.Error(err))
 }
 
 func (i *Input) processStdout(ctx context.Context) {
-	scan := bufio.NewScanner(i.stdout)
-	scan.Split(i.splitFunc)
-	scan.Buffer(i.buffer, len(i.buffer))
-
-	for scan.Scan() {
-		line := scan.Bytes()
-		if len(line) == 0 {
-			continue
-		}
-
+	err := i.scanLines(i.stdout, func(line []byte) {
 		if err := i.sendEntry(ctx, line); err != nil {
 			i.Logger().Error("failed to send exec entry", zap.Error(err))
 		}
-	}
-
-	if err := scan.Err(); err != nil {
+	})
+	if err != nil {
 		i.Logger().Error("failed to process exec input", zap.Error(err))
+	}
+}
+
+// scanLines calls handle with each non-empty token read from r, until r returns an error.
+// The line is only valid until handle returns.
+// Lines longer than maxLogSize are split in parts of maxLogSize.
+// The scanner starts with a buffer of initialBufferSize, which grows as long lines come in.
+// Once it has held more than shrinkThreshold bytes and holds no unread data,
+// the scanner is replaced to release its buffer.
+func (i *Input) scanLines(r io.Reader, handle func(line []byte)) error {
+	for {
+		splitFunc, err := i.newSplitFunc()
+		if err != nil {
+			return err
+		}
+
+		var grown, drained bool
+
+		scan := bufio.NewScanner(r)
+		scan.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+			if len(data) > shrinkThreshold {
+				grown = true
+			}
+
+			advance, token, err := splitFunc(data, atEOF)
+			drained = token != nil && advance == len(data)
+
+			return advance, token, err
+		})
+		scan.Buffer(make([]byte, initialBufferSize), i.maxLogSize)
+
+		replace := false
+
+		for scan.Scan() {
+			if line := scan.Bytes(); len(line) > 0 {
+				handle(line)
+			}
+
+			if grown && drained {
+				replace = true
+
+				break
+			}
+		}
+
+		if !replace {
+			return scan.Err()
+		}
 	}
 }
 
