@@ -834,7 +834,7 @@ func TestErrorHandling(t *testing.T) {
 	}
 
 	err := c.RunGather(t.Context(), time.Now())
-	expectedErrors := []error{os.ErrPermission, os.ErrPermission, io.ErrUnexpectedEOF}
+	expectedErrors := []error{os.ErrNotExist, os.ErrPermission, io.ErrUnexpectedEOF}
 
 	for _, expectedErr := range expectedErrors {
 		if !errors.Is(err, expectedErr) {
