@@ -58,6 +58,10 @@ type Option struct {
 	CombinedOutput  bool
 	// If GraceDelay is > 0, send TERM signal when Run() context expire and wait for GraceDelay before send KILL signal.
 	// When GraceDelay is == 0, KILL signal is sent as soon as context expire.
+	// A command run through sudo only ever gets TERM, whatever GraceDelay: sudo passes it on to the command, while
+	// KILL would only stop sudo and leave the command running as root, which a non-root Glouton can't signal.
+	// Run then returns once the command exited, however long that takes after the deadline: it never leaves a
+	// command behind, which would pile up a new process at each run of a command that hangs.
 	GraceDelay time.Duration
 	Environ    []string
 	// FullStderr makes a failed command's error end with all it wrote on stderr rather than the
@@ -186,7 +190,9 @@ func (r *Runner) makeCmd(ctx context.Context, option Option, name string, arg ..
 		name = "chroot"
 	}
 
-	if option.RunAsRoot && !r.gloutonRunAsRoot {
+	useSudo := option.RunAsRoot && !r.gloutonRunAsRoot
+
+	if useSudo {
 		if option.SudoWrapper != "" && chrootPath == "" {
 			arg = append([]string{name}, arg...)
 			name = option.SudoWrapper
@@ -211,7 +217,7 @@ func (r *Runner) makeCmd(ctx context.Context, option Option, name string, arg ..
 		termSent bool
 	)
 
-	if option.GraceDelay > 0 {
+	if useSudo || option.GraceDelay > 0 {
 		cmd.Cancel = func() error {
 			logger.V(2).Printf("command %s timeout, killing with SIGTERM", fullCommand)
 
@@ -227,19 +233,24 @@ func (r *Runner) makeCmd(ctx context.Context, option Option, name string, arg ..
 
 			return os.ErrProcessDone
 		}
+	}
+
+	// WaitDelay sends KILL once GraceDelay passed after TERM, then stops waiting for the output.
+	// Not for sudo: see Option.GraceDelay.
+	if !useSudo && option.GraceDelay > 0 {
 		cmd.WaitDelay = option.GraceDelay
 	}
 
 	handleErrorFn := func(err error) error {
-		if option.GraceDelay > 0 {
-			l.Lock()
-			defer l.Unlock()
+		l.Lock()
+		defer l.Unlock()
 
-			// If the program was killed and didn't finish successfully, use ErrTimeout.
-			// If kept err == nil if program successfully completed after receiving a sig term.
-			if err != nil && termSent {
-				err = ErrTimeout
-			}
+		// If the program was killed and didn't finish successfully, use ErrTimeout.
+		// Keep err == nil if the program successfully completed after receiving a SIGTERM
+		// the caller asked for with GraceDelay. After a SIGTERM the caller didn't ask for
+		// (sudo without GraceDelay), it still timed out: its output may be incomplete.
+		if termSent && (err != nil || option.GraceDelay == 0) {
+			return ErrTimeout
 		}
 
 		return err
