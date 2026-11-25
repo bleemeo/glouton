@@ -2,7 +2,7 @@
 
 set -eu
 
-GORELEASER_VERSION="v2.19.0"
+GORELEASER_VERSION="v2.20.3"
 USER_UID=$(id -u)
 
 rm -fr work
