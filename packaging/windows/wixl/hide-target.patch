@@ -1,0 +1,22 @@
+diff --git a/tools/wixl/builder.vala b/tools/wixl/builder.vala
+index d4d8775..102e285 100644
+--- a/tools/wixl/builder.vala
++++ b/tools/wixl/builder.vala
+@@ -2198,6 +2198,7 @@ namespace Wixl {
+             ROLLBACK = 0x100,
+             COMMIT = 0x200,
+             NO_IMPERSONATE = 0x800,
++            HIDE_TARGET = 0x2000,
+             TS_AWARE = 0x4000,
+         }
+ 
+@@ -2300,6 +2301,9 @@ namespace Wixl {
+ 
+                 if ((type & CustomActionType.IN_SCRIPT) == CustomActionType.IN_SCRIPT && !parse_yesno (action.Impersonate))
+                     type |= CustomActionType.NO_IMPERSONATE;
++
++                if (parse_yesno (action.HideTarget))
++                    type |= CustomActionType.HIDE_TARGET;
+             }
+ 
+             db.table_custom_action.add (action.Id, type, source, target);
