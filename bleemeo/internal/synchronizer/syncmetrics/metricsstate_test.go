@@ -55,6 +55,7 @@ func newMetricsStateSync(notRegistered map[metricStateKey]int) *syncMetricsExecu
 		SyncMetrics: &SyncMetrics{
 			option:               types.Option{Cache: &cache.Cache{}},
 			notRegisteredMetrics: notRegistered,
+			sleep:                func(time.Duration) {},
 		},
 	}
 }
