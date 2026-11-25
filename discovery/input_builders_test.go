@@ -18,6 +18,7 @@ package discovery
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/bleemeo/glouton/config"
@@ -197,6 +198,32 @@ func TestCreateInputBuilderWithoutReason(t *testing.T) {
 	}
 }
 
+// TestConfigureMetricInputsNamesService checks the error of a failed input creation names the
+// service, which Glouton logs.
+func TestConfigureMetricInputsNamesService(t *testing.T) {
+	previous := inputBuilders[ApacheService]
+	inputBuilders[ApacheService] = func(*Discovery, Service, *registry.RegistrationOption) (telegraf.Input, error) {
+		return nil, nil //nolint:nilnil
+	}
+
+	t.Cleanup(func() { inputBuilders[ApacheService] = previous })
+
+	d := newTestDiscovery()
+	key := NameInstance{Name: "apache", Instance: "web-1"}
+	services := map[NameInstance]Service{
+		key: {Name: "apache", Instance: "web-1", ServiceType: ApacheService, Active: true},
+	}
+
+	err := d.configureMetricInputs(nil, services)
+	if !errors.Is(err, errNoInputBuilt) || !strings.Contains(err.Error(), "service apache instance web-1: ") {
+		t.Errorf("configureMetricInputs() = %v, want errNoInputBuilt naming the service", err)
+	}
+
+	if got := d.inputResult[key].status; got != InputStatusCreateFailed {
+		t.Errorf("input status = %s, want %s", got, InputStatusCreateFailed)
+	}
+}
+
 // TestNATSMonitoringURL checks the monitoring server is read on the address listening on its
 // port, as for uWSGI, rather than always on the service's address.
 func TestNATSMonitoringURL(t *testing.T) {
@@ -254,5 +281,84 @@ func TestNATSMonitoringURL(t *testing.T) {
 
 	if _, ok := natsMonitoringURL(Service{}); ok {
 		t.Error("natsMonitoringURL() found a URL for a service without an address")
+	}
+}
+
+// TestMongoDBURL checks the URL connects to the service's mongod only: a replica set member must
+// not make the driver switch to the other members.
+func TestMongoDBURL(t *testing.T) {
+	listening := []facts.ListenAddress{{NetworkFamily: "tcp", Address: "0.0.0.0", Port: 27017}}
+
+	cases := []struct {
+		name    string
+		service Service
+		want    string
+	}{
+		{
+			name: "container address",
+			service: Service{
+				ServiceType:     MongoDBService,
+				IPAddress:       "172.20.0.2",
+				ListenAddresses: []facts.ListenAddress{{NetworkFamily: "tcp", Address: "0.0.0.0", Port: 27017}},
+			},
+			want: "mongodb://172.20.0.2:27017/?directConnection=true",
+		},
+		{
+			name: "IPv6 address",
+			service: Service{
+				ServiceType:     MongoDBService,
+				ListenAddresses: []facts.ListenAddress{{NetworkFamily: "tcp", Address: "::1", Port: 27017}},
+			},
+			want: "mongodb://[::1]:27017/?directConnection=true",
+		},
+		{
+			name: "configured address and port",
+			service: Service{
+				ServiceType: MongoDBService,
+				IPAddress:   "172.20.0.2",
+				Config:      config.Service{Address: "10.0.0.5", Port: 27018},
+			},
+			want: "mongodb://10.0.0.5:27018/?directConnection=true",
+		},
+		{ //nolint:gosec // a fake password, to check the URL
+			name: "credentials",
+			service: Service{
+				ServiceType:     MongoDBService,
+				IPAddress:       "172.20.0.2",
+				ListenAddresses: listening,
+				Config:          config.Service{Username: "monitor", Password: "secret"},
+			},
+			want: "mongodb://monitor:secret@172.20.0.2:27017/?directConnection=true",
+		},
+		{ //nolint:gosec // a fake password, to check the URL
+			name: "password with URL delimiters",
+			service: Service{
+				ServiceType:     MongoDBService,
+				IPAddress:       "172.20.0.2",
+				ListenAddresses: listening,
+				Config:          config.Service{Username: "monitor", Password: "p@ss/w:rd%?#"}, //nolint:gosec // a fake password, to check the URL
+			},
+			want: "mongodb://monitor:p%40ss%2Fw%3Ard%25%3F%23@172.20.0.2:27017/?directConnection=true",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := mongoDBURL(tc.service); !ok || got != tc.want {
+				t.Errorf("mongoDBURL() = %q, %v; want %q", got, ok, tc.want)
+			}
+		})
+	}
+
+	missing := map[string]Service{
+		"no address":                {ServiceType: MongoDBService},
+		"password without username": {ServiceType: MongoDBService, IPAddress: "172.20.0.2", ListenAddresses: listening, Config: config.Service{Password: "secret"}},
+		"username without password": {ServiceType: MongoDBService, IPAddress: "172.20.0.2", ListenAddresses: listening, Config: config.Service{Username: "monitor"}},
+	}
+
+	for name, service := range missing {
+		if got, ok := mongoDBURL(service); ok {
+			t.Errorf("%s: mongoDBURL() = %q, want missing information", name, got)
+		}
 	}
 }

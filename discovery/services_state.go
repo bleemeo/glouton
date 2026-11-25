@@ -557,6 +557,9 @@ func serviceSecrets(cfg config.Service) []string {
 			add(quoted[1 : len(quoted)-1])
 		}
 
+		// As escaped in the userinfo of a URL Glouton builds, such as MongoDB's.
+		add(strings.TrimPrefix(url.UserPassword("u", password).String(), "u:"))
+
 		// What Go's URL parser reads as a port, and quotes, when the password holds a "/",
 		// "?" or "#": they end the authority before the "@".
 		if i := strings.IndexAny(password, "/?#"); i >= 0 {

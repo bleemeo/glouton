@@ -605,7 +605,7 @@ func firstCompletePair(env map[string]string, pairsByPriority ...credentialPair)
 }
 
 // fillConfig fills the service config with information found inside the container.
-func (dd *DynamicDiscovery) fillConfig(ctx context.Context, service *Service) {
+func (dd *DynamicDiscovery) fillConfig(ctx context.Context, service *Service) { //nolint:maintidx
 	if service.ServiceType == ActiveMQService {
 		if service.container != nil {
 			env := service.container.Environment()
@@ -680,6 +680,19 @@ func (dd *DynamicDiscovery) fillConfig(ctx context.Context, service *Service) {
 					service.Config.Username = mariadbDefaultUser
 					service.Config.Password = v
 				}
+			}
+		}
+	}
+
+	if service.ServiceType == MongoDBService {
+		if service.container != nil {
+			// The image creates this user in the admin database, which the input authenticates
+			// against. Pair-only: the input needs both.
+			pair := credentialPair{userKey: "MONGO_INITDB_ROOT_USERNAME", passKey: "MONGO_INITDB_ROOT_PASSWORD"} //nolint:gosec
+
+			if u, p, ok := firstCompletePair(service.container.Environment(), pair); ok {
+				service.Config.Username = u
+				service.Config.Password = p
 			}
 		}
 	}

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"strconv"
 
 	"github.com/bleemeo/glouton/inputs/activemq"
@@ -300,12 +301,44 @@ func memcachedInput(_ *Discovery, service Service, _ *registry.RegistrationOptio
 }
 
 func mongoDBInput(_ *Discovery, service Service, _ *registry.RegistrationOption) (telegraf.Input, error) {
-	hostPort, ok := serviceHostPort(service)
+	mongoURL, ok := mongoDBURL(service)
 	if !ok {
 		return nil, errMissingInfo
 	}
 
-	return mongodb.New("mongodb://" + hostPort)
+	return mongodb.New(mongoURL)
+}
+
+// mongoDBURL is the URL of the service's mongod. It connects to that mongod only: without
+// directConnection, the driver of a replica set member switches to the members' addresses
+// from the replica set configuration, which often only resolve where MongoDB runs, and reads
+// the primary's metrics when they do.
+// The credentials are the service's, authenticated against the admin database (the driver's
+// default without a database in the URL). MongoDB has no default user: a password without a
+// username, or a username without a password, is missing information.
+func mongoDBURL(service Service) (string, bool) {
+	hostPort, ok := serviceHostPort(service)
+	if !ok {
+		return "", false
+	}
+
+	username, password := service.Config.Username, service.Config.Password
+	if (username == "") != (password == "") {
+		return "", false
+	}
+
+	u := url.URL{
+		Scheme:   "mongodb",
+		Host:     hostPort,
+		Path:     "/",
+		RawQuery: "directConnection=true",
+	}
+
+	if username != "" {
+		u.User = url.UserPassword(username, password)
+	}
+
+	return u.String(), true
 }
 
 func mySQLInput(_ *Discovery, service Service, _ *registry.RegistrationOption) (telegraf.Input, error) {
