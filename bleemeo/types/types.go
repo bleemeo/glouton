@@ -153,6 +153,16 @@ func (r DisableReason) String() string {
 	}
 }
 
+// DisabledError is returned when the Bleemeo connector can't do something until Until because of Reason.
+type DisabledError struct {
+	Until  time.Time
+	Reason DisableReason
+}
+
+func (e *DisabledError) Error() string {
+	return "bleemeo connector is disabled: " + e.Reason.String()
+}
+
 // DenyReason is the reason why a metric was denied.
 type DenyReason int
 
@@ -249,6 +259,7 @@ type MQTTClient interface {
 	LastReport() time.Time
 	Disable(until time.Time)
 	DisabledUntil() time.Time
+	ConnectionStatus() types.MQTTConnectionStatus
 	Disconnect(timeout time.Duration)
 	ForceReconnect()
 }

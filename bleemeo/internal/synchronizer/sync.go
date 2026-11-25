@@ -504,7 +504,7 @@ func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error
 
 		if IsThrottleError(errSync) {
 			deadline := s.throttleDeadline(execution).Add(delay.JitterDelay(15*time.Second, 0.3))
-			s.Disable(deadline, bleemeoTypes.DisableTooManyRequests)
+			s.disableAfterFailure(deadline, bleemeoTypes.DisableTooManyRequests)
 		} else {
 			s.l.Lock()
 			successiveErrors := s.successiveErrors
@@ -515,7 +515,7 @@ func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error
 			switch {
 			case stateHasValue(agentAuthBrokenCacheKey, s.option.State):
 				disableDelay := delay.Exponential(10*time.Minute, 3, successiveErrors, 5*24*time.Hour)
-				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableAuthenticationError)
+				s.disableAfterFailure(s.now().Add(disableDelay), bleemeoTypes.DisableAuthenticationError)
 				// Ask MQTT to disconnect, but don't block reconnection.
 				// They will be blocked anyway because it's a auth error (so we don't have oauth token required to connect to MQTT)
 				s.option.DisableCallback(bleemeoTypes.DisableRequestReconnection, s.now().Add(10*time.Second))
@@ -525,13 +525,13 @@ func (s *Synchronizer) handleExecutionResult(execution *Execution, errSync error
 					0.1,
 				)
 
-				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
+				s.disableAfterFailure(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
 			case registrationFailed:
 				// No entity ran, so none waits for its retry delay: the registration waits like
 				// a failed entity.
 				disableDelay := failureRetryDelay(successiveErrors, s.now().Sub(s.firstRegistrationFailureAt))
 
-				s.Disable(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
+				s.disableAfterFailure(s.now().Add(disableDelay), bleemeoTypes.DisableTooManyErrors)
 			}
 
 			if IsAuthenticationError(errSync) && s.successiveAuthErrors == 1 {
@@ -967,6 +967,46 @@ func (s *Synchronizer) Disable(until time.Time, reason bleemeoTypes.DisableReaso
 	}
 }
 
+// longDisableLogThreshold is the duration above which disableAfterFailure logs the disable.
+// Below it, the next attempt comes soon enough that the failure log says enough.
+const longDisableLogThreshold = 5 * time.Minute
+
+// disableAfterFailure disables the Synchronizer after a failed synchronization, and logs
+// it when that disable lasts long. Short ones aren't logged: they happen after every
+// failure, which is already logged, and they would flood the logs during an outage.
+// Callers that also disable the whole connector must use Disable: the connector logs it.
+func (s *Synchronizer) disableAfterFailure(until time.Time, reason bleemeoTypes.DisableReason) {
+	previousUntil, _ := s.getDisabledUntil()
+
+	s.Disable(until, reason)
+
+	newUntil, newReason := s.getDisabledUntil()
+
+	if msg := longDisableMessage(previousUntil, newUntil, newReason, s.now()); msg != "" {
+		logger.Printf("%s", msg)
+	}
+}
+
+// longDisableMessage returns the message telling the Synchronizer got disabled until newUntil,
+// or an empty string when that's not worth a log: the deadline didn't change, or it's soon.
+func longDisableMessage(previousUntil, newUntil time.Time, reason bleemeoTypes.DisableReason, now time.Time) string {
+	if newUntil.Equal(previousUntil) {
+		return ""
+	}
+
+	remaining := newUntil.Sub(now)
+	if remaining < longDisableLogThreshold {
+		return ""
+	}
+
+	return fmt.Sprintf(
+		"Synchronization with Bleemeo Cloud platform is disabled until %s (for %v) due to '%v'",
+		newUntil.Format(time.RFC3339),
+		remaining.Truncate(time.Second),
+		reason,
+	)
+}
+
 // ClearDisable remove disabling if reason match reasonToClear. It remove the disabling only after delay.
 func (s *Synchronizer) ClearDisable(reasonToClear bleemeoTypes.DisableReason, delay time.Duration) {
 	s.l.Lock()
@@ -987,7 +1027,8 @@ func (s *Synchronizer) GetToken(ctx context.Context) (string, error) {
 
 	disabledUntil, disableReason := s.getDisabledUntil()
 	if disableReason == bleemeoTypes.DisableAuthenticationError && s.now().Before(disabledUntil) {
-		return "", fmt.Errorf("%w: %s", ErrBleemeoDisabled, disableReason.String())
+		// MQTT doesn't try to connect again before disabledUntil when it gets this error.
+		return "", &bleemeoTypes.DisabledError{Until: disabledUntil, Reason: disableReason}
 	}
 
 	// This method is called by the MQTT client, so it doesn't run on the
