@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.bleemeo.com/schemas/inventory-1.0.schema.json",
+  "title": "Glouton software inventory, schema version 1.x",
+  "description": "The document Glouton sends with PUT /v1/agent/{agent_id}/inventory/. Contract: bleemeo-product-manager, glouton/ideas/inventory-contract.md. Unknown members are accepted (a newer minor version may add some); dates are RFC 3339 with a time zone.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "content_hash",
+    "collector",
+    "os",
+    "kernel",
+    "reboot",
+    "package_manager",
+    "packages"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "generated_at": {"$ref": "#/$defs/datetime"},
+    "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "collector": {
+      "type": "object",
+      "required": ["glouton_version", "in_container"],
+      "properties": {
+        "glouton_version": {"$ref": "#/$defs/short"},
+        "in_container": {"type": "boolean"},
+        "errors": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": ["source", "message"],
+            "properties": {
+              "source": {"$ref": "#/$defs/short"},
+              "message": {"type": "string", "maxLength": 2000}
+            }
+          }
+        }
+      }
+    },
+    "os": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/short"},
+        "id_like": {"$ref": "#/$defs/short"},
+        "version_id": {"$ref": "#/$defs/short"},
+        "version_codename": {"$ref": "#/$defs/short"},
+        "pretty_name": {"$ref": "#/$defs/short"},
+        "arch": {"$ref": "#/$defs/arch"},
+        "ubuntu_pro": {
+          "type": "object",
+          "required": ["attached"],
+          "properties": {
+            "attached": {"type": "boolean"},
+            "services": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/short"}}
+          }
+        }
+      }
+    },
+    "kernel": {
+      "type": "object",
+      "required": ["running"],
+      "properties": {
+        "running": {"$ref": "#/$defs/short"},
+        "installed": {"type": "array", "maxItems": 100, "items": {"$ref": "#/$defs/short"}},
+        "running_is_latest": {"type": "boolean"},
+        "livepatch": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "state": {"enum": ["applied", "none", "error"]},
+            "source": {"enum": ["canonical-livepatch", "kpatch"]}
+          }
+        }
+      }
+    },
+    "reboot": {
+      "type": "object",
+      "required": ["required"],
+      "properties": {
+        "required": {"type": ["boolean", "null"]},
+        "since": {"oneOf": [{"$ref": "#/$defs/datetime"}, {"type": "null"}]},
+        "required_by": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/name"}},
+        "source": {"enum": ["reboot-required-file", "needs-restarting", "kernel-comparison"]}
+      }
+    },
+    "services_to_restart": {
+      "type": "object",
+      "required": ["source", "units"],
+      "properties": {
+        "source": {"enum": ["needrestart", "needs-restarting"]},
+        "units": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/$defs/name"}}
+      }
+    },
+    "package_manager": {
+      "type": "object",
+      "required": ["family"],
+      "properties": {
+        "family": {"enum": ["deb", "rpm", "none"]},
+        "version_format": {"enum": ["dpkg", "rpm"]},
+        "metadata_refreshed_at": {"oneOf": [{"$ref": "#/$defs/datetime"}, {"type": "null"}]}
+      }
+    },
+    "services": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "required": ["name", "instance", "package"],
+        "properties": {
+          "name": {"$ref": "#/$defs/name"},
+          "instance": {"type": "string", "maxLength": 250},
+          "exe_path": {"type": "string", "maxLength": 4096},
+          "package": {"oneOf": [{"$ref": "#/$defs/name"}, {"type": "null"}]},
+          "package_arch": {"oneOf": [{"$ref": "#/$defs/arch"}, {"type": "null"}]}
+        }
+      }
+    },
+    "packages": {
+      "type": "array",
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "required": ["name", "version", "arch", "source_name", "source_version"],
+        "properties": {
+          "name": {"$ref": "#/$defs/name"},
+          "version": {"$ref": "#/$defs/name"},
+          "epoch": {"type": "integer", "minimum": 0},
+          "arch": {"$ref": "#/$defs/arch"},
+          "source_name": {"$ref": "#/$defs/name"},
+          "source_version": {"$ref": "#/$defs/name"},
+          "installed_at": {"$ref": "#/$defs/datetime"},
+          "origin": {"$ref": "#/$defs/name"},
+          "pending_version": {"$ref": "#/$defs/name"},
+          "pending_origin": {"enum": ["security", "esm-security", "updates", "other"]},
+          "pending_advisories": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "properties": {
+                "id": {"$ref": "#/$defs/short"},
+                "severity": {"$ref": "#/$defs/short"}
+              }
+            }
+          },
+          "obsolete": {"type": "boolean"},
+          "held": {"type": "boolean"},
+          "auto_installed": {"type": "boolean"}
+        }
+      }
+    },
+    "container_images": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["image_id", "reference", "runtime"],
+        "properties": {
+          "image_id": {"type": "string", "minLength": 1, "maxLength": 100},
+          "reference": {"type": "string", "minLength": 1, "maxLength": 500},
+          "repo_digests": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 500}},
+          "platform": {"type": "string", "maxLength": 64},
+          "created_at": {"$ref": "#/$defs/datetime"},
+          "labels": {
+            "type": "object",
+            "propertyNames": {
+              "enum": [
+                "org.opencontainers.image.version",
+                "org.opencontainers.image.source",
+                "org.opencontainers.image.revision",
+                "org.opencontainers.image.vendor"
+              ]
+            },
+            "additionalProperties": {"type": "string", "maxLength": 500}
+          },
+          "runtime": {"enum": ["docker", "containerd"]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "datetime": {"type": "string", "format": "date-time"},
+    "short": {"type": "string", "maxLength": 100},
+    "name": {"type": "string", "minLength": 1, "maxLength": 255},
+    "arch": {"type": "string", "minLength": 1, "maxLength": 64}
+  }
+}
