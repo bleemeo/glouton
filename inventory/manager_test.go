@@ -1,0 +1,219 @@
+// Copyright 2015-2026 Bleemeo
+//
+// bleemeo.com an infrastructure monitoring solution in the Cloud
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package inventory
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// clockedManager is a manager on a fake clock, whose collections are counted.
+type clockedManager struct {
+	*Manager
+
+	now         time.Time
+	collections int
+}
+
+const testJitter = 2 * time.Minute
+
+func newClockedManager(t *testing.T, root string) *clockedManager {
+	t.Helper()
+
+	cm := &clockedManager{now: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}
+
+	m := NewManager(Options{HostRootPath: root})
+	m.now = func() time.Time { return cm.now }
+	m.jitter = func() time.Duration { return testJitter }
+	m.dueAt = cm.now.Add(testJitter)
+	m.collect = func(context.Context) (Document, error) {
+		cm.collections++
+
+		return Document{ContentHash: "sha256:" + cm.now.String()}, nil
+	}
+
+	cm.Manager = m
+
+	return cm
+}
+
+// at advances the clock to start+offset and runs a collection when due.
+func (cm *clockedManager) at(t *testing.T, start time.Time, offset time.Duration) bool {
+	t.Helper()
+
+	cm.now = start.Add(offset)
+
+	if cm.due(cm.now) {
+		cm.runCollection(t.Context())
+
+		return true
+	}
+
+	return false
+}
+
+func TestManagerCadence(t *testing.T) {
+	t.Parallel()
+
+	root := debHost(t)
+	cm := newClockedManager(t, root)
+	start := cm.now
+
+	if _, ok := cm.Latest(); ok {
+		t.Fatal("a document before the first collection")
+	}
+
+	// The first collection waits for its random delay.
+	if cm.at(t, start, time.Minute) {
+		t.Error("collected before the startup delay")
+	}
+
+	if !cm.at(t, start, testJitter) {
+		t.Fatal("not collected after the startup delay")
+	}
+
+	if _, ok := cm.Latest(); !ok {
+		t.Fatal("no document after a collection")
+	}
+
+	// Nothing changed: nothing to do.
+	if cm.at(t, start, 3*time.Minute) {
+		t.Error("collected without a change")
+	}
+
+	// A package transaction (SIGHUP) right after a collection waits for the minimum interval,
+	// then for the jitter: 2 min + 10 min + 2 min.
+	cm.Invalidate()
+
+	// Run wakes up at once on an invalidation.
+	if cm.at(t, start, 3*time.Minute) {
+		t.Error("collected at once after an invalidation")
+	}
+
+	if cm.at(t, start, 13*time.Minute) {
+		t.Error("collected before the minimum interval and the jitter")
+	}
+
+	if !cm.at(t, start, 14*time.Minute) {
+		t.Error("not collected after an invalidation")
+	}
+
+	// A file changes: apt update refreshed the metadata.
+	release := filepath.Join(root, "var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_resolute_InRelease")
+	if err := os.Chtimes(release, start.Add(time.Hour), start.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	if cm.at(t, start, time.Hour) {
+		t.Error("collected without the jitter")
+	}
+
+	if !cm.at(t, start, time.Hour+testJitter) {
+		t.Error("not collected after a watched file changed")
+	}
+
+	// Without any change, still at least every refreshInterval after the last collection (at
+	// 1h+jitter), then the jitter.
+	lastCollection := time.Hour + testJitter
+
+	if cm.at(t, start, lastCollection+refreshInterval) {
+		t.Error("collected before the jitter")
+	}
+
+	if !cm.at(t, start, lastCollection+refreshInterval+testJitter) {
+		t.Error("not refreshed after refreshInterval")
+	}
+
+	if cm.collections != 4 {
+		t.Errorf("%d collections, want 4", cm.collections)
+	}
+}
+
+func TestManagerIgnoresRPMDatabaseJournals(t *testing.T) {
+	t.Parallel()
+
+	root := rpmHost(t)
+	cm := newClockedManager(t, root)
+	start := cm.now
+	cm.at(t, start, testJitter)
+
+	// rpm -qa touches the SQLite journal: not a change of the packages.
+	shm := filepath.Join(root, "var/lib/rpm/rpmdb.sqlite-shm")
+	if err := os.WriteFile(shm, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if cm.at(t, start, time.Hour) || cm.at(t, start, 2*time.Hour) {
+		t.Error("collected after a journal change")
+	}
+
+	database := filepath.Join(root, "var/lib/rpm/rpmdb.sqlite")
+	if err := os.Chtimes(database, start.Add(3*time.Hour), start.Add(3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	cm.at(t, start, 3*time.Hour)
+
+	if !cm.at(t, start, 3*time.Hour+testJitter) {
+		t.Error("not collected after the rpm database changed")
+	}
+}
+
+func TestManagerKeepsTheLastDocumentOnFailure(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	start := cm.now
+	cm.at(t, start, testJitter)
+
+	first, _ := cm.Latest()
+
+	cm.collect = func(context.Context) (Document, error) { return Document{}, errors.New("boom") } //nolint:err113
+	cm.Invalidate()
+	cm.at(t, start, time.Hour)
+
+	if got, ok := cm.Latest(); !ok || got.ContentHash != first.ContentHash {
+		t.Errorf("Latest() = %v, %v, want the previous document", got.ContentHash, ok)
+	}
+}
+
+func TestManagerRunStopsWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(Options{HostRootPath: t.TempDir()})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error)
+
+	go func() { done <- m.Run(ctx) }()
+
+	m.Invalidate()
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run() = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+}
