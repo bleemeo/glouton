@@ -189,11 +189,47 @@ func (c *Client) PublishBytes(ctx context.Context, topic string, payload []byte,
 	return c.publishWrapper(ctx, topic, payloadBuffer, retry)
 }
 
+// PublishAsJSONAndDisconnect sends the payload encoded as JSON on the given topic,
+// then disconnects cli, waiting up to timeout for the message to be sent.
+// It does nothing when cli is nil or its connection isn't open.
+//
+// It takes the paho client rather than a Client: it's meant for after the Client
+// that connected cli stopped (e.g. at shutdown), and a Client built only to
+// send this message would lack the options its methods may rely on.
+func PublishAsJSONAndDisconnect(cli paho.Client, topic string, payload any, timeout time.Duration) error {
+	if cli == nil || !cli.IsConnectionOpen() {
+		return nil
+	}
+
+	defer cli.Disconnect(uint(timeout.Milliseconds())) //nolint:gosec // timeout is always non-negative
+
+	payloadBuffer, err := (&encoder{}).EncodeObject(payload)
+	if err != nil {
+		return err
+	}
+
+	if err := checkPayloadSize(payloadBuffer); err != nil {
+		return err
+	}
+
+	cli.Publish(topic, 1, false, payloadBuffer)
+
+	return nil
+}
+
+func checkPayloadSize(payload []byte) error {
+	if len(payload) > types.MaxMQTTPayloadSize {
+		return fmt.Errorf("%w: size is %d which is > %d", ErrPayloadTooLarge, len(payload), types.MaxMQTTPayloadSize)
+	}
+
+	return nil
+}
+
 func (c *Client) publishWrapper(ctx context.Context, topic string, payloadBuffer []byte, retry bool) error {
-	if len(payloadBuffer) > types.MaxMQTTPayloadSize {
+	if err := checkPayloadSize(payloadBuffer); err != nil {
 		c.encoder.PutBuffer(payloadBuffer)
 
-		return fmt.Errorf("%w: size is %d which is > %d", ErrPayloadTooLarge, len(payloadBuffer), types.MaxMQTTPayloadSize)
+		return err
 	}
 
 	msg, ok := c.publish(topic, payloadBuffer, retry)

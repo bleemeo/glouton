@@ -131,25 +131,24 @@ func (rs *reloadState) Close() {
 	// callbacks can't panic on a send) before disconnecting.
 	close(rs.stopped)
 
-	// The client only wraps the paho client kept in clientState.
-	mqtt := client.New(client.Options{ReloadState: rs.clientState, ID: "Bleemeo"})
+	cause := "Clean shutdown"
 
-	if mqtt.IsConnectionOpen() {
-		cause := "Clean shutdown"
+	if _, err := os.Stat(rs.upgradeFile); err == nil {
+		cause = "Upgrade"
+	}
 
-		if _, err := os.Stat(rs.upgradeFile); err == nil {
-			cause = "Upgrade"
-		}
+	if _, err := os.Stat(rs.autoUpgradeFile); err == nil {
+		cause = "Auto upgrade"
+	}
 
-		if _, err := os.Stat(rs.autoUpgradeFile); err == nil {
-			cause = "Auto upgrade"
-		}
-
-		if err := mqtt.PublishAsJSON(fmt.Sprintf("v1/agent/%s/disconnect", rs.agentID), disconnectCause{cause}, false); err != nil {
-			logger.V(1).Printf("Unable to publish on disconnect topic: %v", err)
-		}
-
-		mqtt.Disconnect(5 * time.Second)
+	err := client.PublishAsJSONAndDisconnect(
+		rs.clientState.Client(),
+		fmt.Sprintf("v1/agent/%s/disconnect", rs.agentID),
+		disconnectCause{cause},
+		5*time.Second,
+	)
+	if err != nil {
+		logger.V(1).Printf("Unable to publish on disconnect topic: %v", err)
 	}
 }
 
