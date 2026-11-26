@@ -155,6 +155,10 @@ type Connector struct {
 	mqttReportConsecutiveError int
 	disabledUntil              time.Time
 	disableReason              types.DisableReason
+	// When the connector last logged that it's disabled, and the deadline it logged then.
+	// While disabled, the health check repeats it only every disabledLogInterval.
+	lastDisabledLogAt   time.Time
+	loggedDisabledUntil time.Time
 
 	// initialized indicates whether the mqtt connector can be started
 	initialized bool
@@ -1053,6 +1057,10 @@ func (c *Connector) HealthCheck() bool {
 	return ok
 }
 
+// disabledLogInterval is how often the health check repeats that the connector is
+// still disabled. A disable can last days, saying it every minute floods the logs.
+const disabledLogInterval = 10 * time.Minute
+
 // healthCheck does the part of the health check that needs the connector lock.
 // It returns whether the connector is healthy, and whether Glouton must be
 // killed because MQTT didn't report for too long.
@@ -1062,10 +1070,18 @@ func (c *Connector) healthCheck(lastReport time.Time, ok bool) (bool, bool) {
 
 	ok = c.sync.HealthCheck() && ok
 
-	if time.Now().Before(c.disabledUntil) {
-		delay := time.Until(c.disabledUntil)
+	if now := time.Now(); now.Before(c.disabledUntil) {
+		if !c.disabledUntil.Equal(c.loggedDisabledUntil) || now.Sub(c.lastDisabledLogAt) >= disabledLogInterval {
+			logger.Printf(
+				"Bleemeo connector is still disabled until %s (for %v) due to '%v'",
+				c.disabledUntil.Format(time.RFC3339),
+				c.disabledUntil.Sub(now).Truncate(time.Second),
+				c.disableReason,
+			)
 
-		logger.Printf("Bleemeo connector is still disabled for %v due to '%v'", delay.Truncate(time.Second), c.disableReason)
+			c.lastDisabledLogAt = now
+			c.loggedDisabledUntil = c.disabledUntil
+		}
 
 		return false, false
 	}
@@ -1188,13 +1204,17 @@ func (c *Connector) disableCallback(reason types.DisableReason, until time.Time)
 	c.disabledUntil = until
 	c.disableReason = reason
 
+	// The health check doesn't need to repeat what's logged below before disabledLogInterval.
+	c.lastDisabledLogAt = time.Now()
+	c.loggedDisabledUntil = until
+
 	mqtt := c.mqtt
 
 	c.l.Unlock()
 
 	delay := time.Until(until)
 
-	logger.Printf("Disabling Bleemeo connector for %v due to '%v'", delay.Truncate(time.Second), reason)
+	logger.Printf("Disabling Bleemeo connector until %s (for %v) due to '%v'", until.Format(time.RFC3339), delay.Truncate(time.Second), reason)
 	c.sync.Disable(until, reason)
 
 	c.disableMqtt(mqtt, reason, until)

@@ -222,7 +222,9 @@ func (d *Discovery) configureMetricInputs(oldServices, services map[NameInstance
 
 				d.inputResult[key] = newInputResult(outcome, createErr)
 
-				err.Append(createErr)
+				if createErr != nil {
+					err.Append(fmt.Errorf("service %s instance %s: %w", service.Name, service.Instance, createErr))
+				}
 			}
 		}
 	}

@@ -130,8 +130,8 @@ func collectFrom(t *testing.T, serviceType ServiceName, port int, password strin
 // statsURLRequired lists the types whose input is only built from a stats URL.
 var statsURLRequired = map[ServiceName]bool{HAProxyService: true, JenkinsService: true} //nolint:gochecknoglobals
 
-// collectWith is collectFrom with a registry built from option. An input that cannot be built,
-// as MongoDB's that connects when it is built, is reported without a collection.
+// collectWith is collectFrom with a registry built from option. An input that cannot be built is
+// reported without a collection.
 func collectWith(t *testing.T, option registry.Option, serviceType ServiceName, port int, password string) ServiceState {
 	t.Helper()
 
@@ -186,8 +186,8 @@ func collectWith(t *testing.T, option registry.Option, serviceType ServiceName, 
 // that a refused connection reads as unreachable: otherwise a stopped daemon would read as
 // answered_error, which Bleemeo takes for a service needing configuration. A new input, or a
 // Telegraf upgrade that words its errors otherwise, fails here. Elasticsearch's input keeps only
-// the errors' text, and is covered by Go's wording of them. An input that connects when built
-// fails to build instead, which does not read as answered either.
+// the errors' text, and is covered by Go's wording of them. MongoDB's input only logs its errors:
+// this also checks that they are returned.
 func TestUnreachableDetected(t *testing.T) {
 	for serviceType := range inputBuilders {
 		if inputsWithoutNetwork[serviceType] {
@@ -198,11 +198,6 @@ func TestUnreachableDetected(t *testing.T) {
 			t.Parallel()
 
 			got := collectFromClosedPort(t, serviceType)
-
-			// MongoDB's input connects when it is built: it fails to build instead.
-			if got.InputStatus == InputStatusCreateFailed {
-				return
-			}
 
 			if got.Error == "" || got.InputStatus != InputStatusUnreachable {
 				t.Errorf("collecting from a closed port: got %+v, want an error with input status %q", got, InputStatusUnreachable)

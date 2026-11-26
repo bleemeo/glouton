@@ -17,15 +17,19 @@
 package api
 
 import (
+	"cmp"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/bleemeo/glouton/config"
+	"github.com/bleemeo/glouton/discovery"
 	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/logger"
 	"github.com/bleemeo/glouton/types"
@@ -399,24 +403,31 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	allMetrics, err := d.api.DB.Metrics(map[string]string{})
+	if err != nil {
+		logger.V(2).Printf("Can not retrieve services: %v", err)
+
+		err := render.Render(w, r, ErrInternalServerError(errServices))
+		if err != nil {
+			logger.V(2).Printf("Can not render error: %v", err)
+		}
+
+		return
+	}
+
+	metricItems := serviceMetricItems(allMetrics)
+
 	services, _ := d.api.Discovery.GetLatestDiscovery()
+	sortServices(services)
+
 	servicesRes := []render.Renderer{}
 
 	for _, service := range services {
 		if !isActive || service.Active {
-			netAddrs := []string{}
+			s := serviceFromDiscovery(service)
 
-			for _, addr := range service.ListenAddresses {
-				netAddrs = append(netAddrs, addr.String())
-			}
-
-			s := &Service{
-				Name:            service.Name,
-				ContainerID:     service.ContainerID,
-				IPAddress:       service.IPAddress,
-				ListenAddresses: netAddrs,
-				ExePath:         service.ExePath,
-				Active:          service.Active,
+			if items, ok := metricItems[discovery.NameInstance{Name: service.Name, Instance: service.Instance}]; ok {
+				s.MetricItems = items
 			}
 
 			metrics, err := d.api.DB.Metrics(map[string]string{types.LabelName: types.MetricServiceStatus, types.LabelService: service.Name, types.LabelServiceInstance: service.Instance})
@@ -447,6 +458,70 @@ func (d *Data) Services(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logger.V(2).Printf("Can not render error: %v", err)
 	}
+}
+
+// sortServices sorts services by name then instance. The discovery returns them in
+// map order, which would change the order shown in the web UI on every refresh.
+func sortServices(services []discovery.Service) {
+	slices.SortFunc(services, func(a, b discovery.Service) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Instance, b.Instance))
+	})
+}
+
+// serviceFromDiscovery converts a discovered service to its API model, without its status.
+func serviceFromDiscovery(service discovery.Service) *Service {
+	netAddrs := make([]string, 0, len(service.ListenAddresses))
+
+	for _, addr := range service.ListenAddresses {
+		netAddrs = append(netAddrs, addr.String())
+	}
+
+	return &Service{
+		Name:            service.Name,
+		Instance:        service.Instance,
+		ContainerID:     service.ContainerID,
+		IPAddress:       service.IPAddress,
+		ListenAddresses: netAddrs,
+		ExePath:         service.ExePath,
+		Active:          service.Active,
+		MetricItems:     []string{},
+	}
+}
+
+// serviceMetricItems returns, for each service, the sorted item label values of its metrics.
+// A metric belongs to the service named in its annotations, the link Bleemeo uses too:
+// service metrics don't carry the service as labels. service_status is left out,
+// it's selected by its service and service_instance labels.
+func serviceMetricItems(metrics []types.Metric) map[discovery.NameInstance][]string {
+	itemSets := make(map[discovery.NameInstance]map[string]struct{})
+
+	for _, metric := range metrics {
+		annotations := metric.Annotations()
+		if annotations.ServiceName == "" {
+			continue
+		}
+
+		labels := metric.Labels()
+		if labels[types.LabelName] == types.MetricServiceStatus {
+			continue
+		}
+
+		key := discovery.NameInstance{Name: annotations.ServiceName, Instance: annotations.ServiceInstance}
+
+		if itemSets[key] == nil {
+			itemSets[key] = make(map[string]struct{})
+		}
+
+		itemSets[key][labels[types.LabelItem]] = struct{}{}
+	}
+
+	result := make(map[discovery.NameInstance][]string, len(itemSets))
+
+	for key, set := range itemSets {
+		result[key] = slices.Sorted(maps.Keys(set))
+	}
+
+	return result
 }
 
 // AgentInformation returns some information about agent registration to Bleemeo Cloud.

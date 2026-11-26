@@ -19,6 +19,11 @@ export type Fact = {
 
 export type Service = {
   name: string;
+  // Empty for a service running on the host.
+  instance: string;
+  // Item label values of the service's own metrics, "" for metrics
+  // without item.
+  metricItems: string[];
   containerId: string;
   ipAddress: string;
   listenAddresses: string[];

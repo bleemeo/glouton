@@ -36,6 +36,8 @@ type SyncMetrics struct {
 	// first minutes.
 	startedAt func() time.Time
 	logs      *types.LogThrottle
+	// sleep waits between the registrations refused by the API. Tests replace it.
+	sleep func(time.Duration)
 
 	// l protects the fields below: UpdateMetrics, LastMetricActivation, MetricsState and
 	// DiagnosticArchive are called from other goroutines.
@@ -67,6 +69,7 @@ func New(option types.Option, now func() time.Time, startedAt func() time.Time) 
 		now:                    now,
 		startedAt:              startedAt,
 		logs:                   types.NewLogThrottle(now),
+		sleep:                  time.Sleep,
 		retryableMetricFailure: make(map[bleemeoTypes.FailureKind]bool),
 	}
 }

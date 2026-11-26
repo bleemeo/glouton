@@ -32,7 +32,6 @@ import (
 	"github.com/bleemeo/glouton/types"
 	"github.com/bleemeo/glouton/utils/gloutonexec"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/prometheus/storage"
 )
 
@@ -110,12 +109,11 @@ func (ma miscAppender) CollectWithState(ctx context.Context, state registry.Gath
 
 // miscAppenderMinute collects various metrics every minutes.
 type miscAppenderMinute struct {
-	containerRuntime  crTypes.RuntimeInterface
-	discovery         *discovery.Discovery
-	store             *store.Store
-	runner            *gloutonexec.Runner
-	getConfigWarnings func() prometheus.MultiError
-	queueSizeState    *queueSizeState
+	containerRuntime crTypes.RuntimeInterface
+	discovery        *discovery.Discovery
+	store            *store.Store
+	runner           *gloutonexec.Runner
+	queueSizeState   *queueSizeState
 }
 
 func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registry.GatherState, app storage.Appender) error {
@@ -171,28 +169,6 @@ func (ma miscAppenderMinute) CollectWithState(ctx context.Context, state registr
 	}
 
 	ma.queueSizeState.set(queueErrors)
-
-	desc := ma.getConfigWarnings().Error()
-	status := types.StatusWarning
-
-	if len(desc) == 0 {
-		status = types.StatusOk
-		desc = "configuration returned no warnings."
-	}
-
-	points = append(points, types.MetricPoint{
-		Value: float64(status.NagiosCode()),
-		Time:  state.T0,
-		Labels: map[string]string{
-			types.LabelName: "agent_config_warning",
-		},
-		Annotations: types.MetricAnnotations{
-			Status: types.StatusDescription{
-				StatusDescription: desc,
-				CurrentStatus:     status,
-			},
-		},
-	})
 
 	// Add SMART status and UPSD battery status metrics.
 	points = append(

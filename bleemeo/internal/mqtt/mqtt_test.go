@@ -98,6 +98,10 @@ func TestFailedPointsCache(t *testing.T) {
 
 type mockMQTTClient struct {
 	publishedPoints []metricPayload
+	// disconnected and status are what the health check sees of the connection.
+	disconnected  bool
+	status        types.MQTTConnectionStatus
+	disabledUntil time.Time
 }
 
 func (m *mockMQTTClient) PublishAsJSON(topic string, payload any, retry bool) error {
@@ -124,14 +128,17 @@ func (m *mockMQTTClient) PublishBytes(ctx context.Context, topic string, payload
 	return fmt.Errorf("%w: Payload is not a list of metrics", errors.ErrUnsupported)
 }
 
-func (*mockMQTTClient) Run(context.Context)    {}
-func (*mockMQTTClient) IsConnectionOpen() bool { return true }
+func (*mockMQTTClient) Run(context.Context)      {}
+func (m *mockMQTTClient) IsConnectionOpen() bool { return !m.disconnected }
 func (*mockMQTTClient) DiagnosticArchive(context.Context, types.ArchiveWriter) error {
 	return nil
 }
-func (*mockMQTTClient) LastReport() time.Time    { return time.Now() }
-func (*mockMQTTClient) Disable(time.Time)        {}
-func (*mockMQTTClient) DisabledUntil() time.Time { return time.Time{} }
+func (*mockMQTTClient) LastReport() time.Time      { return time.Now() }
+func (m *mockMQTTClient) Disable(until time.Time)  { m.disabledUntil = until }
+func (m *mockMQTTClient) DisabledUntil() time.Time { return m.disabledUntil }
+func (m *mockMQTTClient) ConnectionStatus() types.MQTTConnectionStatus {
+	return m.status
+}
 
 func (*mockMQTTClient) ForceReconnect()          {}
 func (*mockMQTTClient) Disconnect(time.Duration) {}

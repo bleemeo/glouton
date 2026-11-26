@@ -76,6 +76,19 @@ const (
 	// and that refresh may change them: waiting a bit avoids synchronizing facts that are
 	// about to change, which would need a second synchronization.
 	duplicateCheckFactsSyncDelay = 15 * time.Second
+
+	// While MQTT isn't connected, the health check says so only when something changed
+	// (a new attempt to connect, a new disable deadline), and otherwise at most once per
+	// disconnectedLogInterval. Saying it every minute floods the logs during a long outage
+	// without telling anything new. The client retries at least every 11 minutes (10 minutes
+	// with a 10% jitter), so each attempt gets its own line, and this interval must stay above
+	// that delay: otherwise the repeat could come just before the next attempt, which would
+	// log two lines in a row.
+	disconnectedLogInterval = 15 * time.Minute
+
+	// failedPointsLogThreshold is the number of points waiting to be sent above which the
+	// health check mentions them.
+	failedPointsLogThreshold = 1000
 )
 
 var ErrNotConnected = errors.New("currently not connected to MQTT")
@@ -132,6 +145,10 @@ type Client struct {
 	// Whether we should log that all failed points have
 	// been processed during the next health check.
 	shouldLogRecovery bool
+	// When the health check last logged that MQTT isn't connected, and the connection
+	// status it logged then. lastDisconnectedLogAt is zero while MQTT is connected.
+	lastDisconnectedLogAt time.Time
+	lastLoggedStatus      types.MQTTConnectionStatus
 
 	l             sync.Mutex
 	startedAt     time.Time
@@ -406,16 +423,25 @@ func (c *Client) LastReport() time.Time {
 
 // HealthCheck perform some health check and logger any issue found.
 func (c *Client) HealthCheck() bool {
-	ok := true
-
-	if !c.Connected() {
-		logger.Printf("Bleemeo connection (MQTT) is currently not established")
-
-		ok = false
-	}
-
 	c.l.Lock()
 	defer c.l.Unlock()
+
+	now := time.Now()
+	connected := c.connected()
+	failedPointsCount := c.failedPoints.Len()
+
+	if connected {
+		c.lastDisconnectedLogAt = time.Time{}
+	} else if c.mqtt != nil {
+		status := c.mqtt.ConnectionStatus()
+
+		if shouldLogDisconnected(c.lastDisconnectedLogAt, c.lastLoggedStatus, status, now) {
+			logger.Printf("%s", disconnectedMessage(status, failedPointsCount, now))
+
+			c.lastDisconnectedLogAt = now
+			c.lastLoggedStatus = status
+		}
+	}
 
 	lastAckAge := time.Since(c.lastAck)
 
@@ -426,15 +452,13 @@ func (c *Client) HealthCheck() bool {
 		logger.V(1).Printf("Didn't receive a recent ack from Bleemeo, the last one was received at %s (%s ago)", c.lastAck.Format(time.RFC3339), lastAckAge.Round(time.Second))
 	}
 
-	failedPointsCount := c.failedPoints.Len()
-
+	// While MQTT isn't connected, the points waiting to be sent are part of the
+	// disconnected message above, which isn't repeated every minute.
 	switch {
-	case failedPointsCount >= maxPendingPoints:
-		logger.Printf("%d points are waiting to be sent to the Bleemeo Cloud platform. Older points are being dropped", failedPointsCount)
-
-		c.shouldLogRecovery = true
-	case failedPointsCount > 1000:
-		logger.Printf("%d points are waiting to be sent to the Bleemeo Cloud platform", failedPointsCount)
+	case failedPointsCount > failedPointsLogThreshold:
+		if connected {
+			logger.Printf("%s", failedPointsMessage(failedPointsCount))
+		}
 
 		c.shouldLogRecovery = true
 	case failedPointsCount == 0 && c.shouldLogRecovery:
@@ -443,7 +467,138 @@ func (c *Client) HealthCheck() bool {
 		c.shouldLogRecovery = false
 	}
 
-	return ok
+	return connected
+}
+
+// shouldLogDisconnected tells whether the health check should log that MQTT isn't connected.
+// lastLogAt and logged are when it last did and the connection status it logged then,
+// lastLogAt is zero when it didn't since MQTT was last connected.
+func shouldLogDisconnected(lastLogAt time.Time, logged types.MQTTConnectionStatus, status types.MQTTConnectionStatus, now time.Time) bool {
+	switch {
+	case lastLogAt.IsZero():
+		return true
+	case now.Sub(lastLogAt) >= disconnectedLogInterval:
+		return true
+	case !status.LastAttemptAt.Equal(logged.LastAttemptAt):
+		return true
+	case !status.ConnectionLostAt.Equal(logged.ConnectionLostAt):
+		return true
+	case !status.DisabledUntil.Equal(logged.DisabledUntil):
+		return true
+	default:
+		return false
+	}
+}
+
+// disconnectedMessage explains why MQTT isn't connected: when the last attempt
+// to connect happened and how it ended, when the next one will happen, and
+// how many points are waiting to be sent.
+func disconnectedMessage(status types.MQTTConnectionStatus, failedPointsCount int, now time.Time) string {
+	var msg string
+
+	disabledErr, disabledErrOK := errors.AsType[*bleemeoTypes.DisabledError](status.LastAttemptErr)
+
+	// When the last attempt failed because the connector is disabled, and MQTT is disabled for the
+	// same period until after the next attempt date, the disable tells both why the last attempt
+	// failed and when the next one will happen.
+	if disabledErrOK && !status.AttemptInProgress &&
+		!status.LastAttemptAt.Before(status.ConnectionLostAt) && status.DisabledUntil.Equal(disabledErr.Until) &&
+		status.DisabledUntil.After(now) && !status.DisabledUntil.Before(status.NextAttemptAt) {
+		msg = fmt.Sprintf(
+			"Bleemeo connection (MQTT) is disabled until %s (in %s) due to '%v'",
+			status.DisabledUntil.Format(time.RFC3339),
+			formatDuration(status.DisabledUntil.Sub(now)),
+			disabledErr.Reason,
+		)
+	} else {
+		msg = "Bleemeo connection (MQTT) is not established: " + lastAttemptMessage(status, now) + "; " + nextAttemptMessage(status, now)
+	}
+
+	if failedPointsCount > failedPointsLogThreshold {
+		msg += fmt.Sprintf(". %d points are waiting to be sent", failedPointsCount)
+	}
+
+	return msg
+}
+
+// lastAttemptMessage tells when the last attempt to connect happened and how it ended.
+func lastAttemptMessage(status types.MQTTConnectionStatus, now time.Time) string {
+	switch {
+	case status.LastAttemptAt.IsZero() && status.ConnectionLostAt.IsZero():
+		return "no attempt to connect yet"
+	case status.LastAttemptErr != nil && !status.LastAttemptAt.Before(status.ConnectionLostAt):
+		return fmt.Sprintf("last attempt to connect %s failed: %v", dateAndAge(status.LastAttemptAt, now), status.LastAttemptErr)
+	case !status.ConnectionLostAt.IsZero() && !status.ConnectionLostAt.Before(status.LastAttemptAt):
+		last := "connection lost " + dateAndAge(status.ConnectionLostAt, now)
+		if status.ConnectionLostErr != nil {
+			last += fmt.Sprintf(": %v", status.ConnectionLostErr)
+		}
+
+		return last
+	default:
+		// The connection was dropped on purpose, e.g. to reconnect or because MQTT got disabled.
+		return "connection established " + dateAndAge(status.LastAttemptAt, now) + " was closed by Glouton"
+	}
+}
+
+// nextAttemptMessage tells when the next attempt to connect will happen.
+func nextAttemptMessage(status types.MQTTConnectionStatus, now time.Time) string {
+	switch {
+	case status.AttemptInProgress:
+		return "an attempt to connect is in progress"
+	case status.DisabledUntil.After(now) && !status.DisabledUntil.Before(status.NextAttemptAt):
+		return fmt.Sprintf(
+			"connection is disabled, next attempt at %s (in %s)",
+			status.DisabledUntil.Format(time.RFC3339),
+			formatDuration(status.DisabledUntil.Sub(now)),
+		)
+	case status.NextAttemptAt.After(now):
+		return fmt.Sprintf(
+			"next attempt at %s (in %s)",
+			status.NextAttemptAt.Format(time.RFC3339),
+			formatDuration(status.NextAttemptAt.Sub(now)),
+		)
+	default:
+		return "next attempt soon"
+	}
+}
+
+// dateAndAge formats t as "at <date> (<age> ago)".
+func dateAndAge(t time.Time, now time.Time) string {
+	return fmt.Sprintf("at %s (%s ago)", t.Format(time.RFC3339), formatDuration(now.Sub(t)))
+}
+
+// formatDuration formats d rounded to the second, or to the minute when it's at least an hour,
+// without the trailing zero seconds: "9m51s", "118h31m".
+func formatDuration(d time.Duration) string {
+	if d < time.Hour {
+		return d.Round(time.Second).String()
+	}
+
+	return strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
+}
+
+func failedPointsMessage(failedPointsCount int) string {
+	if failedPointsCount >= maxPendingPoints {
+		return fmt.Sprintf("%d points are waiting to be sent to the Bleemeo Cloud platform. Older points are being dropped", failedPointsCount)
+	}
+
+	return fmt.Sprintf("%d points are waiting to be sent to the Bleemeo Cloud platform", failedPointsCount)
+}
+
+// getToken returns the OAuth token used as the MQTT password. When the connector
+// is disabled, it disables MQTT until the connector is enabled again.
+func (c *Client) getToken(ctx context.Context) (string, error) {
+	password, err := c.opts.GetToken(ctx)
+	if err != nil {
+		if disabledErr, ok := errors.AsType[*bleemeoTypes.DisabledError](err); ok {
+			c.Disable(disabledErr.Until, disabledErr.Reason)
+		}
+
+		return "", fmt.Errorf("unable to get OAuth token: %w", err)
+	}
+
+	return password, nil
 }
 
 func (c *Client) pahoOptions(ctx context.Context) (*paho.ClientOptions, error) {
@@ -479,9 +634,9 @@ func (c *Client) pahoOptions(ctx context.Context) (*paho.ClientOptions, error) {
 	rs := c.opts.ReloadState.MQTTReloadState()
 	pahoOptions.SetOnConnectHandler(rs.OnConnect)
 
-	password, err := c.opts.GetToken(ctx)
+	password, err := c.getToken(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("unable to get OAuth token: %w", err)
+		return nil, err
 	}
 
 	pahoOptions.SetPassword("oauth:" + password) // the API expects the 'oauth:' prefix to handle the password as an OAuth token

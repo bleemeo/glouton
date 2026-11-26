@@ -108,7 +108,7 @@ function Details({
               fontWeight="semibold"
               wordBreak="break-all"
             >
-              {s.name}
+              {s.instance ? `${s.name} (${s.instance})` : s.name}
             </Drawer.Title>
           </VStack>
           <IconButton
@@ -124,9 +124,9 @@ function Details({
 
       <Drawer.Body>
         <VStack align="stretch" gap="5" pt="2">
-          <ServiceAvailability serviceName={s.name} />
+          <ServiceAvailability service={s} />
 
-          <ServiceKeyMetrics serviceName={s.name} />
+          <ServiceKeyMetrics service={s} />
 
           {s.statusDescription ? (
             <Section label="Status detail">
