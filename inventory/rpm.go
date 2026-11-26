@@ -1,0 +1,503 @@
+// Copyright 2015-2026 Bleemeo
+//
+// bleemeo.com an infrastructure monitoring solution in the Cloud
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package inventory
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// rpmDatabases are the files of an rpm database: SQLite (EL9, Fedora), Berkeley DB (EL8) or
+// ndb, in /var/lib/rpm or /usr/lib/sysimage/rpm.
+var rpmDatabases = []string{ //nolint:gochecknoglobals
+	"var/lib/rpm/rpmdb.sqlite",
+	"var/lib/rpm/Packages",
+	"var/lib/rpm/Packages.db",
+	"usr/lib/sysimage/rpm/rpmdb.sqlite",
+	"usr/lib/sysimage/rpm/Packages.db",
+}
+
+// rpmQueryFormat is one package per line, tab-separated; rpm writes (none) for a missing value.
+const rpmQueryFormat = `%{NAME}\t%{EPOCH}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{INSTALLTIME}\n`
+
+// exit codes telling something rather than a failure.
+const (
+	dnfUpdatesAvailable = 100
+	rebootNeeded        = 1
+)
+
+type rpmPackage struct {
+	name, version, release, arch string
+	epoch                        *int
+	sourceName, sourceVersion    string
+	installedAt                  *time.Time
+}
+
+func (p rpmPackage) key() string { return p.name + "." + p.arch }
+
+func (p rpmPackage) epochValue() int {
+	if p.epoch == nil {
+		return 0
+	}
+
+	return *p.epoch
+}
+
+func (c *collector) isRPMHost() bool {
+	return slices.ContainsFunc(rpmDatabases, c.exists)
+}
+
+type rpmPending struct {
+	version, repo string
+}
+
+// collectRPM reads the packages from rpm, their repository and the pending updates from dnf
+// (from its cache only: Glouton never refreshes the host's metadata), the locks from the
+// versionlock files and the reboot state from needs-restarting.
+func (c *collector) collectRPM(ctx context.Context, doc *Document) {
+	doc.PackageManager = PackageManager{Family: FamilyRPM, VersionFormat: "rpm"}
+
+	packages, err := c.rpmPackages(ctx)
+	if err != nil {
+		c.fail(doc, "rpm", err)
+
+		return
+	}
+
+	origins, err := c.dnfOrigins(ctx)
+	if err != nil {
+		c.fail(doc, "dnf-repoquery", err)
+	}
+
+	extras, err := c.dnfExtras(ctx)
+	if err != nil {
+		c.fail(doc, "dnf-list-extras", err)
+	}
+
+	pending, err := c.dnfCheckUpdate(ctx)
+	if err != nil {
+		c.fail(doc, "dnf-check-update", err)
+	}
+
+	advisories, err := c.dnfSecurityAdvisories(ctx)
+	if err != nil {
+		c.fail(doc, "dnf-updateinfo", err)
+	}
+
+	locked := c.versionLocks()
+
+	if refreshedAt := c.dnfCacheRefreshedAt(); !refreshedAt.IsZero() {
+		doc.PackageManager.MetadataRefreshedAt = &refreshedAt
+	}
+
+	for _, pkg := range packages {
+		if pkg.name == "rpm" {
+			doc.OS.Arch = pkg.arch
+		}
+
+		entry := Package{
+			Name:          pkg.name,
+			Version:       pkg.version + "-" + pkg.release,
+			Epoch:         pkg.epoch,
+			Arch:          pkg.arch,
+			SourceName:    pkg.sourceName,
+			SourceVersion: pkg.sourceVersion,
+			InstalledAt:   pkg.installedAt,
+			Origin:        origins[pkg.key()+"-"+pkg.version+"-"+pkg.release],
+			Obsolete:      extras[pkg.key()],
+			Held:          locked(pkg.name),
+		}
+
+		if update, ok := pending[pkg.key()]; ok {
+			entry.PendingVersion = update.version
+			entry.PendingOrigin = PendingUpdates
+			entry.PendingAdvisories = advisories[pkg.key()+"-"+update.version]
+
+			if len(entry.PendingAdvisories) > 0 {
+				entry.PendingOrigin = PendingSecurity
+			}
+		}
+
+		doc.Packages = append(doc.Packages, entry)
+	}
+
+	c.rpmKernelAndReboot(ctx, doc, packages)
+}
+
+func (c *collector) rpmPackages(ctx context.Context) ([]rpmPackage, error) {
+	output, err := c.run(ctx, "rpm", "-qa", "--queryformat", rpmQueryFormat)
+	if err != nil {
+		return nil, err
+	}
+
+	var packages []rpmPackage
+
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		fields := strings.Split(scanner.Text(), "\t")
+		// gpg-pubkey entries are the repositories' keys, not packages.
+		if len(fields) != 7 || fields[0] == "gpg-pubkey" || fields[4] == "(none)" {
+			continue
+		}
+
+		pkg := rpmPackage{name: fields[0], version: fields[2], release: fields[3], arch: fields[4]}
+
+		if epoch, err := strconv.Atoi(fields[1]); err == nil {
+			pkg.epoch = &epoch
+		}
+
+		pkg.sourceName, pkg.sourceVersion = parseSourceRPM(fields[5])
+		if pkg.sourceName == "" {
+			pkg.sourceName, pkg.sourceVersion = pkg.name, pkg.version+"-"+pkg.release
+		}
+
+		if seconds, err := strconv.ParseInt(fields[6], 10, 64); err == nil && seconds > 0 {
+			pkg.installedAt = new(time.Unix(seconds, 0).UTC())
+		}
+
+		packages = append(packages, pkg)
+	}
+
+	return packages, nil
+}
+
+// parseSourceRPM splits "openssl-3.2.2-6.el9_6.src.rpm" into "openssl" and "3.2.2-6.el9_6".
+func parseSourceRPM(source string) (string, string) {
+	source = strings.TrimSuffix(strings.TrimSuffix(source, ".src.rpm"), ".nosrc.rpm")
+
+	release := strings.LastIndex(source, "-")
+	if release <= 0 {
+		return "", ""
+	}
+
+	version := strings.LastIndex(source[:release], "-")
+	if version <= 0 {
+		return "", ""
+	}
+
+	return source[:version], source[version+1:]
+}
+
+// dnfOrigins answers the repository each installed package came from, by
+// "name.arch-version-release".
+func (c *collector) dnfOrigins(ctx context.Context) (map[string]string, error) {
+	// Space-separated: neither part holds one. dnf5 needs the \n, dnf4 adds its own newline and
+	// may print the \n as is: it is trimmed.
+	output, err := c.run(ctx, "dnf", "--cacheonly", "--quiet", "repoquery", "--installed", "--queryformat", `%{name}.%{arch}-%{version}-%{release} %{from_repo}\n`)
+	if err != nil {
+		return nil, err
+	}
+
+	origins := make(map[string]string)
+
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		fields := strings.Fields(strings.TrimSuffix(strings.TrimSpace(scanner.Text()), `\n`))
+		if len(fields) != 2 {
+			continue
+		}
+
+		if repo := fields[1]; repo != "<unknown>" && repo != "@System" {
+			origins[fields[0]] = repo
+		}
+	}
+
+	return origins, nil
+}
+
+// dnfExtras answers the installed packages no enabled repository provides, by "name.arch".
+func (c *collector) dnfExtras(ctx context.Context) (map[string]bool, error) {
+	output, err := c.run(ctx, "dnf", "--cacheonly", "--quiet", "list", "--extras")
+	if err != nil {
+		return nil, err
+	}
+
+	extras := make(map[string]bool)
+
+	for _, entry := range dnfEntries(output) {
+		extras[entry[0]] = true
+	}
+
+	return extras, nil
+}
+
+// dnfCheckUpdate answers the candidate of each package to update, by "name.arch". dnf exits
+// with 100 when there are updates.
+func (c *collector) dnfCheckUpdate(ctx context.Context) (map[string]rpmPending, error) {
+	output, err := c.run(ctx, "dnf", "--cacheonly", "--quiet", "check-update")
+	if err != nil && exitCode(err) != dnfUpdatesAvailable {
+		return nil, err
+	}
+
+	pending := make(map[string]rpmPending)
+
+	for _, entry := range dnfEntries(output) {
+		pending[entry[0]] = rpmPending{version: stripEpoch(entry[1]), repo: entry[2]}
+	}
+
+	return pending, nil
+}
+
+// dnfEntryVersion is the version column of dnf's lists: [epoch:]version-release.
+var dnfEntryVersion = regexp.MustCompile(`^(\d+:)?[^-\s]+-\S+$`)
+
+// dnfEntries reads the "name.arch  [epoch:]version-release  repository" triples of dnf's lists.
+// They are read as a stream of words, because dnf wraps a long name on its own line; a section
+// header ("Obsoleting Packages", "Extra Packages") is skipped as a word that does not fit.
+func dnfEntries(output []byte) [][3]string {
+	var (
+		entries [][3]string
+		words   []string
+	)
+
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "Obsoleting") {
+			break
+		}
+
+		words = append(words, strings.Fields(line)...)
+	}
+
+	for i := 0; i+2 < len(words); {
+		name, version, repo := words[i], words[i+1], words[i+2]
+		if !strings.Contains(name, ".") || !dnfEntryVersion.MatchString(version) {
+			i++
+
+			continue
+		}
+
+		entries = append(entries, [3]string{name, version, repo})
+		i += 3
+	}
+
+	return entries
+}
+
+func stripEpoch(version string) string {
+	if _, after, found := strings.Cut(version, ":"); found {
+		return after
+	}
+
+	return version
+}
+
+// nevra is name-[epoch:]version-release.arch, as advisories name the packages they fix.
+var nevra = regexp.MustCompile(`^(.+)-(?:\d+:)?([^-:]+-[^-]+)\.([^.]+)$`)
+
+// dnfSecurityAdvisories answers the security advisories covering each candidate, by
+// "name.arch-version-release". dnf4 writes "ID Severity/Sec. NEVRA", dnf5
+// "ID security Severity NEVRA Issued".
+func (c *collector) dnfSecurityAdvisories(ctx context.Context) (map[string][]Advisory, error) {
+	output, err := c.run(ctx, "dnf", "--cacheonly", "--quiet", "updateinfo", "list", "--security")
+	if err != nil {
+		return nil, err
+	}
+
+	advisories := make(map[string][]Advisory)
+
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 3 || !strings.Contains(fields[0], "-") || fields[0] == "Name" {
+			continue
+		}
+
+		advisory := Advisory{ID: fields[0]}
+
+		switch {
+		case strings.Contains(fields[1], "/"):
+			advisory.Severity, _, _ = strings.Cut(fields[1], "/")
+		case fields[1] == "security" && len(fields) > 3:
+			advisory.Severity = fields[2]
+		}
+
+		if advisory.Severity == "None" {
+			advisory.Severity = ""
+		}
+
+		for _, field := range fields[1:] {
+			match := nevra.FindStringSubmatch(field)
+			if match == nil {
+				continue
+			}
+
+			key := match[1] + "." + match[3] + "-" + match[2]
+			if !slices.Contains(advisories[key], advisory) {
+				advisories[key] = append(advisories[key], advisory)
+			}
+
+			break
+		}
+	}
+
+	return advisories, nil
+}
+
+// versionLocks reads dnf's versionlock files (dnf4's versionlock.list, dnf5's
+// versionlock.toml), so that no plugin command has to run; it answers whether a package name
+// is locked.
+func (c *collector) versionLocks() func(name string) bool {
+	var lines []string
+
+	if content, err := os.ReadFile(c.hostPath("etc/dnf/plugins/versionlock.list")); err == nil {
+		for line := range strings.SplitSeq(string(content), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "!") {
+				lines = append(lines, line)
+			}
+		}
+	}
+
+	names := make(map[string]bool)
+
+	if content, err := os.ReadFile(c.hostPath("etc/dnf/versionlock.toml")); err == nil {
+		for line := range strings.SplitSeq(string(content), "\n") {
+			key, value, found := strings.Cut(line, "=")
+			if found && strings.TrimSpace(key) == "name" {
+				names[strings.Trim(strings.TrimSpace(value), `"'`)] = true
+			}
+		}
+	}
+
+	return func(name string) bool {
+		if names[name] {
+			return true
+		}
+
+		// "openssl-libs-1:3.2.2-6.el9_6.*" locks openssl-libs, not openssl: what follows the
+		// name is a version, which starts with a digit.
+		for _, line := range lines {
+			rest, found := strings.CutPrefix(line, name+"-")
+			if found && rest != "" && isDigit(rest[0]) {
+				return true
+			}
+		}
+
+		return false
+	}
+}
+
+// dnfCacheRefreshedAt is the newest repository metadata in dnf's system cache (dnf4 and dnf5).
+func (c *collector) dnfCacheRefreshedAt() time.Time {
+	var newest time.Time
+
+	for _, pattern := range []string{"var/cache/dnf/*/repodata/repomd.xml", "var/cache/libdnf5/*/repodata/repomd.xml"} {
+		matches, _ := filepath.Glob(c.hostPath(pattern))
+		for _, match := range matches {
+			if info, err := os.Stat(match); err == nil && info.ModTime().After(newest) {
+				newest = info.ModTime()
+			}
+		}
+	}
+
+	return newest.UTC()
+}
+
+// rpmKernelAndReboot fills the installed kernels (kernel-core, or kernel before EL8) and the
+// reboot state, from needs-restarting (dnf4's tool, or dnf5's subcommand), else from the
+// kernels.
+func (c *collector) rpmKernelAndReboot(ctx context.Context, doc *Document, packages []rpmPackage) {
+	kernelPackage := "kernel"
+	if slices.ContainsFunc(packages, func(p rpmPackage) bool { return p.name == "kernel-core" }) {
+		kernelPackage = "kernel-core"
+	}
+
+	var latest *rpmPackage
+
+	for i, pkg := range packages {
+		if pkg.name != kernelPackage {
+			continue
+		}
+
+		doc.Kernel.Installed = append(doc.Kernel.Installed, pkg.version+"-"+pkg.release+"."+pkg.arch)
+
+		if latest == nil || compareRPMEVR(pkg.epochValue(), pkg.version, pkg.release, latest.epochValue(), latest.version, latest.release) > 0 {
+			latest = &packages[i]
+		}
+	}
+
+	if latest != nil && doc.Kernel.Running != "" {
+		doc.Kernel.RunningIsLatest = new(latest.version+"-"+latest.release+"."+latest.arch == doc.Kernel.Running)
+	}
+
+	required, requiredBy, err := c.needsRestarting(ctx)
+	if err == nil {
+		doc.Reboot = Reboot{Required: new(required), RequiredBy: requiredBy, Source: "needs-restarting"}
+
+		return
+	}
+
+	c.fail(doc, "needs-restarting", err)
+
+	if doc.Kernel.RunningIsLatest != nil {
+		doc.Reboot = Reboot{Required: new(!*doc.Kernel.RunningIsLatest), Source: "kernel-comparison"}
+		if !*doc.Kernel.RunningIsLatest {
+			doc.Reboot.RequiredBy = []string{kernelPackage}
+		}
+	}
+}
+
+// needsRestarting runs needs-restarting -r: it exits with 1 when a reboot is needed, listing
+// the packages asking for it as "  * kernel".
+func (c *collector) needsRestarting(ctx context.Context) (bool, []string, error) {
+	output, err := c.run(ctx, "needs-restarting", "-r")
+	if errors.Is(err, exec.ErrNotFound) {
+		output, err = c.run(ctx, "dnf", "needs-restarting", "-r")
+	}
+
+	switch code := exitCode(err); {
+	case err == nil:
+		return false, nil, nil
+	case code == rebootNeeded:
+	default:
+		return false, nil, err
+	}
+
+	var requiredBy []string
+
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		if name, found := strings.CutPrefix(strings.TrimSpace(scanner.Text()), "* "); found {
+			requiredBy = append(requiredBy, strings.TrimSpace(name))
+		}
+	}
+
+	return true, requiredBy, nil
+}
+
+// exitCode is the exit code of a command that ran and failed, -1 otherwise.
+func exitCode(err error) int {
+	var coded interface{ ExitCode() int }
+
+	if errors.As(err, &coded) {
+		return coded.ExitCode()
+	}
+
+	return -1
+}

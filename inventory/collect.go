@@ -98,6 +98,8 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 	switch {
 	case c.exists(dpkgStatusPath):
 		c.collectDeb(ctx, &doc)
+	case c.isRPMHost():
+		c.collectRPM(ctx, &doc)
 	default:
 		// No package manager this collector knows (immutable OSes): OS and kernel only, the
 		// reboot state stays unknown.

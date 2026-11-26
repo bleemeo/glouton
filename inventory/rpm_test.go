@@ -1,0 +1,241 @@
+// Copyright 2015-2026 Bleemeo
+//
+// bleemeo.com an infrastructure monitoring solution in the Cloud
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package inventory
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+const (
+	cmdRPM              = "rpm -qa --queryformat " + rpmQueryFormat
+	cmdRepoquery        = `dnf --cacheonly --quiet repoquery --installed --queryformat %{name}.%{arch}-%{version}-%{release} %{from_repo}\n`
+	cmdExtras           = "dnf --cacheonly --quiet list --extras"
+	cmdCheckUpdate      = "dnf --cacheonly --quiet check-update"
+	cmdUpdateinfo       = "dnf --cacheonly --quiet updateinfo list --security"
+	cmdNeedsRestarting  = "needs-restarting -r"
+	cmdDNF5NeedsRestart = "dnf needs-restarting -r"
+)
+
+func rpmRunner() fakeRunner {
+	return fakeRunner{
+		outputs: map[string]string{
+			cmdRPM:             "rpm-qa.txt",
+			cmdRepoquery:       "dnf-repoquery.txt",
+			cmdExtras:          "dnf-list-extras.txt",
+			cmdCheckUpdate:     "dnf-check-update.txt",
+			cmdUpdateinfo:      "dnf-updateinfo-dnf4.txt",
+			cmdNeedsRestarting: "needs-restarting.txt",
+		},
+		exitCodes: map[string]int{cmdCheckUpdate: dnfUpdatesAvailable, cmdNeedsRestarting: rebootNeeded},
+	}
+}
+
+func cacheRefreshedAt() time.Time { return time.Date(2026, 11, 26, 5, 0, 0, 0, time.UTC) }
+
+func rpmHost(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+
+	if err := os.CopyFS(root, os.DirFS("testdata/rpm-host")); err != nil {
+		t.Fatal(err)
+	}
+
+	repomd := filepath.Join(root, "var/cache/dnf/baseos-a1b2c3/repodata/repomd.xml")
+	if err := os.Chtimes(repomd, cacheRefreshedAt(), cacheRefreshedAt()); err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func collectRocky(t *testing.T, runner fakeRunner) Document {
+	t.Helper()
+
+	doc, err := Collect(t.Context(), Options{
+		HostRootPath:  rpmHost(t),
+		Runner:        runner,
+		Now:           func() time.Time { return time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC) },
+		KernelRelease: func() (string, error) { return "5.14.0-570.el9.x86_64", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validate(t, doc)
+
+	return doc
+}
+
+func TestCollectRPM(t *testing.T) {
+	t.Parallel()
+
+	doc := collectRocky(t, rpmRunner())
+
+	if len(doc.Collector.Errors) > 0 {
+		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+
+	if doc.OS.ID != "rocky" || doc.OS.VersionID != "9.6" || doc.OS.Arch != "x86_64" {
+		t.Errorf("os = %+v", doc.OS)
+	}
+
+	wantManager := PackageManager{Family: FamilyRPM, VersionFormat: "rpm", MetadataRefreshedAt: new(cacheRefreshedAt())}
+	if diff := cmp.Diff(wantManager, doc.PackageManager); diff != "" {
+		t.Errorf("package manager (-want +got):\n%s", diff)
+	}
+
+	packages := packagesByName(doc)
+
+	if _, ok := packages["gpg-pubkey"]; ok {
+		t.Error("gpg-pubkey is a repository key, not a package")
+	}
+
+	installedAt := time.Unix(1761900000, 0).UTC()
+	advisory := []Advisory{{ID: "RLSA-2026:1234", Severity: "Important"}}
+
+	want := map[string]Package{
+		"openssl-libs": {
+			Name: "openssl-libs", Epoch: new(1), Version: "3.2.2-6.el9_6", Arch: "x86_64",
+			SourceName: "openssl", SourceVersion: "3.2.2-6.el9_6", InstalledAt: &installedAt, Origin: "baseos",
+			PendingVersion: "3.2.2-6.el9_6.1", PendingOrigin: PendingSecurity, PendingAdvisories: advisory,
+			Held: true,
+		},
+		"custom-tool": {
+			Name: "custom-tool", Version: "1.0-1", Arch: "noarch",
+			SourceName: "custom-tool", SourceVersion: "1.0-1", InstalledAt: new(time.Unix(1762000000, 0).UTC()),
+			Origin: "@commandline", Obsolete: true,
+		},
+	}
+
+	for name, wantPackage := range want {
+		if diff := cmp.Diff(wantPackage, packages[name]); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", name, diff)
+		}
+	}
+
+	if packages["openssl"].Held {
+		t.Error("the lock on openssl-libs does not lock openssl")
+	}
+
+	wantKernel := Kernel{
+		Running:         "5.14.0-570.el9.x86_64",
+		Installed:       []string{"5.14.0-570.22.1.el9_6.x86_64", "5.14.0-570.el9.x86_64"},
+		RunningIsLatest: new(false),
+	}
+	if diff := cmp.Diff(wantKernel, doc.Kernel); diff != "" {
+		t.Errorf("kernel (-want +got):\n%s", diff)
+	}
+
+	wantReboot := Reboot{Required: new(true), RequiredBy: []string{"glibc", "kernel"}, Source: "needs-restarting"}
+	if diff := cmp.Diff(wantReboot, doc.Reboot); diff != "" {
+		t.Errorf("reboot (-want +got):\n%s", diff)
+	}
+}
+
+func TestCollectRPMWithDNF5(t *testing.T) {
+	t.Parallel()
+
+	// dnf5 lists advisories with a type column, and needs-restarting is its subcommand.
+	runner := rpmRunner()
+	runner.outputs = maps.Clone(runner.outputs)
+	runner.outputs[cmdUpdateinfo] = "dnf-updateinfo-dnf5.txt"
+	delete(runner.outputs, cmdNeedsRestarting)
+	runner.outputs[cmdDNF5NeedsRestart] = "needs-restarting.txt"
+	runner.exitCodes = map[string]int{cmdCheckUpdate: dnfUpdatesAvailable, cmdDNF5NeedsRestart: rebootNeeded}
+
+	doc := collectRocky(t, runner)
+
+	if len(doc.Collector.Errors) > 0 {
+		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+
+	got := packagesByName(doc)["openssl"]
+	if got.PendingOrigin != PendingSecurity || len(got.PendingAdvisories) != 1 || got.PendingAdvisories[0].Severity != "Important" {
+		t.Errorf("openssl = %+v", got)
+	}
+
+	if doc.Reboot.Required == nil || !*doc.Reboot.Required {
+		t.Errorf("reboot = %+v", doc.Reboot)
+	}
+}
+
+func TestCollectRPMRebootByKernel(t *testing.T) {
+	t.Parallel()
+
+	// Neither needs-restarting: the kernels tell.
+	runner := rpmRunner()
+	runner.outputs = maps.Clone(runner.outputs)
+	delete(runner.outputs, cmdNeedsRestarting)
+
+	doc := collectRocky(t, runner)
+
+	want := Reboot{Required: new(true), RequiredBy: []string{"kernel-core"}, Source: "kernel-comparison"}
+	if diff := cmp.Diff(want, doc.Reboot); diff != "" {
+		t.Errorf("reboot (-want +got):\n%s", diff)
+	}
+
+	if len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != "needs-restarting" {
+		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+}
+
+func TestParseSourceRPM(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string][2]string{
+		"openssl-3.2.2-6.el9_6.src.rpm":        {"openssl", "3.2.2-6.el9_6"},
+		"python3.11-pip-22.3.1-5.el9.src.rpm":  {"python3.11-pip", "22.3.1-5.el9"},
+		"kernel-5.14.0-570.22.1.el9_6.src.rpm": {"kernel", "5.14.0-570.22.1.el9_6"},
+		"(none)":                               {"", ""},
+	}
+
+	for source, want := range cases {
+		name, version := parseSourceRPM(source)
+		if name != want[0] || version != want[1] {
+			t.Errorf("parseSourceRPM(%q) = %q, %q, want %q", source, name, version, want)
+		}
+	}
+}
+
+func TestRPMVerCmp(t *testing.T) {
+	t.Parallel()
+
+	// As rpm orders them: a digit segment is newer than a letter one, so 1.0a < 1.0.1.
+	ordered := []string{"1.0~rc1", "1.0", "1.0^git1", "1.0a", "1.0.1", "1.2", "1.10", "2"}
+
+	for i, a := range ordered {
+		for j, b := range ordered {
+			got := rpmvercmp(a, b)
+
+			switch {
+			case i < j && got >= 0, i > j && got <= 0, i == j && got != 0:
+				t.Errorf("rpmvercmp(%q, %q) = %d", a, b, got)
+			}
+		}
+	}
+
+	if compareRPMEVR(0, "5.14.0", "570.22.1.el9_6", 0, "5.14.0", "570.el9") <= 0 {
+		t.Error("570.22.1.el9_6 is newer than 570.el9")
+	}
+}

@@ -19,9 +19,12 @@ package inventory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,11 +33,19 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// fakeRunner answers each command with a testdata file, or an error.
+// fakeRunner answers each command with a testdata file, or an error. A command of exitCodes
+// fails with that code, its output still returned, as a real command's would be.
 type fakeRunner struct {
-	outputs map[string]string
-	err     error
+	outputs   map[string]string
+	exitCodes map[string]int
+	err       error
 }
+
+type fakeExitError int
+
+func (e fakeExitError) Error() string { return "exit status " + strconv.Itoa(int(e)) }
+
+func (e fakeExitError) ExitCode() int { return int(e) }
 
 func (r fakeRunner) Run(_ context.Context, option gloutonexec.Option, name string, args ...string) ([]byte, error) {
 	if !option.SkipInContainer {
@@ -49,10 +60,19 @@ func (r fakeRunner) Run(_ context.Context, option gloutonexec.Option, name strin
 
 	file, ok := r.outputs[command]
 	if !ok {
-		return nil, errors.New("unexpected command: " + command) //nolint:err113
+		return nil, fmt.Errorf("unexpected command %q: %w", command, exec.ErrNotFound)
 	}
 
-	return os.ReadFile(filepath.Join("testdata", file))
+	output, err := os.ReadFile(filepath.Join("testdata", file))
+	if err != nil {
+		return nil, err
+	}
+
+	if code, ok := r.exitCodes[command]; ok {
+		return output, fakeExitError(code)
+	}
+
+	return output, nil
 }
 
 func debOutputs() map[string]string {
