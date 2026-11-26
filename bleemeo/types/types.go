@@ -211,6 +211,9 @@ type GloutonAccountConfig struct {
 	// SendConfigStatus is true only when the account's config is the boolean true: a missing
 	// config disables the feature.
 	SendConfigStatus bool
+	// SendInventory is true only when the account's config is the boolean true: a missing
+	// config disables the feature.
+	SendInventory bool
 }
 
 type GloutonAgentConfig struct {

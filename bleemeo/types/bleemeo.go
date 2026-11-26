@@ -119,9 +119,12 @@ const (
 	ConfigTypeGloutonSendRegistrationStatus = 2001
 	// ConfigTypeGloutonSendConfigStatus allows sending the Agent's config_status.
 	ConfigTypeGloutonSendConfigStatus = 2002
-	ConfigTypeAgentMetricsAllowlist   = 10000
-	ConfigTypeAgentMetricsResolution  = 11000
-	ConfigTypeSuspended               = 100000
+	// ConfigTypeGloutonSendInventory allows sending the host's software inventory. Off unless the
+	// account's config is the boolean true; the host's inventory.enable has the last word.
+	ConfigTypeGloutonSendInventory   = 2003
+	ConfigTypeAgentMetricsAllowlist  = 10000
+	ConfigTypeAgentMetricsResolution = 11000
+	ConfigTypeSuspended              = 100000
 )
 
 // Application is a group of services.

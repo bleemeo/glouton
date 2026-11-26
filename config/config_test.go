@@ -199,6 +199,9 @@ func TestStructuredConfig(t *testing.T) { //nolint:maintidx
 		},
 		DiskIgnore:  []string{"^(ram|loop|fd|(h|s|v|xv)d[a-z]|nvme\\d+n\\d+p)\\d+$"},
 		DiskMonitor: []string{testSda},
+		Inventory: Inventory{
+			Enable: true,
+		},
 		JMX: JMX{
 			Enable: true,
 		},

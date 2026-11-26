@@ -395,6 +395,8 @@ func buildGloutonAccountConfig(configs []bleemeoTypes.Config, agentTypes []bleem
 			result.SendRegistrationStatus = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeGloutonSendConfigStatus:
 			result.SendConfigStatus = configBool(cfg.Value)
+		case bleemeoTypes.ConfigTypeGloutonSendInventory:
+			result.SendInventory = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeSuspended:
 			result.Suspended = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeAgentMetricsResolution:
