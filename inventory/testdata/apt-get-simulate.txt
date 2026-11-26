@@ -1,0 +1,8 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Inst libexpat1 [2.7.4-1ubuntu0.2] (2.7.4-1ubuntu0.3 Ubuntu:26.04/resolute-security, Ubuntu:26.04/resolute-updates [amd64])
+Inst linux-image-7.0.0-44-generic (7.0.0-44.44 Ubuntu:26.04/resolute-updates [amd64])
+Inst docker-ce [5:29.1.2-1~ubuntu.26.04~resolute] (5:29.1.3-1~ubuntu.26.04~resolute Docker:resolute [amd64])
+Conf libexpat1 (2.7.4-1ubuntu0.3 Ubuntu:26.04/resolute-security, Ubuntu:26.04/resolute-updates [amd64])

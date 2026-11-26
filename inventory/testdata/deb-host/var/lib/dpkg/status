@@ -1,0 +1,81 @@
+Package: dpkg
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: admin
+Installed-Size: 6548
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: foreign
+Version: 1.22.21ubuntu3
+Description: Debian package management system
+ This package provides the low-level infrastructure for handling the
+ installation and removal of Debian software packages.
+
+Package: libssl3t64
+Status: install ok installed
+Architecture: amd64
+Multi-Arch: same
+Source: openssl
+Version: 3.5.5-1ubuntu3.7
+Description: Secure Sockets Layer toolkit - shared libraries
+
+Package: libexpat1
+Status: install ok installed
+Architecture: amd64
+Source: expat
+Version: 2.7.4-1ubuntu0.2
+Description: XML parsing C library - runtime library
+
+Package: libssl3
+Status: install ok installed
+Architecture: amd64
+Source: openssl (3.0.2-0ubuntu1.18)
+Version: 3.0.2-0ubuntu1.18
+Description: Secure Sockets Layer toolkit - shared libraries
+
+Package: postgresql-16
+Status: hold ok installed
+Architecture: amd64
+Version: 16.11-1.pgdg26.04+1
+Description: The World's Most Advanced Open Source Relational Database
+
+Package: docker-ce
+Status: install ok installed
+Architecture: amd64
+Version: 5:29.1.2-1~ubuntu.26.04~resolute
+Description: Docker: the open-source application container engine
+
+Package: linux-image-7.0.0-42-generic
+Status: install ok installed
+Architecture: amd64
+Source: linux-signed
+Version: 7.0.0-42.42
+Description: Signed kernel image generic
+
+Package: linux-image-7.0.0-43-generic
+Status: install ok installed
+Architecture: amd64
+Source: linux-signed
+Version: 7.0.0-43.43
+Description: Signed kernel image generic
+
+Package: linux-image-generic
+Status: install ok installed
+Architecture: amd64
+Source: linux-meta
+Version: 7.0.0.43.43
+Description: Generic Linux kernel image
+
+Package: update-notifier-common
+Status: install ok installed
+Architecture: all
+Source: update-notifier
+Version: 3.192.75
+Description: Files shared between update-notifier and other packages
+
+Package: telnet
+Status: deinstall ok config-files
+Architecture: amd64
+Version: 0.17+2.5-3ubuntu4
+Description: removed, configuration files left

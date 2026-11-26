@@ -589,7 +589,8 @@ func getFQDN(ctx context.Context, override string) (hostname string, fqdn string
 	return hostname, fqdn
 }
 
-func decodeOsRelease(data string) (map[string]string, error) {
+// DecodeOsRelease parses the content of an os-release file into its keys and values.
+func DecodeOsRelease(data string) (map[string]string, error) {
 	result := make(map[string]string)
 
 	lines := strings.SplitSeq(data, "\n")

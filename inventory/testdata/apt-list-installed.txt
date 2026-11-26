@@ -1,0 +1,7 @@
+Listing...
+dpkg/resolute,now 1.22.21ubuntu3 amd64 [installed]
+libssl3t64/resolute-updates,resolute-security,now 3.5.5-1ubuntu3.7 amd64 [installed]
+libexpat1/resolute-updates,resolute-security,now 2.7.4-1ubuntu0.2 amd64 [installed,upgradable to: 2.7.4-1ubuntu0.3]
+libssl3/now 3.0.2-0ubuntu1.18 amd64 [installed,local]
+postgresql-16/resolute-pgdg,now 16.11-1.pgdg26.04+1 amd64 [installed]
+docker-ce/resolute,now 5:29.1.2-1~ubuntu.26.04~resolute amd64 [installed,upgradable to: 5:29.1.3-1~ubuntu.26.04~resolute]

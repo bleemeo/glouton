@@ -1,0 +1,352 @@
+// Copyright 2015-2026 Bleemeo
+//
+// bleemeo.com an infrastructure monitoring solution in the Cloud
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package inventory
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bleemeo/glouton/utils/gloutonexec"
+	"github.com/google/go-cmp/cmp"
+)
+
+// fakeRunner answers each command with a testdata file, or an error.
+type fakeRunner struct {
+	outputs map[string]string
+	err     error
+}
+
+func (r fakeRunner) Run(_ context.Context, option gloutonexec.Option, name string, args ...string) ([]byte, error) {
+	if !option.SkipInContainer {
+		return nil, errors.New("host commands must never run in Glouton's container") //nolint:err113
+	}
+
+	if r.err != nil {
+		return nil, r.err
+	}
+
+	command := name + " " + strings.Join(args, " ")
+
+	file, ok := r.outputs[command]
+	if !ok {
+		return nil, errors.New("unexpected command: " + command) //nolint:err113
+	}
+
+	return os.ReadFile(filepath.Join("testdata", file))
+}
+
+func debOutputs() map[string]string {
+	return map[string]string{
+		"apt-get --simulate -o Debug::NoLocking=true --quiet --quiet dist-upgrade": "apt-get-simulate.txt",
+		"apt list --installed": "apt-list-installed.txt",
+	}
+}
+
+func listsRefreshedAt() time.Time { return time.Date(2026, 11, 26, 6, 25, 0, 0, time.UTC) }
+
+func rebootSince() time.Time { return time.Date(2026, 11, 12, 3, 14, 0, 0, time.UTC) }
+
+// debHost copies testdata/deb-host, with the file dates a host would have.
+func debHost(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+
+	if err := os.CopyFS(root, os.DirFS("testdata/deb-host")); err != nil {
+		t.Fatal(err)
+	}
+
+	dates := map[string]time.Time{
+		"run/reboot-required": rebootSince(),
+		"var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_resolute_InRelease":           listsRefreshedAt(),
+		"var/lib/apt/lists/download.docker.com_linux_ubuntu_dists_resolute_InRelease":    listsRefreshedAt().Add(-time.Hour),
+		"var/lib/apt/lists/apt.postgresql.org_pub_repos_apt_dists_resolute-pgdg_Release": listsRefreshedAt().Add(-time.Hour),
+	}
+
+	for path, date := range dates {
+		if err := os.Chtimes(filepath.Join(root, path), date, date); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root
+}
+
+func collectFrom(t *testing.T, root string, runner Runner) Document {
+	t.Helper()
+
+	doc, err := Collect(t.Context(), Options{
+		HostRootPath:   root,
+		Runner:         runner,
+		GloutonVersion: "26.12.01.000000",
+		Now:            func() time.Time { return time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC) },
+		KernelRelease:  func() (string, error) { return "7.0.0-42-generic", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validate(t, doc)
+
+	return doc
+}
+
+func packagesByName(doc Document) map[string]Package {
+	result := make(map[string]Package)
+	for _, pkg := range doc.Packages {
+		result[pkg.Name] = pkg
+	}
+
+	return result
+}
+
+func TestCollectDeb(t *testing.T) {
+	t.Parallel()
+
+	doc := collectFrom(t, debHost(t), fakeRunner{outputs: debOutputs()})
+
+	if len(doc.Collector.Errors) > 0 {
+		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+
+	wantOS := OS{
+		ID: "ubuntu", IDLike: "debian", VersionID: "26.04", VersionCodename: "resolute",
+		PrettyName: "Ubuntu 26.04.1 LTS", Arch: "amd64",
+	}
+	if diff := cmp.Diff(wantOS, doc.OS); diff != "" {
+		t.Errorf("os (-want +got):\n%s", diff)
+	}
+
+	if diff := cmp.Diff(PackageManager{Family: FamilyDeb, VersionFormat: "dpkg", MetadataRefreshedAt: new(listsRefreshedAt())}, doc.PackageManager); diff != "" {
+		t.Errorf("package manager (-want +got):\n%s", diff)
+	}
+
+	packages := packagesByName(doc)
+
+	if _, ok := packages["telnet"]; ok {
+		t.Error("a package removed with its configuration left is not installed")
+	}
+
+	want := map[string]Package{
+		"libssl3t64": {
+			Name: "libssl3t64", Version: "3.5.5-1ubuntu3.7", Arch: "amd64",
+			SourceName: "openssl", SourceVersion: "3.5.5-1ubuntu3.7", Origin: originDistribution,
+		},
+		"libexpat1": {
+			Name: "libexpat1", Version: "2.7.4-1ubuntu0.2", Arch: "amd64",
+			SourceName: "expat", SourceVersion: "2.7.4-1ubuntu0.2", Origin: originDistribution,
+			PendingVersion: "2.7.4-1ubuntu0.3", PendingOrigin: PendingSecurity, AutoInstalled: new(false),
+		},
+		"libssl3": {
+			Name: "libssl3", Version: "3.0.2-0ubuntu1.18", Arch: "amd64",
+			SourceName: "openssl", SourceVersion: "3.0.2-0ubuntu1.18", Origin: originLocal,
+			Obsolete: true, AutoInstalled: new(true),
+		},
+		"postgresql-16": {
+			Name: "postgresql-16", Version: "16.11-1.pgdg26.04+1", Arch: "amd64",
+			SourceName: "postgresql-16", SourceVersion: "16.11-1.pgdg26.04+1",
+			Origin: "third-party:apt.postgresql.org", Held: true,
+		},
+		// Docker's repository uses the distribution's codename as its suite: told apart by
+		// its Origin, from its (gzip) Packages index.
+		"docker-ce": {
+			Name: "docker-ce", Version: "5:29.1.2-1~ubuntu.26.04~resolute", Arch: "amd64",
+			SourceName: "docker-ce", SourceVersion: "5:29.1.2-1~ubuntu.26.04~resolute",
+			Origin: "third-party:Docker", PendingVersion: "5:29.1.3-1~ubuntu.26.04~resolute", PendingOrigin: PendingOther,
+		},
+	}
+
+	for name, wantPackage := range want {
+		// AutoInstalled is false for every package extended_states does not mark.
+		if wantPackage.AutoInstalled == nil {
+			wantPackage.AutoInstalled = new(false)
+		}
+
+		if diff := cmp.Diff(wantPackage, packages[name]); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", name, diff)
+		}
+	}
+
+	wantKernel := Kernel{
+		Running:         "7.0.0-42-generic",
+		Installed:       []string{"7.0.0-42-generic", "7.0.0-43-generic"},
+		RunningIsLatest: new(false),
+	}
+	if diff := cmp.Diff(wantKernel, doc.Kernel); diff != "" {
+		t.Errorf("kernel (-want +got):\n%s", diff)
+	}
+
+	wantReboot := Reboot{
+		Required:   new(true),
+		Since:      new(rebootSince()),
+		RequiredBy: []string{"linux-base", "linux-image-7.0.0-43-generic"},
+		Source:     "reboot-required-file",
+	}
+	if diff := cmp.Diff(wantReboot, doc.Reboot); diff != "" {
+		t.Errorf("reboot (-want +got):\n%s", diff)
+	}
+}
+
+func TestCollectDebRebootState(t *testing.T) {
+	t.Parallel()
+
+	// update-notifier is installed: no file, no reboot.
+	root := debHost(t)
+	if err := os.Remove(filepath.Join(root, "run/reboot-required")); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := collectFrom(t, root, fakeRunner{outputs: debOutputs()})
+	if diff := cmp.Diff(Reboot{Required: new(false), Source: "reboot-required-file"}, doc.Reboot); diff != "" {
+		t.Errorf("with update-notifier (-want +got):\n%s", diff)
+	}
+
+	// Without update-notifier (Debian), the running kernel tells.
+	status := filepath.Join(root, dpkgStatusPath)
+
+	content, err := os.ReadFile(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content = []byte(strings.Replace(string(content), "Package: update-notifier-common", "Package: something-else", 1))
+	if err := os.WriteFile(status, content, 0o600); err != nil { //nolint:gosec // A copy under t.TempDir().
+		t.Fatal(err)
+	}
+
+	doc = collectFrom(t, root, fakeRunner{outputs: debOutputs()})
+
+	want := Reboot{Required: new(true), RequiredBy: []string{"linux-image-7.0.0-43-generic"}, Source: "kernel-comparison"}
+	if diff := cmp.Diff(want, doc.Reboot); diff != "" {
+		t.Errorf("by kernel comparison (-want +got):\n%s", diff)
+	}
+}
+
+func TestCollectDebWithoutCommands(t *testing.T) {
+	t.Parallel()
+
+	// In a container, apt-get and apt cannot run: the files are still read, and what the
+	// commands tell is left unknown rather than guessed.
+	doc := collectFrom(t, debHost(t), fakeRunner{err: gloutonexec.ErrExecutionSkipped})
+
+	sources := make([]string, 0, len(doc.Collector.Errors))
+	for _, e := range doc.Collector.Errors {
+		sources = append(sources, e.Source)
+	}
+
+	if !slices.Equal(sources, []string{"apt-get", "apt-list"}) {
+		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+
+	packages := packagesByName(doc)
+
+	if got := packages["libssl3t64"].Origin; got != "" {
+		t.Errorf("origin without apt list = %q, want unknown", got)
+	}
+
+	if got := packages["postgresql-16"].Origin; got != "third-party:apt.postgresql.org" {
+		t.Errorf("third-party origin = %q: the lists are files, they are still read", got)
+	}
+
+	if packages["libexpat1"].PendingVersion != "" {
+		t.Error("no pending update without apt-get")
+	}
+}
+
+func TestCollectWithoutPackageManager(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "etc"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "etc/os-release"), []byte("ID=talos\nVERSION_ID=v1.9.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := collectFrom(t, root, fakeRunner{})
+
+	if doc.PackageManager.Family != FamilyNone || len(doc.Packages) != 0 || doc.Reboot.Required != nil {
+		t.Errorf("unexpected document for a host without package manager: %+v", doc)
+	}
+}
+
+func TestCollectInContainerNeedsTheHostRoot(t *testing.T) {
+	t.Parallel()
+
+	_, err := Collect(t.Context(), Options{InContainer: true, Runner: fakeRunner{}})
+	if !errors.Is(err, ErrNoHostRoot) {
+		t.Errorf("err = %v, want ErrNoHostRoot", err)
+	}
+}
+
+func TestAptPocket(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"Ubuntu:26.04/resolute-security, Ubuntu:26.04/resolute-updates": PendingSecurity,
+		"Ubuntu:26.04/resolute-updates":                                 PendingUpdates,
+		"UbuntuESMApps:26.04/resolute-apps-security":                    PendingESMSecurity,
+		"Debian-Security:13/stable-security":                            PendingSecurity,
+		"Debian:13.2/stable":                                            PendingUpdates,
+		"Docker:resolute":                                               PendingOther,
+		// A third party's "-security" suite is not the distribution's security pocket.
+		"apt.example.com:resolute-security": PendingOther,
+	}
+
+	for archives, want := range cases {
+		if got := aptPocket(archives); got != want {
+			t.Errorf("aptPocket(%q) = %q, want %q", archives, got, want)
+		}
+	}
+}
+
+func TestCompareDebVersions(t *testing.T) {
+	t.Parallel()
+
+	ordered := []string{
+		"1.0~rc1",
+		"1.0",
+		"1.0-1",
+		"1.0-1ubuntu0.1",
+		"1.0-1ubuntu1",
+		"1.0.1",
+		"1.2",
+		"1.10",
+		"7.0.0-43.43",
+		"7.0.0-44.44",
+		"1:0.1",
+	}
+
+	for i, a := range ordered {
+		for j, b := range ordered {
+			got := compareDebVersions(a, b)
+
+			switch {
+			case i < j && got >= 0, i > j && got <= 0, i == j && got != 0:
+				t.Errorf("compareDebVersions(%q, %q) = %d", a, b, got)
+			}
+		}
+	}
+}

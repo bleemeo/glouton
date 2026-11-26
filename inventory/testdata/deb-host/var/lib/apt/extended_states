@@ -1,0 +1,7 @@
+Package: libssl3
+Architecture: amd64
+Auto-Installed: 1
+
+Package: libexpat1
+Architecture: amd64
+Auto-Installed: 0
