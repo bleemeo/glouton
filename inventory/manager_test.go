@@ -17,7 +17,10 @@
 package inventory
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -40,7 +43,7 @@ func newClockedManager(t *testing.T, root string) *clockedManager {
 
 	cm := &clockedManager{now: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}
 
-	m := NewManager(Options{HostRootPath: root})
+	m := NewManager(Options{HostRootPath: root}, nil)
 	m.now = func() time.Time { return cm.now }
 	m.jitter = func() time.Duration { return testJitter }
 	m.dueAt = cm.now.Add(testJitter)
@@ -198,7 +201,7 @@ func TestManagerKeepsTheLastDocumentOnFailure(t *testing.T) {
 func TestManagerRunStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(Options{HostRootPath: t.TempDir()})
+	m := NewManager(Options{HostRootPath: t.TempDir()}, func() bool { return true })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
@@ -215,5 +218,50 @@ func TestManagerRunStopsWithItsContext(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not stop")
+	}
+}
+
+func TestManagerWaitsForTheAccount(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	start := cm.now
+	allowed := false
+	cm.allowed = func() bool { return allowed }
+
+	if cm.at(t, start, time.Hour) {
+		t.Error("collected for an account without the feature")
+	}
+
+	allowed = true
+
+	if !cm.at(t, start, time.Hour+time.Minute) {
+		t.Error("the collection due is not run once the account allows it")
+	}
+}
+
+func TestEncode(t *testing.T) {
+	t.Parallel()
+
+	doc := exampleDocument()
+
+	body, err := Encode(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var decoded Document
+
+	if err := json.NewDecoder(reader).Decode(&decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if decoded.Packages[0].Name != doc.Packages[0].Name || !decoded.GeneratedAt.Equal(doc.GeneratedAt) {
+		t.Errorf("decoded %+v", decoded)
 	}
 }

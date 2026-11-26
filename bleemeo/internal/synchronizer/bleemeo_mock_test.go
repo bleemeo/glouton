@@ -29,6 +29,7 @@ import (
 
 	"github.com/bleemeo/bleemeo-go"
 	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/bleemeoapi"
+	"github.com/bleemeo/glouton/bleemeo/internal/synchronizer/types"
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
 	gloutonTypes "github.com/bleemeo/glouton/types"
 )
@@ -252,6 +253,26 @@ func (wcm *wrapperClientMock) UpdateAgentConfigStatus(_ context.Context, id stri
 	}
 
 	return nil
+}
+
+// The inventory calls are counted; the API holds whatever it was sent last, as a 202 then
+// heartbeats answering 204 tell.
+func (wcm *wrapperClientMock) PutInventory(_ context.Context, _ string, _ []byte) (types.InventoryResponse, error) {
+	wcm.count(mockAPIResourceAgent, "PutInventory")
+
+	return types.InventoryResponse{StatusCode: http.StatusAccepted}, nil
+}
+
+func (wcm *wrapperClientMock) InventoryHeartbeat(_ context.Context, _ string, _ any) (types.InventoryResponse, error) {
+	wcm.count(mockAPIResourceAgent, "InventoryHeartbeat")
+
+	return types.InventoryResponse{StatusCode: http.StatusNoContent}, nil
+}
+
+func (wcm *wrapperClientMock) DeleteInventory(_ context.Context, _ string) (types.InventoryResponse, error) {
+	wcm.count(mockAPIResourceAgent, "DeleteInventory")
+
+	return types.InventoryResponse{StatusCode: http.StatusNoContent}, nil
 }
 
 func (wcm *wrapperClientMock) DeleteAgent(_ context.Context, id string) error {

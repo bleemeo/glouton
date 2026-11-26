@@ -66,6 +66,27 @@ type GlobalOption struct {
 	IsMetricAllowed func(lbls map[string]string) bool
 	// ConfigWarnings returns the current configuration warnings, sent as the config status.
 	ConfigWarnings func() []error
+	// Inventory is the host's software inventory; nil when Glouton does not collect it.
+	Inventory InventorySource
+}
+
+// InventorySource is what the Bleemeo connector needs of the software inventory.
+type InventorySource interface {
+	// LocallyEnabled tells whether the host's configuration allows the inventory
+	// (inventory.enable): when it does not, Bleemeo is asked once to delete it.
+	LocallyEnabled() bool
+	// Latest returns the last document collected, false before the first one.
+	Latest() (InventoryDocument, bool)
+}
+
+// InventoryDocument is a collected inventory, ready to send.
+type InventoryDocument struct {
+	// Body is the document as JSON, gzip-compressed.
+	Body                []byte
+	ContentHash         string
+	SchemaVersion       string
+	GeneratedAt         time.Time
+	MetadataRefreshedAt *time.Time
 }
 
 // MonitorManager is the interface used by Bleemeo to update the dynamic monitors list.

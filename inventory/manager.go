@@ -17,6 +17,8 @@
 package inventory
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -55,11 +57,14 @@ type Manager struct {
 	now     func() time.Time
 	jitter  func() time.Duration
 	collect func(ctx context.Context) (Document, error)
+	// allowed tells whether the inventory may be collected at all: the account has the feature.
+	allowed func() bool
 
 	wake chan struct{}
 
 	l             sync.Mutex
 	latest        *Document
+	latestBody    []byte
 	lastError     error
 	lastCollectAt time.Time
 	lastSignature string
@@ -69,10 +74,13 @@ type Manager struct {
 	invalidated bool
 }
 
-// NewManager returns a manager, whose first collection is due after a random delay.
-func NewManager(options Options) *Manager {
+// NewManager returns a manager, whose first collection is due after a random delay. Nothing is
+// collected while allowed returns false: the commands are not run for an account without the
+// feature.
+func NewManager(options Options, allowed func() bool) *Manager {
 	m := &Manager{
 		options: options,
+		allowed: allowed,
 		now:     time.Now,
 		jitter:  func() time.Duration { return rand.N(maxJitter) }, //nolint:gosec // Spreading, not security.
 		wake:    make(chan struct{}, 1),
@@ -94,6 +102,18 @@ func (m *Manager) Invalidate() {
 	case m.wake <- struct{}{}:
 	default:
 	}
+}
+
+// LatestEncoded returns the last document collected and its body as sent: JSON, gzip-compressed.
+func (m *Manager) LatestEncoded() (Document, []byte, bool) {
+	m.l.Lock()
+	defer m.l.Unlock()
+
+	if m.latest == nil {
+		return Document{}, nil, false
+	}
+
+	return *m.latest, m.latestBody, true
 }
 
 // Latest returns the last document collected, false before the first one.
@@ -131,6 +151,11 @@ func (m *Manager) Run(ctx context.Context) error {
 // due tells whether a collection must run now, and schedules the next one when the watched
 // files changed or the manager was invalidated.
 func (m *Manager) due(now time.Time) bool {
+	// What is due stays due until the account allows the collection.
+	if m.allowed != nil && !m.allowed() {
+		return false
+	}
+
 	signature := m.signature()
 
 	m.l.Lock()
@@ -158,6 +183,12 @@ func (m *Manager) runCollection(ctx context.Context) {
 
 	doc, err := m.collect(ctx)
 
+	var body []byte
+
+	if err == nil {
+		body, err = Encode(doc)
+	}
+
 	m.l.Lock()
 	defer m.l.Unlock()
 
@@ -174,6 +205,24 @@ func (m *Manager) runCollection(ctx context.Context) {
 	}
 
 	m.latest = &doc
+	m.latestBody = body
+}
+
+// Encode returns the document as sent: JSON, gzip-compressed (the contract makes it mandatory).
+func Encode(doc Document) ([]byte, error) {
+	var buffer bytes.Buffer
+
+	writer := gzip.NewWriter(&buffer)
+
+	if err := json.NewEncoder(writer).Encode(doc); err != nil {
+		return nil, fmt.Errorf("encode the inventory: %w", err)
+	}
+
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("compress the inventory: %w", err)
+	}
+
+	return buffer.Bytes(), nil
 }
 
 // signature sums up the files whose change means the inventory may have: the package

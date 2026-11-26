@@ -282,6 +282,61 @@ func (cl *wrapperClient) UpdateAgentConfigStatus(ctx context.Context, id string,
 	return cl.Update(ctx, bleemeo.ResourceAgent, id, map[string]any{"config_status": status}, "config_status", nil)
 }
 
+func (cl *wrapperClient) PutInventory(ctx context.Context, agentID string, gzipBody []byte) (types.InventoryResponse, error) {
+	header := http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}}
+
+	return cl.inventoryCall(ctx, http.MethodPut, agentID, "", header, bytes.NewReader(gzipBody))
+}
+
+func (cl *wrapperClient) InventoryHeartbeat(ctx context.Context, agentID string, body any) (types.InventoryResponse, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return types.InventoryResponse{}, err
+	}
+
+	return cl.inventoryCall(ctx, http.MethodPost, agentID, "heartbeat/", http.Header{"Content-Type": {"application/json"}}, bytes.NewReader(raw))
+}
+
+func (cl *wrapperClient) DeleteInventory(ctx context.Context, agentID string) (types.InventoryResponse, error) {
+	return cl.inventoryCall(ctx, http.MethodDelete, agentID, "", nil, nil)
+}
+
+// inventoryResponseLimit bounds the part of an answer kept: enough for the API's errors.
+const inventoryResponseLimit = 4096
+
+// inventoryCall calls /v1/agent/{id}/inventory/{suffix}, as the agent. Its own endpoint rather
+// than a field of the agent: the document is large, and must not travel with every agent read.
+func (cl *wrapperClient) inventoryCall(
+	ctx context.Context, method string, agentID string, suffix string, header http.Header, body io.Reader,
+) (types.InventoryResponse, error) {
+	if cl == nil {
+		return types.InventoryResponse{}, errClientUninitialized
+	}
+
+	reqURI := "/v1/agent/" + url.PathEscape(agentID) + "/inventory/" + suffix
+
+	req, err := cl.client.ParseRequest(method, reqURI, header, nil, body)
+	if err != nil {
+		return types.InventoryResponse{}, err //nolint:wrapcheck
+	}
+
+	resp, err := cl.client.DoRequest(ctx, req, true)
+	if err != nil {
+		return types.InventoryResponse{}, err //nolint:wrapcheck
+	}
+	defer resp.Body.Close()
+
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, inventoryResponseLimit))
+
+	result := types.InventoryResponse{StatusCode: resp.StatusCode, Body: string(answer)}
+
+	if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds > 0 {
+		result.RetryAfter = time.Duration(seconds) * time.Second
+	}
+
+	return result, nil
+}
+
 func (cl *wrapperClient) DeleteAgent(ctx context.Context, id string) error {
 	return cl.Delete(ctx, bleemeo.ResourceAgent, id)
 }

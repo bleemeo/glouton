@@ -52,6 +52,7 @@ const (
 	EntityDiagnostics        EntityName = "diagnostics"
 	EntityFact               EntityName = "facts"
 	EntityInfo               EntityName = "info"
+	EntityInventory          EntityName = "inventory"
 	EntityMetric             EntityName = "metric"
 	EntityMonitor            EntityName = "monitor"
 	EntityService            EntityName = "service"
@@ -254,6 +255,7 @@ type Client interface {
 	ApplicationClient
 	ConfigClient
 	AgentClient
+	InventoryClient
 	GloutonConfigItemClient
 	ContainerClient
 	DiagnosticClient
@@ -294,6 +296,27 @@ type AgentClient interface {
 	// UpdateAgentConfigStatus sets the Agent's config_status.
 	UpdateAgentConfigStatus(ctx context.Context, id string, status any) error
 	UpdateAgentLastDuplicationDate(ctx context.Context, agentID string, lastDuplicationDate time.Time) error
+}
+
+// InventoryClient sends the host's software inventory (inventory contract §3). An error is a
+// failure to reach the API: what the API answered, refusals included, is in the response.
+type InventoryClient interface {
+	// PutInventory sends the full document, gzip-compressed.
+	PutInventory(ctx context.Context, agentID string, gzipBody []byte) (InventoryResponse, error)
+	// InventoryHeartbeat tells the API the document did not change: 204 when the API holds it,
+	// 409 when it must be sent.
+	InventoryHeartbeat(ctx context.Context, agentID string, body any) (InventoryResponse, error)
+	// DeleteInventory asks the API to delete the host's inventory: its local opt-out.
+	DeleteInventory(ctx context.Context, agentID string) (InventoryResponse, error)
+}
+
+// InventoryResponse is what the API answered to an inventory call.
+type InventoryResponse struct {
+	StatusCode int
+	// RetryAfter is the Retry-After of a 429, zero otherwise.
+	RetryAfter time.Duration
+	// Body is the start of the answer, which says why a document was refused.
+	Body string
 }
 
 type GloutonConfigItemClient interface {
