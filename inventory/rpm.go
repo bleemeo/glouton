@@ -21,8 +21,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -44,11 +44,8 @@ var rpmDatabases = []string{ //nolint:gochecknoglobals
 // rpmQueryFormat is one package per line, tab-separated; rpm writes (none) for a missing value.
 const rpmQueryFormat = `%{NAME}\t%{EPOCH}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SOURCERPM}\t%{INSTALLTIME}\n`
 
-// exit codes telling something rather than a failure.
-const (
-	dnfUpdatesAvailable = 100
-	rebootNeeded        = 1
-)
+// dnfUpdatesAvailable is dnf check-update's exit code when there are updates: not a failure.
+const dnfUpdatesAvailable = 100
 
 type rpmPackage struct {
 	name, version, release, arch string
@@ -463,23 +460,52 @@ func (c *collector) rpmKernelAndReboot(ctx context.Context, doc *Document, packa
 	}
 }
 
-// needsRestarting runs needs-restarting -r: it exits with 1 when a reboot is needed, listing
-// the packages asking for it as "  * kernel".
+// needsRestartingCommands are tried in turn: dnf's subcommand (dnf-plugins-core on dnf4, dnf5's
+// plugins), from the cache only (dnf5 would otherwise refresh the repositories, over the
+// network), then dnf4's own tool (dnf-utils).
+var needsRestartingCommands = [][]string{ //nolint:gochecknoglobals
+	{"dnf", "--cacheonly", "needs-restarting", "-r"},
+	{"needs-restarting", "-r"},
+}
+
+// errUnknownNeedsRestarting is an answer of needs-restarting that tells nothing.
+var errUnknownNeedsRestarting = errors.New("needs-restarting told neither way")
+
+// needsRestarting runs needs-restarting -r, listing the packages asking for a reboot as
+// "  * kernel". Its answer is read from its text: its exit code, 1 when a reboot is needed, is
+// also dnf4's for "No such command" when the plugin is not installed.
 func (c *collector) needsRestarting(ctx context.Context) (bool, []string, error) {
-	output, err := c.run(ctx, "needs-restarting", "-r")
-	if errors.Is(err, exec.ErrNotFound) {
-		output, err = c.run(ctx, "dnf", "needs-restarting", "-r")
+	var errs []error
+
+	for _, command := range needsRestartingCommands {
+		output, err := c.run(ctx, command[0], command[1:]...)
+
+		required, requiredBy, known := parseNeedsRestarting(output)
+		if known {
+			return required, requiredBy, nil
+		}
+
+		if err == nil {
+			err = errUnknownNeedsRestarting
+		}
+
+		errs = append(errs, fmt.Errorf("%s: %w", strings.Join(command, " "), err))
 	}
 
-	switch code := exitCode(err); {
-	case err == nil:
-		return false, nil, nil
-	case code == rebootNeeded:
-	default:
-		return false, nil, err
-	}
+	return false, nil, errors.Join(errs...)
+}
 
-	var requiredBy []string
+// parseNeedsRestarting reads needs-restarting -r (dnf4 and dnf5 word it the same): known is
+// false when the output says neither "Reboot is required" nor "Reboot should not be necessary".
+func parseNeedsRestarting(output []byte) (required bool, requiredBy []string, known bool) {
+	text := string(output)
+
+	switch {
+	case strings.Contains(text, "Reboot should not be necessary"):
+		return false, nil, true
+	case !strings.Contains(text, "Reboot is required"):
+		return false, nil, false
+	}
 
 	scanner := bufio.NewScanner(bytes.NewReader(output))
 	for scanner.Scan() {
@@ -488,7 +514,7 @@ func (c *collector) needsRestarting(ctx context.Context) (bool, []string, error)
 		}
 	}
 
-	return true, requiredBy, nil
+	return true, requiredBy, true
 }
 
 // exitCode is the exit code of a command that ran and failed, -1 otherwise.

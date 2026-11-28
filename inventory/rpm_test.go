@@ -27,26 +27,26 @@ import (
 )
 
 const (
-	cmdRPM              = "rpm -qa --queryformat " + rpmQueryFormat
-	cmdRepoquery        = `dnf --cacheonly --quiet repoquery --installed --queryformat %{name}.%{arch}-%{version}-%{release} %{from_repo}\n`
-	cmdExtras           = "dnf --cacheonly --quiet list --extras"
-	cmdCheckUpdate      = "dnf --cacheonly --quiet check-update"
-	cmdUpdateinfo       = "dnf --cacheonly --quiet updateinfo list --security"
-	cmdNeedsRestarting  = "needs-restarting -r"
-	cmdDNF5NeedsRestart = "dnf needs-restarting -r"
+	cmdRPM                = "rpm -qa --queryformat " + rpmQueryFormat
+	cmdRepoquery          = `dnf --cacheonly --quiet repoquery --installed --queryformat %{name}.%{arch}-%{version}-%{release} %{from_repo}\n`
+	cmdExtras             = "dnf --cacheonly --quiet list --extras"
+	cmdCheckUpdate        = "dnf --cacheonly --quiet check-update"
+	cmdUpdateinfo         = "dnf --cacheonly --quiet updateinfo list --security"
+	cmdNeedsRestarting    = "needs-restarting -r"
+	cmdDNFNeedsRestarting = "dnf --cacheonly needs-restarting -r"
 )
 
 func rpmRunner() fakeRunner {
 	return fakeRunner{
 		outputs: map[string]string{
-			cmdRPM:             "rpm-qa.txt",
-			cmdRepoquery:       "dnf-repoquery.txt",
-			cmdExtras:          "dnf-list-extras.txt",
-			cmdCheckUpdate:     "dnf-check-update.txt",
-			cmdUpdateinfo:      "dnf-updateinfo-dnf4.txt",
-			cmdNeedsRestarting: "needs-restarting.txt",
+			cmdRPM:                "rpm-qa.txt",
+			cmdRepoquery:          "dnf-repoquery.txt",
+			cmdExtras:             "dnf-list-extras.txt",
+			cmdCheckUpdate:        "dnf-check-update.txt",
+			cmdUpdateinfo:         "dnf-updateinfo-dnf4.txt",
+			cmdDNFNeedsRestarting: "needs-restarting.txt",
 		},
-		exitCodes: map[string]int{cmdCheckUpdate: dnfUpdatesAvailable, cmdNeedsRestarting: rebootNeeded},
+		exitCodes: map[string]int{cmdCheckUpdate: dnfUpdatesAvailable, cmdDNFNeedsRestarting: 1},
 	}
 }
 
@@ -156,13 +156,10 @@ func TestCollectRPM(t *testing.T) {
 func TestCollectRPMWithDNF5(t *testing.T) {
 	t.Parallel()
 
-	// dnf5 lists advisories with a type column, and needs-restarting is its subcommand.
+	// dnf5 lists advisories with a type column.
 	runner := rpmRunner()
 	runner.outputs = maps.Clone(runner.outputs)
 	runner.outputs[cmdUpdateinfo] = "dnf-updateinfo-dnf5.txt"
-	delete(runner.outputs, cmdNeedsRestarting)
-	runner.outputs[cmdDNF5NeedsRestart] = "needs-restarting.txt"
-	runner.exitCodes = map[string]int{cmdCheckUpdate: dnfUpdatesAvailable, cmdDNF5NeedsRestart: rebootNeeded}
 
 	doc := collectRocky(t, runner)
 
@@ -186,7 +183,7 @@ func TestCollectRPMRebootByKernel(t *testing.T) {
 	// Neither needs-restarting: the kernels tell.
 	runner := rpmRunner()
 	runner.outputs = maps.Clone(runner.outputs)
-	delete(runner.outputs, cmdNeedsRestarting)
+	delete(runner.outputs, cmdDNFNeedsRestarting)
 
 	doc := collectRocky(t, runner)
 
@@ -197,6 +194,25 @@ func TestCollectRPMRebootByKernel(t *testing.T) {
 
 	if len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != "needs-restarting" {
 		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+}
+
+func TestNeedsRestartingWithoutTheDNFPlugin(t *testing.T) {
+	t.Parallel()
+
+	// dnf4 without dnf-plugins-core answers "No such command" with 1, needs-restarting's code
+	// for a reboot: the text tells, and dnf-utils' own tool is asked.
+	runner := rpmRunner()
+	runner.outputs = maps.Clone(runner.outputs)
+	runner.outputs[cmdDNFNeedsRestarting] = "dnf-no-such-command.txt"
+	runner.outputs[cmdNeedsRestarting] = "needs-restarting-no-reboot.txt"
+	runner.exitCodes = map[string]int{cmdCheckUpdate: dnfUpdatesAvailable, cmdDNFNeedsRestarting: 1}
+
+	doc := collectRocky(t, runner)
+
+	want := Reboot{Required: new(false), Source: "needs-restarting"}
+	if diff := cmp.Diff(want, doc.Reboot); diff != "" {
+		t.Errorf("reboot (-want +got):\n%s", diff)
 	}
 }
 
