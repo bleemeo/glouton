@@ -1,0 +1,22 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Inst libc6 [2.41-12+deb13u4] (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Conf libc6 (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Inst base-files [13.8+deb13u7] (13.8+deb13u8 Debian:13.8/stable [amd64])
+Conf base-files (13.8+deb13u8 Debian:13.8/stable [amd64])
+Inst libc-bin [2.41-12+deb13u4] (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Conf libc-bin (2.41-12+deb13u5 Debian:13.8/stable [amd64])
+Inst openssl-provider-legacy [3.5.7-1~deb13u3] (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Conf openssl-provider-legacy (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Inst libzstd1 [1.5.7+dfsg-1] (1.5.7+dfsg-1+deb13u1 Debian-Security:13/stable-security [amd64])
+Conf libzstd1 (1.5.7+dfsg-1+deb13u1 Debian-Security:13/stable-security [amd64])
+Inst zlib1g [1:1.3.dfsg+really1.3.1-1+b1] (1:1.3.dfsg+really1.3.1-1+deb13u1 Debian:13.8/stable, Debian-Security:13/stable-security [amd64])
+Conf zlib1g (1:1.3.dfsg+really1.3.1-1+deb13u1 Debian:13.8/stable, Debian-Security:13/stable-security [amd64])
+Inst libssl3t64 [3.5.7-1~deb13u3] (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Conf libssl3t64 (3.5.9-1~deb13u1 Debian:13.8/stable [amd64])
+Inst login.defs [1:4.17.4-2] (1:4.17.4-2+deb13u1 Debian-Security:13/stable-security [all])
+Inst passwd [1:4.17.4-2] (1:4.17.4-2+deb13u1 Debian-Security:13/stable-security [amd64])
+Conf login.defs (1:4.17.4-2+deb13u1 Debian-Security:13/stable-security [all])
+Conf passwd (1:4.17.4-2+deb13u1 Debian-Security:13/stable-security [amd64])
