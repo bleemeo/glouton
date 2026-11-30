@@ -20,6 +20,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -253,5 +254,49 @@ func TestRPMVerCmp(t *testing.T) {
 
 	if compareRPMEVR(0, "5.14.0", "570.22.1.el9_6", 0, "5.14.0", "570.el9") <= 0 {
 		t.Error("570.22.1.el9_6 is newer than 570.el9")
+	}
+}
+
+func TestRPMKernelComparesTheRunningVariantOnly(t *testing.T) {
+	t.Parallel()
+
+	// Oracle Linux running UEK, with a newer RHEL kernel installed, without needs-restarting.
+	c := &collector{options: Options{HostRootPath: t.TempDir(), Runner: fakeRunner{}}}
+	doc := Document{Kernel: Kernel{Running: "6.12.0-100.28.2.el9uek.x86_64"}}
+	packages := []rpmPackage{
+		{name: "kernel-core", version: "5.14.0", release: "570.22.1.el9_6", arch: "x86_64"},
+		{name: "kernel", version: "5.14.0", release: "570.22.1.el9_6", arch: "x86_64"},
+		{name: "kernel-uek-core", version: "6.12.0", release: "100.28.2.el9uek", arch: "x86_64"},
+		{name: "kernel-uek", version: "6.12.0", release: "100.28.2.el9uek", arch: "x86_64"},
+	}
+
+	c.rpmKernelAndReboot(t.Context(), &doc, packages)
+
+	want := Kernel{
+		Running:         "6.12.0-100.28.2.el9uek.x86_64",
+		Installed:       []string{"5.14.0-570.22.1.el9_6.x86_64", "6.12.0-100.28.2.el9uek.x86_64"},
+		RunningIsLatest: new(true),
+	}
+	if diff := cmp.Diff(want, doc.Kernel); diff != "" {
+		t.Errorf("kernel (-want +got):\n%s", diff)
+	}
+
+	if doc.Reboot.Required == nil || *doc.Reboot.Required || doc.Reboot.Source != "kernel-comparison" {
+		t.Errorf("reboot = %+v, want not required, from the kernels", doc.Reboot)
+	}
+
+	// A newer UEK is installed: that one is newer than the running kernel.
+	packages = append(slices.Clone(packages), rpmPackage{name: "kernel-uek-core", version: "6.12.0", release: "101.33.4.el9uek", arch: "x86_64"})
+
+	doc = Document{Kernel: Kernel{Running: "6.12.0-100.28.2.el9uek.x86_64"}}
+
+	c.rpmKernelAndReboot(t.Context(), &doc, packages)
+
+	if doc.Kernel.RunningIsLatest == nil || *doc.Kernel.RunningIsLatest {
+		t.Errorf("running is latest = %v, want false", doc.Kernel.RunningIsLatest)
+	}
+
+	if diff := cmp.Diff([]string{"kernel-uek-core"}, doc.Reboot.RequiredBy); diff != "" {
+		t.Errorf("required by (-want +got):\n%s", diff)
 	}
 }

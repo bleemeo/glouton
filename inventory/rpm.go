@@ -416,13 +416,44 @@ func (c *collector) dnfCacheRefreshedAt() time.Time {
 	return newest.UTC()
 }
 
-// rpmKernelAndReboot fills the installed kernels (kernel-core, or kernel before EL8) and the
-// reboot state, from needs-restarting (dnf4's tool, or dnf5's subcommand), else from the
-// kernels.
+// rpmKernelPackages are the packages holding a kernel: the RHEL kernel, Oracle's UEK and the
+// other variants, with their -core package from EL8 (the package without -core is then a
+// metapackage of the same version).
+var rpmKernelPackages = map[string]bool{ //nolint:gochecknoglobals
+	"kernel": true, "kernel-core": true,
+	"kernel-uek": true, "kernel-uek-core": true,
+	"kernel-rt": true, "kernel-rt-core": true,
+	"kernel-64k": true, "kernel-64k-core": true,
+	"kernel-debug": true, "kernel-debug-core": true,
+}
+
+// rpmKernelAndReboot fills the installed kernels and the reboot state, from needs-restarting
+// (dnf4's tool, or dnf5's subcommand), else from the kernels. The running kernel is only
+// compared with the kernels of its own variant: Oracle Linux keeps the RHEL kernel installed
+// next to UEK, and boots either.
 func (c *collector) rpmKernelAndReboot(ctx context.Context, doc *Document, packages []rpmPackage) {
-	kernelPackage := "kernel"
-	if slices.ContainsFunc(packages, func(p rpmPackage) bool { return p.name == "kernel-core" }) {
-		kernelPackage = "kernel-core"
+	kernelRelease := func(pkg rpmPackage) string { return pkg.version + "-" + pkg.release + "." + pkg.arch }
+
+	// The variant of the running kernel, "kernel" when no package holds it.
+	family := "kernel"
+
+	for _, pkg := range packages {
+		if !rpmKernelPackages[pkg.name] {
+			continue
+		}
+
+		doc.Kernel.Installed = append(doc.Kernel.Installed, kernelRelease(pkg))
+
+		if kernelRelease(pkg) == doc.Kernel.Running {
+			family = strings.TrimSuffix(pkg.name, "-core")
+		}
+	}
+
+	doc.Kernel.Installed = slices.Compact(slices.Sorted(slices.Values(doc.Kernel.Installed)))
+
+	kernelPackage := family
+	if slices.ContainsFunc(packages, func(p rpmPackage) bool { return p.name == family+"-core" }) {
+		kernelPackage = family + "-core"
 	}
 
 	var latest *rpmPackage
@@ -432,15 +463,13 @@ func (c *collector) rpmKernelAndReboot(ctx context.Context, doc *Document, packa
 			continue
 		}
 
-		doc.Kernel.Installed = append(doc.Kernel.Installed, pkg.version+"-"+pkg.release+"."+pkg.arch)
-
 		if latest == nil || compareRPMEVR(pkg.epochValue(), pkg.version, pkg.release, latest.epochValue(), latest.version, latest.release) > 0 {
 			latest = &packages[i]
 		}
 	}
 
 	if latest != nil && doc.Kernel.Running != "" {
-		doc.Kernel.RunningIsLatest = new(latest.version+"-"+latest.release+"."+latest.arch == doc.Kernel.Running)
+		doc.Kernel.RunningIsLatest = new(kernelRelease(*latest) == doc.Kernel.Running)
 	}
 
 	required, requiredBy, err := c.needsRestarting(ctx)

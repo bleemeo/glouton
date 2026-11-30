@@ -181,6 +181,11 @@ func (m *Manager) runCollection(ctx context.Context) {
 	// Read before collecting: a change during the collection triggers another one.
 	signature := m.signature()
 
+	// Cleared before collecting too: an Invalidate during the collection triggers another one.
+	m.l.Lock()
+	m.invalidated = false
+	m.l.Unlock()
+
 	doc, err := m.collect(ctx)
 
 	var body []byte
@@ -195,7 +200,6 @@ func (m *Manager) runCollection(ctx context.Context) {
 	m.lastCollectAt = m.now()
 	m.lastSignature = signature
 	m.dueAt = time.Time{}
-	m.invalidated = false
 	m.lastError = err
 
 	if err != nil {

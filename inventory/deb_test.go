@@ -370,3 +370,69 @@ func TestCompareDebVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAptSimulateForeignArchitecture(t *testing.T) {
+	t.Parallel()
+
+	output := "Inst libc6:i386 [2.41-12] (2.41-12+deb13u1 Debian-Security:13/stable-security [i386])\n" +
+		"Inst libc6 [2.41-12] (2.41-12+deb13u1 Debian-Security:13/stable-security [amd64])\n"
+
+	got := parseAptSimulate([]byte(output))
+
+	for _, key := range []string{"libc6:i386", "libc6:amd64"} {
+		if got[key].version != "2.41-12+deb13u1" {
+			t.Errorf("%s = %+v, want the pending version", key, got[key])
+		}
+	}
+
+	if len(got) != 2 {
+		t.Errorf("got %d updates, want 2: %v", len(got), got)
+	}
+}
+
+func TestKernelFlavour(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"6.8.0-45-generic":          "generic",
+		"6.8.0-1012-aws":            "aws",
+		"6.8.0-45-generic-64k":      "generic-64k",
+		"6.12.38+deb13-amd64":       "amd64",
+		"6.12.38+deb13-cloud-amd64": "cloud-amd64",
+		"5.10.0-30-rt-amd64":        "rt-amd64",
+		"6.12.0":                    "",
+	}
+
+	for release, want := range cases {
+		if got := kernelFlavour(release); got != want {
+			t.Errorf("kernelFlavour(%q) = %q, want %q", release, got, want)
+		}
+	}
+}
+
+func TestDebKernelComparesTheRunningFlavourOnly(t *testing.T) {
+	t.Parallel()
+
+	// A cloud kernel newer than the running generic one: not a newer kernel for this host.
+	c := &collector{options: Options{HostRootPath: t.TempDir()}}
+	doc := Document{Kernel: Kernel{Running: "6.12.38+deb13-amd64"}}
+	packages := []debPackage{
+		{name: "linux-image-6.12.38+deb13-amd64", version: "6.12.38-1"},
+		{name: "linux-image-6.12.41+deb13-cloud-amd64", version: "6.12.41-1"},
+	}
+
+	c.debKernelAndReboot(&doc, packages)
+
+	want := Kernel{
+		Running:         "6.12.38+deb13-amd64",
+		Installed:       []string{"6.12.38+deb13-amd64", "6.12.41+deb13-cloud-amd64"},
+		RunningIsLatest: new(true),
+	}
+	if diff := cmp.Diff(want, doc.Kernel); diff != "" {
+		t.Errorf("kernel (-want +got):\n%s", diff)
+	}
+
+	if diff := cmp.Diff(Reboot{Required: new(false), Source: "kernel-comparison"}, doc.Reboot); diff != "" {
+		t.Errorf("reboot (-want +got):\n%s", diff)
+	}
+}

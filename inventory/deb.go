@@ -232,7 +232,10 @@ func parseAptSimulate(output []byte) map[string]debPending {
 			continue
 		}
 
-		pending[match[1]+":"+match[4]] = debPending{version: match[2], origin: aptPocket(match[3])}
+		// A foreign-architecture package is printed with its architecture ("libc6:i386"),
+		// a native one without it.
+		name, _, _ := strings.Cut(match[1], ":")
+		pending[name+":"+match[4]] = debPending{version: match[2], origin: aptPocket(match[3])}
 	}
 
 	return pending
@@ -417,13 +420,32 @@ func readPackagesIndex(path string, origin string, into map[string]string) error
 
 var linuxImage = regexp.MustCompile(`^linux-image-(?:unsigned-)?(\d\S*)$`)
 
+// kernelFlavour answers the flavour of a Debian or Ubuntu kernel release: what follows its
+// version and ABI, e.g. "generic" for "6.8.0-45-generic" and "cloud-amd64" for
+// "6.12.38+deb13-cloud-amd64".
+func kernelFlavour(release string) string {
+	fields := strings.Split(release, "-")
+
+	for i, field := range fields {
+		if field == "" || field[0] < '0' || field[0] > '9' {
+			return strings.Join(fields[i:], "-")
+		}
+	}
+
+	return ""
+}
+
 // debKernelAndReboot fills the installed kernels and the reboot state. The kernels are the
-// linux-image packages (not the metapackages, whose name has no version).
+// linux-image packages (not the metapackages, whose name has no version). The running kernel is
+// only compared with the images of its own flavour: a host may keep a cloud and a generic
+// flavour installed and boot either.
 func (c *collector) debKernelAndReboot(doc *Document, packages []debPackage) {
 	var (
 		latestRelease, latestVersion, latestPackage string
 		updateNotifier                              bool
 	)
+
+	runningFlavour := kernelFlavour(doc.Kernel.Running)
 
 	for _, pkg := range packages {
 		if pkg.name == "update-notifier-common" {
@@ -436,6 +458,10 @@ func (c *collector) debKernelAndReboot(doc *Document, packages []debPackage) {
 		}
 
 		doc.Kernel.Installed = append(doc.Kernel.Installed, match[1])
+
+		if kernelFlavour(match[1]) != runningFlavour {
+			continue
+		}
 
 		if latestVersion == "" || compareDebVersions(pkg.version, latestVersion) > 0 {
 			latestRelease, latestVersion, latestPackage = match[1], pkg.version, pkg.name

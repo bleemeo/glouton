@@ -178,8 +178,22 @@ type ContainerImage struct {
 // Normalize puts the document in its canonical order, the one its hash is computed on:
 // packages by (name, arch, version), services by (name, instance), images by their first repo
 // digest then image ID, and every list of names sorted. Lists the schema requires are made
-// non-nil, so they are sent as [] rather than null.
+// non-nil, so they are sent as [] rather than null. Times are truncated to the second, in UTC:
+// a server that parses and encodes the document again (Python keeps microseconds) finds the
+// same text, and so the same hash.
 func (d *Document) Normalize() {
+	d.GeneratedAt = d.GeneratedAt.UTC().Truncate(time.Second)
+	d.Reboot.Since = normalizeTime(d.Reboot.Since)
+	d.PackageManager.MetadataRefreshedAt = normalizeTime(d.PackageManager.MetadataRefreshedAt)
+
+	for i := range d.Packages {
+		d.Packages[i].InstalledAt = normalizeTime(d.Packages[i].InstalledAt)
+	}
+
+	for i := range d.ContainerImages {
+		d.ContainerImages[i].CreatedAt = normalizeTime(d.ContainerImages[i].CreatedAt)
+	}
+
 	if d.Packages == nil {
 		d.Packages = []Package{}
 	}
@@ -226,6 +240,16 @@ func (d *Document) Normalize() {
 	for i := range d.ContainerImages {
 		slices.Sort(d.ContainerImages[i].RepoDigests)
 	}
+}
+
+// normalizeTime answers a copy of the time truncated to the second, in UTC: the pointed time
+// may be shared with the caller.
+func normalizeTime(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+
+	return new(t.UTC().Truncate(time.Second))
 }
 
 func firstOrEmpty(values []string) string {

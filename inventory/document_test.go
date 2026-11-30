@@ -243,3 +243,30 @@ func TestContentHashDoesNotChangeTheDocument(t *testing.T) {
 		t.Errorf("ContentHash sorted its argument's lists: %v %v", doc.Packages[0].Name, doc.Kernel.Installed)
 	}
 }
+
+func TestNormalizeTruncatesTimes(t *testing.T) {
+	t.Parallel()
+
+	paris := time.FixedZone("CET", 3600)
+	since := time.Date(2026, 11, 26, 11, 0, 0, 123456789, paris)
+	doc := Document{
+		GeneratedAt: time.Date(2026, 11, 26, 8, 0, 0, 999, time.UTC),
+		Reboot:      Reboot{Since: &since},
+		Packages:    []Package{{Name: "a", InstalledAt: &since}},
+	}
+
+	doc.Normalize()
+
+	want := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	if *doc.Reboot.Since != want || *doc.Packages[0].InstalledAt != want {
+		t.Errorf("since = %v, installed at = %v, want %v", *doc.Reboot.Since, *doc.Packages[0].InstalledAt, want)
+	}
+
+	if doc.GeneratedAt.Nanosecond() != 0 {
+		t.Errorf("generated at = %v, want whole seconds", doc.GeneratedAt)
+	}
+
+	if since.Nanosecond() != 123456789 {
+		t.Error("Normalize changed the caller's time")
+	}
+}

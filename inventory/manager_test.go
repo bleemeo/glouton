@@ -265,3 +265,34 @@ func TestEncode(t *testing.T) {
 		t.Errorf("decoded %+v", decoded)
 	}
 }
+
+func TestInvalidateDuringACollection(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, t.TempDir())
+	start := cm.now
+
+	// The package manager's hook sends a SIGHUP while the collection runs.
+	collect := cm.collect
+	cm.collect = func(ctx context.Context) (Document, error) {
+		cm.Invalidate()
+
+		return collect(ctx)
+	}
+
+	if !cm.at(t, start, testJitter) {
+		t.Fatal("the first collection did not run")
+	}
+
+	cm.collect = collect
+
+	// Scheduled at the next poll, collected at the minimal interval rather than after the
+	// refresh interval.
+	if cm.at(t, start, testJitter+pollInterval) {
+		t.Fatal("collected again before the minimal interval")
+	}
+
+	if !cm.at(t, start, testJitter+minInterval+testJitter) {
+		t.Error("the invalidation during the collection was lost")
+	}
+}
