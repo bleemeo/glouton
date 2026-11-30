@@ -200,6 +200,10 @@ func TestHTTPCheckHonoursServiceConfig(t *testing.T) {
 			{httpPath: "/status?format=json", wantURI: "/status?format=json", wantPath: "/status", wantRawQuery: "format=json"},
 			{httpPath: "/a%20b", wantURI: "/a%20b", wantPath: "/a b"},
 			{httpPath: "/a%2Fb?x=1%262", wantURI: "/a%2Fb?x=1%262", wantPath: "/a/b", wantRawQuery: "x=1%262"},
+			// What can't appear as is in a request line is escaped: a raw space would make
+			// the request malformed and the server would answer 400.
+			{httpPath: "/search?q=foo bar", wantURI: "/search?q=foo%20bar", wantPath: "/search", wantRawQuery: "q=foo%20bar"},
+			{httpPath: "/é?x=é", wantURI: "/%C3%A9?x=%C3%A9", wantPath: "/é", wantRawQuery: "x=%C3%A9"},
 		}
 
 		for _, c := range cases {
@@ -235,11 +239,23 @@ func TestHTTPCheckHonoursServiceConfig(t *testing.T) {
 		}
 	})
 
-	// An http_path that isn't a path is ignored rather than dropping the check: the service
-	// is still checked on its default path.
-	t.Run("invalid http_path keeps the service type default", func(t *testing.T) {
-		for _, httpPath := range []string{"/100%", "http://other.example.com/health"} {
-			t.Run(httpPath, func(t *testing.T) {
+	// A value that isn't an escaped path is requested as when http_path was taken
+	// literally, rather than dropped for the default path: the check must not report a
+	// route the user didn't ask for.
+	t.Run("http_path that isn't an escaped path is requested literally", func(t *testing.T) {
+		cases := []struct {
+			httpPath string
+			wantURI  string
+		}{
+			{httpPath: "/100%", wantURI: "/100%25"},
+			{httpPath: "/a#b", wantURI: "/a%23b"},
+			{httpPath: "health", wantURI: "/health"},
+			{httpPath: "//double/slash", wantURI: "//double/slash"},
+			{httpPath: "http://other.example.com/health", wantURI: "/http://other.example.com/health"},
+		}
+
+		for _, c := range cases {
+			t.Run(c.httpPath, func(t *testing.T) {
 				var gotURI string
 
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -249,13 +265,14 @@ func TestHTTPCheckHonoursServiceConfig(t *testing.T) {
 				}))
 				defer srv.Close()
 
+				// InfluxDB, so that falling back to its own default would show as "/ping".
 				checkStatusAgainstWithConfig(
 					t, InfluxDBService, srv.Listener.Addr().String(),
-					config.Service{HTTPPath: httpPath}, //nolint:exhaustruct
+					config.Service{HTTPPath: c.httpPath}, //nolint:exhaustruct
 				)
 
-				if gotURI != "/ping" {
-					t.Errorf("check requested %q, want InfluxDB's default /ping", gotURI)
+				if gotURI != c.wantURI {
+					t.Errorf("check requested %q, want %q", gotURI, c.wantURI)
 				}
 			})
 		}

@@ -18,12 +18,12 @@ package discovery
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bleemeo/glouton/check"
@@ -381,7 +381,7 @@ func (d *Discovery) createHTTPCheck(
 
 	if service.Config.HTTPPath != "" {
 		if err := setHTTPPath(u, service.Config.HTTPPath); err != nil {
-			logger.V(0).Printf("Invalid http_path for service %s, its check uses the default path: %v", service.Name, err)
+			logger.V(1).Printf("Can't parse the http_path of service %s, it is requested as a literal path: %v", service.Name, err)
 		}
 	}
 
@@ -409,26 +409,77 @@ func (d *Discovery) createHTTPCheck(
 	d.addCheck(httpCheck, service)
 }
 
-var errHTTPPathNotAPath = errors.New("not a path, it has a scheme or a host")
-
-// setHTTPPath points u at httpPath, which is written as in a URL: already escaped and
-// optionally followed by a query string. Assigning it to u.Path would escape it again,
-// turning "?" into "%3F" and "%20" into "%2520". u is left unchanged on error.
+// setHTTPPath points u at httpPath, which is written as in a URL: escaped, and optionally
+// followed by a query string. Assigning it to u.Path would escape it again, turning "?"
+// into "%3F" and "%20" into "%2520".
+//
+// It is parsed as a request target, so a value that looks like a URL ("//host/x" or
+// "http://host/x") is still a path on the checked server, as when http_path was taken
+// literally. What can't appear as is in a request target is escaped first, so a value
+// with a space, a '#' or a stray '%' isn't rejected: it requests the path it did then.
 func setHTTPPath(u *url.URL, httpPath string) error {
-	ref, err := url.Parse(httpPath)
-	if err != nil {
-		return err
+	target := escapeHTTPPath(httpPath)
+	if !strings.HasPrefix(target, "/") {
+		target = "/" + target
 	}
 
-	if ref.Scheme != "" || ref.Host != "" || ref.Opaque != "" || ref.User != nil {
-		return fmt.Errorf("%w: %q", errHTTPPathNotAPath, httpPath)
+	ref, err := url.ParseRequestURI(target)
+	if err != nil {
+		u.Path = httpPath
+		u.RawPath = ""
+		u.RawQuery = ""
+
+		return err
 	}
 
 	u.Path = ref.Path
 	u.RawPath = ref.RawPath
 	u.RawQuery = ref.RawQuery
+	u.ForceQuery = ref.ForceQuery
 
 	return nil
+}
+
+// escapeHTTPPath percent-encodes the bytes of httpPath that can't appear as is in a
+// request target: a space would end the request line and a '#' would start a fragment
+// the server never gets. A '%' that doesn't start an escape is encoded too, so "/100%"
+// is requested as "/100%25". The escapes already there are left as written.
+func escapeHTTPPath(httpPath string) string {
+	const hexDigits = "0123456789ABCDEF"
+
+	var b strings.Builder
+
+	for i := range len(httpPath) {
+		c := httpPath[i]
+
+		isEscape := c == '%' && i+2 < len(httpPath) && isHexDigit(httpPath[i+1]) && isHexDigit(httpPath[i+2])
+		if isEscape || (c != '%' && isRequestTargetByte(c)) {
+			b.WriteByte(c)
+
+			continue
+		}
+
+		b.WriteByte('%')
+		b.WriteByte(hexDigits[c>>4])
+		b.WriteByte(hexDigits[c&0x0f])
+	}
+
+	return b.String()
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// isRequestTargetByte reports whether c may appear unescaped in the path or the query of
+// a request target (RFC 3986 pchar, plus '/' and '?'). '%' is handled by the caller.
+func isRequestTargetByte(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	default:
+		return strings.IndexByte("-._~!$&'()*+,;=:@/?", c) >= 0
+	}
 }
 
 func (d *Discovery) createContainerStoppedCheck(
