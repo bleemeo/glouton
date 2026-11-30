@@ -597,6 +597,11 @@ type MQTTReloadState interface {
 	AddPendingMessage(ctx context.Context, m Message, shouldWait bool) bool
 	PendingMessage(ctx context.Context) (Message, bool)
 	PendingMessagesCount() int
+	// PingChecked records that the keepalive goroutine of the paho client checked the connection.
+	// It's kept here since the paho client, and its keepalive goroutine, are kept between reloads.
+	PingChecked()
+	// LastPingCheckAt returns when PingChecked was last called, or the zero time if it never was.
+	LastPingCheckAt() time.Time
 }
 
 // MQTTConnectionStatus describes the attempts to connect to an MQTT broker. It tells

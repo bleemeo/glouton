@@ -224,7 +224,6 @@ func New(opts Option) *Client {
 		TooManyErrorsHandler:       checkDuplicate,
 		AuthenticationErrorHandler: opts.CheckToken,
 		ID:                         "Bleemeo",
-		PahoLastPingCheckAt:        opts.PahoLastPingCheckAt,
 	})
 
 	return c

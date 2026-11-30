@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -102,8 +103,7 @@ type Options struct {
 	// Function called when the broker refused our credentials.
 	AuthenticationErrorHandler func(ctx context.Context)
 	// A unique identifier for this client.
-	ID                  string
-	PahoLastPingCheckAt func() time.Time
+	ID string
 }
 
 // New creates a new client.
@@ -168,6 +168,7 @@ func (c *Client) setupMQTT(ctx context.Context) (paho.Client, error) {
 	// We use our own automatic reconnection logic which is more reliable.
 	opts.SetAutoReconnect(false)
 	opts.SetConnectionLostHandler(c.opts.ReloadState.OnConnectionLost)
+	opts.SetLogger(slog.New(newPahoLogHandler(c.opts.ReloadState.PingChecked)))
 
 	return paho.NewClient(opts), err
 }
@@ -436,11 +437,12 @@ mainLoop:
 				}
 			}
 		case mqtt != nil && mqtt.IsConnectionOpen():
-			if c.opts.PahoLastPingCheckAt != nil && !c.opts.PahoLastPingCheckAt().IsZero() && time.Since(c.opts.PahoLastPingCheckAt()) > maxDelayWithoutPing {
+			lastPingCheckAt := c.opts.ReloadState.LastPingCheckAt()
+			if !lastPingCheckAt.IsZero() && time.Since(lastPingCheckAt) > maxDelayWithoutPing {
 				pingMissingConsecutive++
 
 				if pingMissingConsecutive >= 2 {
-					logger.V(1).Println("Paho ping check seems blocked, forcing a disconnection")
+					logger.V(1).Printf("%s MQTT ping check seems blocked, forcing a disconnection", c.opts.ID)
 
 					c.l.Lock()
 
@@ -662,6 +664,7 @@ func (c *Client) DiagnosticArchive(_ context.Context, archive types.ArchiveWrite
 		ConnectionLostAt    time.Time
 		ConnectionLostError string
 		NextAttemptAt       time.Time
+		PahoLastPingCheckAt time.Time
 	}{
 		ConnectionOpen:      c.isConnectionOpen(),
 		PendingMessageCount: c.opts.ReloadState.PendingMessagesCount(),
@@ -676,6 +679,7 @@ func (c *Client) DiagnosticArchive(_ context.Context, archive types.ArchiveWrite
 		ConnectionLostAt:    c.connectionLostAt,
 		ConnectionLostError: errorString(c.connectionLostErr),
 		NextAttemptAt:       c.nextAttemptAt,
+		PahoLastPingCheckAt: c.opts.ReloadState.LastPingCheckAt(),
 	}
 
 	enc := json.NewEncoder(file)
