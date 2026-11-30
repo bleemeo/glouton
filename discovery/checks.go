@@ -18,6 +18,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -379,7 +380,9 @@ func (d *Discovery) createHTTPCheck(
 	}
 
 	if service.Config.HTTPPath != "" {
-		u.Path = service.Config.HTTPPath
+		if err := setHTTPPath(u, service.Config.HTTPPath); err != nil {
+			logger.V(0).Printf("Invalid http_path for service %s, its check uses the default path: %v", service.Name, err)
+		}
 	}
 
 	if service.Config.HTTPStatusCode != 0 {
@@ -404,6 +407,28 @@ func (d *Discovery) createHTTPCheck(
 	)
 
 	d.addCheck(httpCheck, service)
+}
+
+var errHTTPPathNotAPath = errors.New("not a path, it has a scheme or a host")
+
+// setHTTPPath points u at httpPath, which is written as in a URL: already escaped and
+// optionally followed by a query string. Assigning it to u.Path would escape it again,
+// turning "?" into "%3F" and "%20" into "%2520". u is left unchanged on error.
+func setHTTPPath(u *url.URL, httpPath string) error {
+	ref, err := url.Parse(httpPath)
+	if err != nil {
+		return err
+	}
+
+	if ref.Scheme != "" || ref.Host != "" || ref.Opaque != "" || ref.User != nil {
+		return fmt.Errorf("%w: %q", errHTTPPathNotAPath, httpPath)
+	}
+
+	u.Path = ref.Path
+	u.RawPath = ref.RawPath
+	u.RawQuery = ref.RawQuery
+
+	return nil
 }
 
 func (d *Discovery) createContainerStoppedCheck(

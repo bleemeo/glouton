@@ -186,6 +186,81 @@ func TestHTTPCheckHonoursServiceConfig(t *testing.T) {
 		}
 	})
 
+	// http_path is written as in a URL. Assigning it to url.URL.Path escaped it again, so
+	// a query string became part of the path and an escape was doubled: the server
+	// answered 404 for a route that exists.
+	t.Run("http_path keeps its query string and escapes", func(t *testing.T) {
+		cases := []struct {
+			httpPath     string
+			wantURI      string
+			wantPath     string
+			wantRawQuery string
+		}{
+			{httpPath: "/health", wantURI: "/health", wantPath: "/health"},
+			{httpPath: "/status?format=json", wantURI: "/status?format=json", wantPath: "/status", wantRawQuery: "format=json"},
+			{httpPath: "/a%20b", wantURI: "/a%20b", wantPath: "/a b"},
+			{httpPath: "/a%2Fb?x=1%262", wantURI: "/a%2Fb?x=1%262", wantPath: "/a/b", wantRawQuery: "x=1%262"},
+		}
+
+		for _, c := range cases {
+			t.Run(c.httpPath, func(t *testing.T) {
+				var gotURI, gotPath, gotRawQuery string
+
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					gotURI = r.RequestURI
+					gotPath = r.URL.Path
+					gotRawQuery = r.URL.RawQuery
+
+					w.WriteHeader(http.StatusOK)
+				}))
+				defer srv.Close()
+
+				status := checkStatusAgainstWithConfig(
+					t, VarnishService, srv.Listener.Addr().String(),
+					config.Service{HTTPPath: c.httpPath}, //nolint:exhaustruct
+				)
+
+				if gotURI != c.wantURI {
+					t.Errorf("check requested %q, want %q", gotURI, c.wantURI)
+				}
+
+				if gotPath != c.wantPath || gotRawQuery != c.wantRawQuery {
+					t.Errorf("server saw path %q and query %q, want %q and %q", gotPath, gotRawQuery, c.wantPath, c.wantRawQuery)
+				}
+
+				if status.CurrentStatus != types.StatusOk {
+					t.Errorf("status = %v (%q), want ok", status.CurrentStatus, status.StatusDescription)
+				}
+			})
+		}
+	})
+
+	// An http_path that isn't a path is ignored rather than dropping the check: the service
+	// is still checked on its default path.
+	t.Run("invalid http_path keeps the service type default", func(t *testing.T) {
+		for _, httpPath := range []string{"/100%", "http://other.example.com/health"} {
+			t.Run(httpPath, func(t *testing.T) {
+				var gotURI string
+
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					gotURI = r.RequestURI
+
+					w.WriteHeader(http.StatusOK)
+				}))
+				defer srv.Close()
+
+				checkStatusAgainstWithConfig(
+					t, InfluxDBService, srv.Listener.Addr().String(),
+					config.Service{HTTPPath: httpPath}, //nolint:exhaustruct
+				)
+
+				if gotURI != "/ping" {
+					t.Errorf("check requested %q, want InfluxDB's default /ping", gotURI)
+				}
+			})
+		}
+	})
+
 	t.Run("http_host sets the Host header", func(t *testing.T) {
 		var gotHost string
 
