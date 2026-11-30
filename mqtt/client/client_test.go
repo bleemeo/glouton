@@ -121,6 +121,39 @@ func TestConnectionStatusRecordsAttempts(t *testing.T) {
 	})
 }
 
+// TestInvalidBrokerAddress checks that a broker address paho can't parse fails the
+// attempt to connect, instead of crashing the connection manager.
+func TestInvalidBrokerAddress(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		c := New(Options{
+			OptionsFunc: func(context.Context) (*paho.ClientOptions, error) {
+				opts := paho.NewClientOptions()
+				opts.AddBroker("tcp://my broker:1883")
+
+				return opts, nil
+			},
+			ReloadState: NewReloadState(),
+			ID:          "Test",
+		})
+
+		go c.connectionManager(ctx)
+
+		synctest.Wait()
+
+		if err := c.ConnectionStatus().LastAttemptErr; !errors.Is(err, errNoValidBroker) {
+			t.Errorf("LastAttemptErr = %v, want %v", err, errNoValidBroker)
+		}
+
+		cancel()
+		synctest.Wait()
+	})
+}
+
 // stuckKeepaliveState is a reload state that ignores the ping checks while stuck is
 // set, as if paho's keepalive goroutine was stuck.
 type stuckKeepaliveState struct {

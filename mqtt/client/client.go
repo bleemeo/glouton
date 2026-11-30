@@ -66,6 +66,7 @@ const (
 var (
 	ErrPayloadTooLarge   = errors.New("payload is too large")
 	errConnectionTimeout = errors.New("timed out waiting for the broker to accept the connection")
+	errNoValidBroker     = errors.New("no valid broker address, check the MQTT host in the configuration")
 )
 
 type Client struct {
@@ -157,6 +158,11 @@ func (c *Client) setupMQTT(ctx context.Context) (paho.Client, error) {
 	opts, err := c.opts.OptionsFunc(ctx)
 	if err != nil {
 		return nil, err
+	}
+
+	// paho's AddBroker skips an address it can't parse, without returning an error.
+	if len(opts.Servers) == 0 {
+		return nil, errNoValidBroker
 	}
 
 	// Allow for slightly larger timeout value, to avoid disconnection

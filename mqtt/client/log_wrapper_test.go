@@ -110,13 +110,13 @@ func TestPingCheckIsRecorded(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// Stop paho's goroutines even when the test fails, or the bubble never ends.
+		defer mqtt.Disconnect(0)
+
 		token := mqtt.Connect()
 		if !token.WaitTimeout(10*time.Second) || token.Error() != nil {
 			t.Fatalf("connection failed: %v", token.Error())
 		}
-
-		// Stop paho's goroutines even when the test fails, or the bubble never ends.
-		defer mqtt.Disconnect(0)
 
 		if got := rs.LastPingCheckAt(); !got.IsZero() {
 			t.Fatalf("LastPingCheckAt() = %v before the first ping check, want the zero time", got)
