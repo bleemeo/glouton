@@ -16,7 +16,7 @@
     "packages"
   ],
   "properties": {
-    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+$"},
+    "schema_version": {"type": "string", "pattern": "^1\\.[0-9]+$", "maxLength": 16},
     "generated_at": {"$ref": "#/$defs/datetime"},
     "content_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "collector": {
@@ -127,7 +127,7 @@
         "properties": {
           "name": {"$ref": "#/$defs/name"},
           "version": {"$ref": "#/$defs/name"},
-          "epoch": {"type": "integer", "minimum": 0},
+          "epoch": {"type": "integer", "minimum": 0, "maximum": 2147483647},
           "arch": {"$ref": "#/$defs/arch"},
           "source_name": {"$ref": "#/$defs/name"},
           "source_version": {"$ref": "#/$defs/name"},
