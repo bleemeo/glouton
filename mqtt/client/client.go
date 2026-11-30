@@ -314,6 +314,9 @@ func (c *Client) connectionManager(ctx context.Context) { //nolint:maintidx
 	currentConnectDelay := minimalDelayBetweenConnect / 2
 	consecutiveError := 0
 	pingMissingConsecutive := 0
+	// When the current connection was established. A connection kept from before
+	// a reload is given the start of this run instead.
+	connectedAt := time.Now()
 
 mainLoop:
 	for ctx.Err() == nil {
@@ -433,12 +436,22 @@ mainLoop:
 
 					c.attemptFinished(attemptAt, nil, time.Time{})
 
+					connectedAt = time.Now()
+					pingMissingConsecutive = 0
+
 					logger.Printf("%s MQTT connection established", c.opts.ID)
 				}
 			}
 		case mqtt != nil && mqtt.IsConnectionOpen():
+			// The keepalive goroutine of the connection runs as long as it checks the connection.
+			// Its first check comes a few seconds after the connection, and until then the last
+			// check may be one of a previous connection, so the delay starts at the connection.
 			lastPingCheckAt := c.opts.ReloadState.LastPingCheckAt()
-			if !lastPingCheckAt.IsZero() && time.Since(lastPingCheckAt) > maxDelayWithoutPing {
+			if lastPingCheckAt.Before(connectedAt) {
+				lastPingCheckAt = connectedAt
+			}
+
+			if time.Since(lastPingCheckAt) > maxDelayWithoutPing {
 				pingMissingConsecutive++
 
 				if pingMissingConsecutive >= 2 {
@@ -453,6 +466,8 @@ mainLoop:
 					c.mqtt = nil
 
 					c.l.Unlock()
+
+					pingMissingConsecutive = 0
 				}
 			} else {
 				pingMissingConsecutive = 0

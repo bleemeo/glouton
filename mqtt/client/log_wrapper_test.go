@@ -88,7 +88,7 @@ func TestPingCheckIsRecorded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		clientConn, brokerConn := net.Pipe()
 
-		go fakeBroker(brokerConn)
+		go fakeBroker(brokerConn, 0)
 
 		rs := NewReloadState()
 		c := New(Options{
@@ -138,8 +138,9 @@ func TestPingCheckIsRecorded(t *testing.T) {
 	})
 }
 
-// fakeBroker accepts the connection and answers the pings on conn, until the client disconnects.
-func fakeBroker(conn net.Conn) {
+// fakeBroker accepts the connection after connackDelay and answers the pings on conn,
+// until the client disconnects.
+func fakeBroker(conn net.Conn, connackDelay time.Duration) {
 	defer conn.Close()
 
 	for {
@@ -152,6 +153,8 @@ func fakeBroker(conn net.Conn) {
 
 		switch packet.(type) {
 		case *packets.ConnectPacket:
+			time.Sleep(connackDelay)
+
 			response = packets.NewControlPacket(packets.Connack)
 		case *packets.PingreqPacket:
 			response = packets.NewControlPacket(packets.Pingresp)

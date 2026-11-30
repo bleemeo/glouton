@@ -19,6 +19,9 @@ package client
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -116,6 +119,105 @@ func TestConnectionStatusRecordsAttempts(t *testing.T) {
 		cancel()
 		synctest.Wait()
 	})
+}
+
+// stuckKeepaliveState is a reload state that ignores the ping checks while stuck is
+// set, as if paho's keepalive goroutine was stuck.
+type stuckKeepaliveState struct {
+	*ReloadState
+
+	stuck atomic.Bool
+}
+
+func (s *stuckKeepaliveState) PingChecked() {
+	if !s.stuck.Load() {
+		s.ReloadState.PingChecked()
+	}
+}
+
+// TestWatchdogReconnectsOnStuckKeepalive checks that a connection whose keepalive
+// goroutine is stuck is replaced, and that the new connection is kept.
+func TestWatchdogReconnectsOnStuckKeepalive(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// How long the keepalive of the first connection runs before getting stuck.
+		stuckAfter time.Duration
+	}{
+		{name: "stuck after some checks", stuckAfter: 30 * time.Second},
+		{name: "stuck before the first check", stuckAfter: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+
+				rs := &stuckKeepaliveState{ReloadState: NewReloadState()}
+				rs.stuck.Store(tt.stuckAfter == 0)
+
+				var connections atomic.Int32
+
+				c := New(Options{
+					OptionsFunc: func(context.Context) (*paho.ClientOptions, error) {
+						opts := paho.NewClientOptions()
+						opts.AddBroker("tcp://fake-broker:1883")
+						opts.SetCustomOpenConnectionFn(func(*url.URL, paho.ClientOptions) (net.Conn, error) {
+							clientConn, brokerConn := net.Pipe()
+
+							// The broker takes a few seconds to accept the connection, so that the
+							// watchdog checks it before the first ping check of its keepalive.
+							go fakeBroker(brokerConn, 7*time.Second)
+
+							// Only the keepalive of the first connection gets stuck.
+							if connections.Add(1) > 1 {
+								rs.stuck.Store(false)
+							}
+
+							return clientConn, nil
+						})
+
+						return opts, nil
+					},
+					ReloadState: rs,
+					ID:          "Test",
+				})
+
+				done := make(chan struct{})
+
+				go func() {
+					defer close(done)
+
+					c.Run(ctx)
+				}()
+
+				// Stop paho's goroutines even when the test fails, or the bubble never ends.
+				defer func() {
+					cancel()
+					<-done
+					rs.Close()
+				}()
+
+				if tt.stuckAfter > 0 {
+					time.Sleep(tt.stuckAfter)
+					rs.stuck.Store(true)
+				}
+
+				time.Sleep(10 * time.Minute)
+
+				if got := connections.Load(); got != 2 {
+					t.Errorf("%d connections were made, want 2: the stuck one, then one that is kept", got)
+				}
+
+				if !c.IsConnectionOpen() {
+					t.Error("the connection isn't open")
+				}
+			})
+		})
+	}
 }
 
 func TestRetryDelay(t *testing.T) {
