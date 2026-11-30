@@ -165,7 +165,11 @@ func applyAnswer(
 		sent.AcceptedAt = time.Time{}
 
 		return outcome{sent: sent, sendNow: true}
-	case call == actionDelete && (statusCode == http.StatusNoContent || statusCode == http.StatusNotFound):
+	case call == actionDelete && (statusCode == http.StatusNoContent || statusCode == http.StatusNotFound ||
+		statusCode == http.StatusForbidden):
+		// A 403 is final too: the account has the feature off, and the API purges what it
+		// holds of it. Paused instead, a host opted out would call again every few hours,
+		// forever.
 		sent = bleemeoTypes.InventorySent{AgentID: sent.AgentID, OptOutDone: true}
 	case statusCode == http.StatusTooManyRequests:
 		if retryAfter <= 0 {

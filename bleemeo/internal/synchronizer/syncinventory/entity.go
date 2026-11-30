@@ -85,8 +85,9 @@ func (s *SyncInventory) NeedSynchronization(_ context.Context) (bool, error) {
 	accountEnabled := SendEnabled(option)
 
 	// While the account has the feature off, the API purges the inventory after a while: the
-	// next document is sent in full rather than trusted to a heartbeat.
-	if !accountEnabled && sent.AcceptedHash != "" {
+	// next document is sent in full rather than trusted to a heartbeat. Only when the account
+	// config is known to say so: it may be missing for a moment, e.g. during a refresh.
+	if cfg, ok := option.Cache.CurrentAccountConfig(); ok && !cfg.SendInventory && sent.AcceptedHash != "" {
 		sent.AcceptedHash = ""
 		sent.AcceptedAt = time.Time{}
 		option.Cache.SetInventorySent(sent)

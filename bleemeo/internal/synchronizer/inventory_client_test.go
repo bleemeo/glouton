@@ -18,8 +18,11 @@ package synchronizer
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,9 +39,22 @@ type inventoryAPI struct {
 	requests   []inventoryRequest
 	status     int
 	retryAfter string
+	// unauthorized is how many calls are answered 401 first, as with a revoked token.
+	unauthorized int
+	// closeConnections closes every connection after its answer: a call sent again then goes
+	// on a new connection, where the transport never rewinds a body it finds empty.
+	closeConnections bool
+	// padding lengthens the answers' body.
+	padding int
+	// connections counts the connections opened to the API.
+	connections atomic.Int32
 }
 
 func (api *inventoryAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if api.closeConnections {
+		w.Header().Set("Connection", "close")
+	}
+
 	if r.URL.Path == "/o/token/" {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"access_token":"token","token_type":"Bearer","refresh_token":"refresh","expires_in":3600}`)
@@ -57,18 +73,33 @@ func (api *inventoryAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body:            string(body),
 	})
 
+	if api.unauthorized > 0 {
+		api.unauthorized--
+
+		w.WriteHeader(http.StatusUnauthorized)
+
+		return
+	}
+
 	if api.retryAfter != "" {
 		w.Header().Set("Retry-After", api.retryAfter)
 	}
 
 	w.WriteHeader(api.status)
-	_, _ = io.WriteString(w, `{"detail": "answer"}`)
+	_, _ = io.WriteString(w, `{"detail": "answer"}`+strings.Repeat(" ", api.padding))
 }
 
 func inventoryClient(t *testing.T, api *inventoryAPI) *wrapperClient {
 	t.Helper()
 
-	server := httptest.NewServer(api)
+	server := httptest.NewUnstartedServer(api)
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			api.connections.Add(1)
+		}
+	}
+
+	server.Start()
 	t.Cleanup(server.Close)
 
 	client, err := bleemeo.NewClient(
@@ -131,5 +162,45 @@ func TestInventoryCalls(t *testing.T) {
 		if got != want[i] {
 			t.Errorf("request %d = %+v, want %+v", i, got, want[i])
 		}
+	}
+}
+
+// TestInventoryCallAfterUnauthorized checks that the document is sent again in full when the
+// token is refreshed after a 401.
+func TestInventoryCallAfterUnauthorized(t *testing.T) {
+	api := &inventoryAPI{status: http.StatusAccepted, unauthorized: 1, closeConnections: true}
+	cl := inventoryClient(t, api)
+
+	response, err := cl.PutInventory(t.Context(), "agent-id", []byte("gzip"))
+	if err != nil || response.StatusCode != http.StatusAccepted {
+		t.Fatalf("PutInventory() = %+v, %v", response, err)
+	}
+
+	if len(api.requests) != 2 {
+		t.Fatalf("%d requests, want 2: %+v", len(api.requests), api.requests)
+	}
+
+	for i, got := range api.requests {
+		if got.body != "gzip" {
+			t.Errorf("request %d body = %q, want the document", i, got.body)
+		}
+	}
+}
+
+// TestInventoryCallReusesItsConnection checks that a long answer is read to its end, so that
+// its connection serves the next call.
+func TestInventoryCallReusesItsConnection(t *testing.T) {
+	api := &inventoryAPI{status: http.StatusBadRequest, padding: 3 * inventoryResponseLimit}
+	cl := inventoryClient(t, api)
+
+	for range 3 {
+		response, err := cl.PutInventory(t.Context(), "agent-id", []byte("gzip"))
+		if err != nil || response.StatusCode != http.StatusBadRequest || len(response.Body) != inventoryResponseLimit {
+			t.Fatalf("PutInventory() = %d, %d bytes, %v", response.StatusCode, len(response.Body), err)
+		}
+	}
+
+	if got := api.connections.Load(); got != 1 {
+		t.Errorf("%d connections, want 1", got)
 	}
 }

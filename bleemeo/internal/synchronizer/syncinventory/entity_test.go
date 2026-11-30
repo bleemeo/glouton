@@ -382,3 +382,31 @@ func TestWithoutInventory(t *testing.T) {
 	test.execution.option.Inventory = nil
 	test.expect(t, t0())
 }
+
+func TestLocalOptOutOnAnAccountWithoutTheFeature(t *testing.T) {
+	t.Parallel()
+
+	// The account never had the feature: the API answers 403 to the deletion, which is final.
+	test := newEntityTest(t)
+	test.source.enabled = false
+	setSendInventory(test.execution.option.Cache, false)
+	test.execution.client.answers = []types.InventoryResponse{{StatusCode: http.StatusForbidden}}
+	test.expect(t, t0(), "delete "+testAgent)
+	test.expect(t, t0().Add(forbiddenPause))
+	test.expect(t, t0().Add(48*time.Hour))
+}
+
+func TestUnknownAccountConfigKeepsTheAcceptedDocument(t *testing.T) {
+	t.Parallel()
+
+	test := newEntityTest(t)
+	test.expect(t, t0(), "put "+testAgent)
+
+	// The account config is missing for a moment: the document the API holds is still trusted
+	// to a heartbeat.
+	test.execution.option.Cache.SetAccountID("")
+	test.expect(t, t0().Add(time.Hour))
+
+	setSendInventory(test.execution.option.Cache, true)
+	test.expect(t, t0().Add(heartbeatInterval), "heartbeat "+testAgent)
+}

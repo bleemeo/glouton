@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bleemeo/bleemeo-go"
@@ -285,7 +286,7 @@ func (cl *wrapperClient) UpdateAgentConfigStatus(ctx context.Context, id string,
 func (cl *wrapperClient) PutInventory(ctx context.Context, agentID string, gzipBody []byte) (types.InventoryResponse, error) {
 	header := http.Header{"Content-Type": {"application/json"}, "Content-Encoding": {"gzip"}}
 
-	return cl.inventoryCall(ctx, http.MethodPut, agentID, "", header, bytes.NewReader(gzipBody))
+	return cl.inventoryCall(ctx, http.MethodPut, agentID, "", header, gzipBody)
 }
 
 func (cl *wrapperClient) InventoryHeartbeat(ctx context.Context, agentID string, body any) (types.InventoryResponse, error) {
@@ -294,20 +295,55 @@ func (cl *wrapperClient) InventoryHeartbeat(ctx context.Context, agentID string,
 		return types.InventoryResponse{}, err
 	}
 
-	return cl.inventoryCall(ctx, http.MethodPost, agentID, "heartbeat/", http.Header{"Content-Type": {"application/json"}}, bytes.NewReader(raw))
+	return cl.inventoryCall(ctx, http.MethodPost, agentID, "heartbeat/", http.Header{"Content-Type": {"application/json"}}, raw)
 }
 
 func (cl *wrapperClient) DeleteInventory(ctx context.Context, agentID string) (types.InventoryResponse, error) {
 	return cl.inventoryCall(ctx, http.MethodDelete, agentID, "", nil, nil)
 }
 
-// inventoryResponseLimit bounds the part of an answer kept: enough for the API's errors.
-const inventoryResponseLimit = 4096
+const (
+	// inventoryResponseLimit bounds the part of an answer kept: enough for the API's errors.
+	inventoryResponseLimit = 4096
+	// inventoryDrainLimit bounds what is read of the rest of an answer, so that its connection
+	// can be reused; a longer answer costs the connection rather than the time to read it.
+	inventoryDrainLimit = 64 << 10
+)
+
+// rewindingBody is a request body read again from its start once closed. DoRequest sends a
+// clone of the request again after a 401 (with a refreshed token), and a clone shares the
+// body of the request: a plain reader would then be empty. The transport always closes the
+// body once sent.
+type rewindingBody struct {
+	l      sync.Mutex
+	data   []byte
+	reader *bytes.Reader
+}
+
+func newRewindingBody(data []byte) *rewindingBody {
+	return &rewindingBody{data: data, reader: bytes.NewReader(data)}
+}
+
+func (b *rewindingBody) Read(p []byte) (int, error) {
+	b.l.Lock()
+	defer b.l.Unlock()
+
+	return b.reader.Read(p)
+}
+
+func (b *rewindingBody) Close() error {
+	b.l.Lock()
+	defer b.l.Unlock()
+
+	b.reader.Reset(b.data)
+
+	return nil
+}
 
 // inventoryCall calls /v1/agent/{id}/inventory/{suffix}, as the agent. Its own endpoint rather
 // than a field of the agent: the document is large, and must not travel with every agent read.
 func (cl *wrapperClient) inventoryCall(
-	ctx context.Context, method string, agentID string, suffix string, header http.Header, body io.Reader,
+	ctx context.Context, method string, agentID string, suffix string, header http.Header, body []byte,
 ) (types.InventoryResponse, error) {
 	if cl == nil {
 		return types.InventoryResponse{}, errClientUninitialized
@@ -315,9 +351,19 @@ func (cl *wrapperClient) inventoryCall(
 
 	reqURI := "/v1/agent/" + url.PathEscape(agentID) + "/inventory/" + suffix
 
-	req, err := cl.client.ParseRequest(method, reqURI, header, nil, body)
+	var reader io.Reader
+	if body != nil {
+		// A *bytes.Reader, so that the request gets its length.
+		reader = bytes.NewReader(body)
+	}
+
+	req, err := cl.client.ParseRequest(method, reqURI, header, nil, reader)
 	if err != nil {
 		return types.InventoryResponse{}, err //nolint:wrapcheck
+	}
+
+	if body != nil {
+		req.Body = newRewindingBody(body)
 	}
 
 	resp, err := cl.client.DoRequest(ctx, req, true)
@@ -327,6 +373,7 @@ func (cl *wrapperClient) inventoryCall(
 	defer resp.Body.Close()
 
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, inventoryResponseLimit))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, inventoryDrainLimit))
 
 	result := types.InventoryResponse{StatusCode: resp.StatusCode, Body: string(answer)}
 
