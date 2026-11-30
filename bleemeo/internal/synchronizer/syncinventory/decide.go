@@ -165,11 +165,11 @@ func applyAnswer(
 		sent.AcceptedAt = time.Time{}
 
 		return outcome{sent: sent, sendNow: true}
-	case call == actionDelete && (statusCode == http.StatusNoContent || statusCode == http.StatusNotFound ||
-		statusCode == http.StatusForbidden):
-		// A 403 is final too: the account has the feature off, and the API purges what it
-		// holds of it. Paused instead, a host opted out would call again every few hours,
-		// forever.
+	case call == actionDelete && (statusCode == http.StatusNoContent || statusCode == http.StatusNotFound):
+		// Not a 403: the API accepts the deletion even when the account has the feature off,
+		// and refuses it only to an agent marked duplicated, for a day. Paused like any 403,
+		// the host asks again once that is over: final, its inventory would stay against its
+		// request.
 		sent = bleemeoTypes.InventorySent{AgentID: sent.AgentID, OptOutDone: true}
 	case statusCode == http.StatusTooManyRequests:
 		if retryAfter <= 0 {

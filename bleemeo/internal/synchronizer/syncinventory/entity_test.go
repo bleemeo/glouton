@@ -383,16 +383,17 @@ func TestWithoutInventory(t *testing.T) {
 	test.expect(t, t0())
 }
 
-func TestLocalOptOutOnAnAccountWithoutTheFeature(t *testing.T) {
+func TestLocalOptOutWhileMarkedDuplicated(t *testing.T) {
 	t.Parallel()
 
-	// The account never had the feature: the API answers 403 to the deletion, which is final.
+	// The API refuses the deletion (403) to an agent marked duplicated, for a day: the host asks
+	// again after the pause, until its inventory is deleted.
 	test := newEntityTest(t)
 	test.source.enabled = false
-	setSendInventory(test.execution.option.Cache, false)
 	test.execution.client.answers = []types.InventoryResponse{{StatusCode: http.StatusForbidden}}
 	test.expect(t, t0(), "delete "+testAgent)
-	test.expect(t, t0().Add(forbiddenPause))
+	test.expect(t, t0().Add(forbiddenPause-time.Second))
+	test.expect(t, t0().Add(forbiddenPause), "delete "+testAgent)
 	test.expect(t, t0().Add(48*time.Hour))
 }
 
