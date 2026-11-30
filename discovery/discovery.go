@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -1015,7 +1016,7 @@ func applyOverrideInPlace(
 				}
 
 				if _, port := service.AddressPort(); port == 0 {
-					logger.V(0).Printf("Bad custom service definition for service %s, port %#v is invalid", service.Name)
+					logger.V(0).Printf("Bad custom service definition for service %s, port %#v is invalid", service.Name, service.Config.Port)
 
 					keyToDelete = append(keyToDelete, serviceKey)
 
@@ -1041,6 +1042,16 @@ func applyOverrideInPlace(
 				keyToDelete = append(keyToDelete, serviceKey)
 
 				continue
+			}
+
+			if service.Config.CheckType == customCheckProcess {
+				if _, err := regexp.Compile(service.Config.MatchProcess); err != nil {
+					logger.V(0).Printf("Bad custom service definition for service %s, match_process is not a valid regex: %v", service.Name, err)
+
+					keyToDelete = append(keyToDelete, serviceKey)
+
+					continue
+				}
 			}
 
 			if service.Config.CheckType != customCheckNagios && service.Config.CheckType != customCheckProcess && service.Config.Port == 0 {

@@ -565,6 +565,36 @@ func Test_applyOverride(t *testing.T) { //nolint:maintidx
 			want: map[NameInstance]Service{},
 		},
 		{
+			name: "custom process check",
+			args: args{
+				discoveredServicesMap: nil,
+				servicesOverride: []config.Service{
+					{
+						Type:         testMyApplication,
+						CheckType:    customCheckProcess,
+						MatchProcess: "/usr/bin/myapp --serve",
+					},
+					{ // the match_process regex doesn't compile
+						Type:         testCustomWebserver,
+						CheckType:    customCheckProcess,
+						MatchProcess: "[invalid",
+					},
+				},
+			},
+			want: map[NameInstance]Service{
+				{Name: testMyApplication}: {
+					ServiceType: CustomService,
+					Config: config.Service{
+						Type:         testMyApplication,
+						CheckType:    customCheckProcess,
+						MatchProcess: "/usr/bin/myapp --serve",
+					},
+					Name:   testMyApplication,
+					Active: true,
+				},
+			},
+		},
+		{
 			name: "ignore ports",
 			args: args{
 				discoveredServicesMap: map[NameInstance]Service{
