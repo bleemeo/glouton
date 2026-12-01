@@ -91,7 +91,7 @@ func (c *collector) collectDeb(ctx context.Context, doc *Document) error {
 		c.fail(doc, "apt-list", err)
 	}
 
-	thirdParty, refreshedAt, err := c.readAptLists()
+	lists, refreshedAt, err := c.readAptLists()
 	if err != nil {
 		c.fail(doc, "apt-lists", err)
 	}
@@ -110,7 +110,7 @@ func (c *collector) collectDeb(ctx context.Context, doc *Document) error {
 			SourceName:    pkg.sourceName,
 			SourceVersion: pkg.sourceVersion,
 			Held:          pkg.held,
-			Origin:        debOrigin(pkg, local, thirdParty),
+			Origin:        debOrigin(pkg, local, lists),
 		}
 
 		entry.Obsolete = local != nil && local[key]
@@ -132,18 +132,41 @@ func (c *collector) collectDeb(ctx context.Context, doc *Document) error {
 	return nil
 }
 
+// aptLists is what apt's lists tell of the repositories that are not proven to be the
+// distribution's.
+type aptLists struct {
+	// thirdParty maps the versions these repositories provide, by "name\x00version", to their
+	// Origin, empty when the repository tells none.
+	thirdParty map[string]string
+	// incomplete is set when the index of such a repository could not be read: any package
+	// may then come from it.
+	incomplete bool
+}
+
 // debOrigin is where the installed version comes from. An origin that cannot be told is left
 // empty: the API then keeps the package to the account, as it does for a third party.
-func debOrigin(pkg debPackage, local map[string]bool, thirdParty map[string]string) string {
+//
+// The distribution has to be proven, since the API shares its packages between accounts: a
+// package is the distribution's only when every repository that is not was read, and none of
+// them provides it.
+func debOrigin(pkg debPackage, local map[string]bool, lists *aptLists) string {
 	if local != nil && local[pkg.name+":"+pkg.arch] {
 		return originLocal
 	}
 
-	if label, ok := thirdParty[pkg.name+"\x00"+pkg.version]; ok {
+	if lists == nil {
+		return ""
+	}
+
+	if label, ok := lists.thirdParty[pkg.name+"\x00"+pkg.version]; ok {
+		if label == "" {
+			return ""
+		}
+
 		return originThirdParty + label
 	}
 
-	if local == nil || thirdParty == nil {
+	if local == nil || lists.incomplete {
 		return ""
 	}
 
@@ -327,14 +350,20 @@ func parseAptListLocal(output []byte) map[string]bool {
 	return local
 }
 
-// readAptLists reads the repositories apt knows. The Release files tell each repository's
-// Origin; the Packages index of the third-party ones (not the distribution's, which are large)
-// tell which versions they provide, by "name\x00version". Answers also when the metadata was
-// last refreshed.
+// packagesIndexSuffixes are what follows "_Packages" in the name of an index apt stores,
+// uncompressed or not; the other files (diffs, translations, sources) are not package indexes.
+var packagesIndexSuffixes = []string{"", ".lz4", ".gz", ".xz", ".zst", ".bz2", ".lzma"} //nolint:gochecknoglobals
+
+// readAptLists reads the repositories apt knows: the Packages index of every repository whose
+// Release file does not prove it is the distribution's (those of the distribution are large,
+// and not read), telling which versions they provide. Answers also when the metadata was last
+// refreshed.
 //
-// The suite alone cannot tell a third party: Docker's repository, and many private ones, use the
-// distribution's codename as their suite.
-func (c *collector) readAptLists() (map[string]string, time.Time, error) {
+// A repository is the distribution's by the Origin of its Release file only. Its suite cannot
+// tell: Docker's repository, and many private ones, use the distribution's codename. A
+// repository without Origin (the field is optional) or without Release file (a flat, trusted
+// repository) is not proven to be the distribution's.
+func (c *collector) readAptLists() (*aptLists, time.Time, error) {
 	dir := c.hostPath(aptListsDir)
 
 	releases, err := filepath.Glob(filepath.Join(dir, "*Release"))
@@ -342,7 +371,8 @@ func (c *collector) readAptLists() (map[string]string, time.Time, error) {
 		return nil, time.Time{}, err
 	}
 
-	thirdParty := make(map[string]string)
+	// The Origin of each repository, by the path its files start with.
+	origins := make(map[string]string)
 
 	var refreshedAt time.Time
 
@@ -360,25 +390,56 @@ func (c *collector) readAptLists() (map[string]string, time.Time, error) {
 			return nil, refreshedAt, err
 		}
 
-		if origin == "" || isDistributionOrigin(origin) {
+		origins[strings.TrimSuffix(strings.TrimSuffix(release, "_InRelease"), "_Release")] = origin
+	}
+
+	indexes, err := filepath.Glob(filepath.Join(dir, "*_Packages*"))
+	if err != nil {
+		return nil, refreshedAt, err
+	}
+
+	lists := &aptLists{thirdParty: make(map[string]string)}
+
+	for _, index := range indexes {
+		suffix := index[strings.LastIndex(index, "_Packages")+len("_Packages"):]
+		if !slices.Contains(packagesIndexSuffixes, suffix) {
 			continue
 		}
 
-		prefix := strings.TrimSuffix(strings.TrimSuffix(release, "_InRelease"), "_Release")
+		origin := repositoryOrigin(index, origins)
+		if isDistributionOrigin(origin) {
+			continue
+		}
 
-		indexes, err := filepath.Glob(prefix + "_*_Packages*")
+		read, err := readPackagesIndex(index, origin, lists.thirdParty)
 		if err != nil {
 			return nil, refreshedAt, err
 		}
 
-		for _, index := range indexes {
-			if err := readPackagesIndex(index, origin, thirdParty); err != nil {
-				return nil, refreshedAt, err
-			}
+		if !read {
+			lists.incomplete = true
 		}
 	}
 
-	return thirdParty, refreshedAt.UTC(), nil
+	return lists, refreshedAt.UTC(), nil
+}
+
+// repositoryOrigin answers the Origin of the repository an index belongs to, empty when it has
+// none or no Release file. The index of a repository is named after its Release file, e.g.
+// "host_dists_suite_main_binary-amd64_Packages" for "host_dists_suite_InRelease": the longest
+// match is its own, a suite may be named after another ("resolute", "resolute_backports").
+func repositoryOrigin(index string, origins map[string]string) string {
+	var origin string
+
+	longest := -1
+
+	for prefix, value := range origins {
+		if len(prefix) > longest && strings.HasPrefix(index, prefix+"_") {
+			origin, longest = value, len(prefix)
+		}
+	}
+
+	return origin
 }
 
 func readReleaseOrigin(path string) (string, error) {
@@ -399,10 +460,12 @@ func readReleaseOrigin(path string) (string, error) {
 	return origin, err
 }
 
-func readPackagesIndex(path string, origin string, into map[string]string) error {
+// readPackagesIndex adds the versions an index provides; false when it is compressed in a
+// format that is not read.
+func readPackagesIndex(path string, origin string, into map[string]string) (bool, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer file.Close()
 
@@ -414,19 +477,27 @@ func readPackagesIndex(path string, origin string, into map[string]string) error
 	case ".gz":
 		gzipReader, err := gzip.NewReader(file)
 		if err != nil {
-			return err
+			return false, err
 		}
 		defer gzipReader.Close()
 
 		reader = gzipReader
 	case ".xz", ".zst", ".bz2", ".lzma":
-		// Not decompressed: apt stores its lists uncompressed unless configured otherwise.
-		return nil
+		// Not decompressed: apt stores its lists uncompressed, or as lz4, unless configured
+		// otherwise.
+		return false, nil
 	}
 
-	return readParagraphs(reader, map[string]bool{"Package": true, "Version": true}, func(p map[string]string) {
-		into[p["Package"]+"\x00"+p["Version"]] = origin
+	err = readParagraphs(reader, map[string]bool{"Package": true, "Version": true}, func(p map[string]string) {
+		key := p["Package"] + "\x00" + p["Version"]
+
+		// A repository that tells its Origin wins over one that does not.
+		if into[key] == "" {
+			into[key] = origin
+		}
 	})
+
+	return true, err
 }
 
 var linuxImage = regexp.MustCompile(`^linux-image-(?:unsigned-)?(\d\S*)$`)

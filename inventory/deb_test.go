@@ -339,6 +339,106 @@ func TestCollectDebFailsRatherThanLie(t *testing.T) {
 	}
 }
 
+func TestDebOriginHasToBeProven(t *testing.T) {
+	t.Parallel()
+
+	const lists = "var/lib/apt/lists/"
+
+	write := func(t *testing.T, root, name, content string) {
+		t.Helper()
+
+		if err := os.WriteFile(filepath.Join(root, lists+name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	origins := func(t *testing.T, root string) map[string]Package {
+		t.Helper()
+
+		return packagesByName(collectFrom(t, root, fakeRunner{outputs: debOutputs()}))
+	}
+
+	const private = "Package: libssl3t64\nVersion: 3.5.5-1ubuntu3.7\n"
+
+	t.Run("release-without-origin", func(t *testing.T) {
+		t.Parallel()
+
+		// Origin is optional: a private repository without it is not the distribution.
+		root := debHost(t)
+		write(t, root, "apt.example.com_dists_resolute_Release", "Suite: resolute\nCodename: resolute\n")
+		write(t, root, "apt.example.com_dists_resolute_main_binary-amd64_Packages", private)
+
+		packages := origins(t, root)
+		expectOrigin(t, packages, "libssl3t64", "")
+		expectOrigin(t, packages, "libexpat1", originDistribution)
+		expectOrigin(t, packages, "docker-ce", "third-party:Docker")
+	})
+
+	t.Run("no-release", func(t *testing.T) {
+		t.Parallel()
+
+		// A flat repository, trusted without a Release file.
+		root := debHost(t)
+		write(t, root, "apt.example.com_flat_._Packages", private)
+
+		packages := origins(t, root)
+		expectOrigin(t, packages, "libssl3t64", "")
+		expectOrigin(t, packages, "libexpat1", originDistribution)
+	})
+
+	t.Run("unread-index", func(t *testing.T) {
+		t.Parallel()
+
+		// An index that is not read may provide any package: none is proven to be the
+		// distribution's, those of the repositories that were read are still told.
+		root := debHost(t)
+		write(t, root, "apt.example.com_dists_resolute_Release", "Origin: Example\n")
+		write(t, root, "apt.example.com_dists_resolute_main_binary-amd64_Packages.xz", "")
+
+		packages := origins(t, root)
+		expectOrigin(t, packages, "libssl3t64", "")
+		expectOrigin(t, packages, "libexpat1", "")
+		expectOrigin(t, packages, "docker-ce", "third-party:Docker")
+		expectOrigin(t, packages, "libssl3", originLocal)
+	})
+
+	t.Run("distribution-index", func(t *testing.T) {
+		t.Parallel()
+
+		// The distribution's own indexes are not read, whatever their format, nor are the files
+		// that are not package indexes.
+		root := debHost(t)
+		write(t, root, "archive.ubuntu.com_ubuntu_dists_resolute_main_binary-amd64_Packages.xz", "")
+		write(t, root, "apt.postgresql.org_pub_repos_apt_dists_resolute-pgdg_main_binary-amd64_Packages.diff_Index", "")
+
+		packages := origins(t, root)
+		expectOrigin(t, packages, "libssl3t64", originDistribution)
+		expectOrigin(t, packages, "postgresql-16", "third-party:apt.postgresql.org")
+	})
+}
+
+func TestRepositoryOrigin(t *testing.T) {
+	t.Parallel()
+
+	origins := map[string]string{
+		"/lists/host_dists_resolute":           "Ubuntu",
+		"/lists/host_dists_resolute_backports": "Example",
+	}
+
+	cases := map[string]string{
+		"/lists/host_dists_resolute_main_binary-amd64_Packages":           "Ubuntu",
+		"/lists/host_dists_resolute_backports_main_binary-amd64_Packages": "Example",
+		"/lists/host_dists_resolute-updates_main_binary-amd64_Packages":   "",
+		"/lists/other_dists_resolute_main_binary-amd64_Packages":          "",
+	}
+
+	for index, want := range cases {
+		if got := repositoryOrigin(index, origins); got != want {
+			t.Errorf("repositoryOrigin(%q) = %q, want %q", index, got, want)
+		}
+	}
+}
+
 func TestCollectWithoutPackageManager(t *testing.T) {
 	t.Parallel()
 
