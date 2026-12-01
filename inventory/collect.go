@@ -67,10 +67,10 @@ type collector struct {
 // collector.errors and the document stays valid without them, as long as it is only partial.
 //
 // An error is returned when the document would be wrong rather than partial: when the OS
-// cannot be told, when the installed packages cannot be listed, or when the command listing the
-// pending updates ran and failed. The API reads a document without a package, or without a
-// pending update, as packages removed and updates applied: the caller keeps its previous
-// document instead.
+// cannot be told, when the installed packages cannot be listed, or when a command listing the
+// pending updates or their advisories ran and failed. The API reads a document without a
+// package, or without a pending update, as packages removed and updates applied: the caller
+// keeps its previous document instead.
 func Collect(ctx context.Context, options Options) (Document, error) {
 	if options.InContainer && (options.HostRootPath == "" || options.HostRootPath == "/") {
 		return Document{}, ErrNoHostRoot

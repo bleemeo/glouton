@@ -92,7 +92,7 @@ type rpmAdvisory struct {
 // versionlock files and the reboot state from needs-restarting.
 //
 // It fails when the packages cannot be listed (rpm does not run from a container), or when dnf
-// check-update ran and failed: see Collect.
+// check-update or dnf updateinfo ran and failed: see Collect.
 func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 	doc.PackageManager = PackageManager{Family: FamilyRPM, VersionFormat: "rpm"}
 
@@ -130,6 +130,11 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 
 	advisories, err := c.dnfSecurityAdvisories(ctx)
 	if err != nil {
+		// Without the advisories every security update would be told as an ordinary one.
+		if !unavailable(err) {
+			return fmt.Errorf("list the security advisories (dnf updateinfo): %w", err)
+		}
+
 		c.fail(doc, "dnf-updateinfo", err)
 	}
 

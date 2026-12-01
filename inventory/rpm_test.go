@@ -266,6 +266,12 @@ func TestCollectRPMFailsRatherThanLie(t *testing.T) {
 		t.Error("dnf check-update failed: want an error")
 	}
 
+	// dnf updateinfo ran and failed: a document without advisory would tell the API that no
+	// pending update is a security one.
+	if err := collect(with(cmdUpdateinfo, fakeExitError(1))); err == nil {
+		t.Error("dnf updateinfo failed: want an error")
+	}
+
 	// A host without dnf (zypper, yum) is another matter: its updates were never known.
 	if err := collect(with(cmdCheckUpdate, &exec.Error{Name: "dnf", Err: exec.ErrNotFound})); err != nil {
 		t.Errorf("no dnf: err = %v, want a document", err)
