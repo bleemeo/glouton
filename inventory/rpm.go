@@ -29,6 +29,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bleemeo/glouton/utils/gloutonexec"
 )
 
 // rpmDatabases are the files of an rpm database: SQLite (EL9, Fedora), Berkeley DB (EL8) or
@@ -46,6 +48,10 @@ const rpmQueryFormat = `%{NAME}\t%{EPOCH}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{SO
 
 // dnfUpdatesAvailable is dnf check-update's exit code when there are updates: not a failure.
 const dnfUpdatesAvailable = 100
+
+// errRPMInContainer is why an rpm host has no inventory when Glouton runs in a container: the
+// database is only read through rpm, which is the host's.
+var errRPMInContainer = errors.New("rpm is not run from Glouton's container")
 
 type rpmPackage struct {
 	name, version, release, arch string
@@ -75,14 +81,23 @@ type rpmPending struct {
 // collectRPM reads the packages from rpm, their repository and the pending updates from dnf
 // (from its cache only: Glouton never refreshes the host's metadata), the locks from the
 // versionlock files and the reboot state from needs-restarting.
-func (c *collector) collectRPM(ctx context.Context, doc *Document) {
+//
+// It fails when the packages cannot be listed (rpm does not run from a container), or when dnf
+// check-update ran and failed: see Collect.
+func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 	doc.PackageManager = PackageManager{Family: FamilyRPM, VersionFormat: "rpm"}
 
 	packages, err := c.rpmPackages(ctx)
-	if err != nil {
-		c.fail(doc, "rpm", err)
+	if err == nil && len(packages) == 0 {
+		err = errNoPackages
+	}
 
-		return
+	if err != nil {
+		if errors.Is(err, gloutonexec.ErrExecutionSkipped) {
+			err = errRPMInContainer
+		}
+
+		return fmt.Errorf("list the installed packages (rpm): %w", err)
 	}
 
 	origins, err := c.dnfOrigins(ctx)
@@ -97,6 +112,10 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) {
 
 	pending, err := c.dnfCheckUpdate(ctx)
 	if err != nil {
+		if !unavailable(err) {
+			return fmt.Errorf("list the pending updates (dnf check-update): %w", err)
+		}
+
 		c.fail(doc, "dnf-check-update", err)
 	}
 
@@ -143,6 +162,8 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) {
 	}
 
 	c.rpmKernelAndReboot(ctx, doc, packages)
+
+	return nil
 }
 
 func (c *collector) rpmPackages(ctx context.Context) ([]rpmPackage, error) {

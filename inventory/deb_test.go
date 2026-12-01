@@ -33,11 +33,13 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// fakeRunner answers each command with a testdata file, or an error. A command of exitCodes
-// fails with that code, its output still returned, as a real command's would be.
+// fakeRunner answers each command with a testdata file, or an error: err for every command,
+// errs for one. A command of exitCodes fails with that code, its output still returned, as a
+// real command's would be.
 type fakeRunner struct {
 	outputs   map[string]string
 	exitCodes map[string]int
+	errs      map[string]error
 	err       error
 }
 
@@ -58,6 +60,10 @@ func (r fakeRunner) Run(_ context.Context, option gloutonexec.Option, name strin
 
 	command := name + " " + strings.Join(args, " ")
 
+	if err := r.errs[command]; err != nil {
+		return nil, err
+	}
+
 	file, ok := r.outputs[command]
 	if !ok {
 		return nil, fmt.Errorf("unexpected command %q: %w", command, exec.ErrNotFound)
@@ -75,9 +81,11 @@ func (r fakeRunner) Run(_ context.Context, option gloutonexec.Option, name strin
 	return output, nil
 }
 
+const cmdAptGet = "apt-get --simulate -o Debug::NoLocking=true --quiet --quiet dist-upgrade"
+
 func debOutputs() map[string]string {
 	return map[string]string{
-		"apt-get --simulate -o Debug::NoLocking=true --quiet --quiet dist-upgrade": "apt-get-simulate.txt",
+		cmdAptGet:              "apt-get-simulate.txt",
 		"apt list --installed": "apt-list-installed.txt",
 	}
 }
@@ -290,6 +298,44 @@ func TestCollectDebWithoutCommands(t *testing.T) {
 
 	if packages["libexpat1"].PendingVersion != "" {
 		t.Error("no pending update without apt-get")
+	}
+}
+
+func TestCollectDebFailsRatherThanLie(t *testing.T) {
+	t.Parallel()
+
+	collect := func(root string, runner Runner) error {
+		_, err := Collect(t.Context(), Options{
+			HostRootPath:  root,
+			Runner:        runner,
+			KernelRelease: func() (string, error) { return "7.0.0-42-generic", nil },
+		})
+
+		return err
+	}
+
+	// apt-get ran and failed (a timeout, a broken dependency): a document without pending
+	// update would tell the API they were all applied.
+	runner := fakeRunner{outputs: debOutputs(), errs: map[string]error{cmdAptGet: context.DeadlineExceeded}}
+	if err := collect(debHost(t), runner); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("apt-get failed: err = %v, want its failure", err)
+	}
+
+	// A host without apt-get is another matter: its updates were never known.
+	runner = fakeRunner{outputs: debOutputs(), errs: map[string]error{cmdAptGet: &exec.Error{Name: "apt-get", Err: exec.ErrNotFound}}}
+	if err := collect(debHost(t), runner); err != nil {
+		t.Errorf("no apt-get: err = %v, want a document", err)
+	}
+
+	// A status file without any installed package: a document without package would tell the
+	// API they were all removed.
+	root := debHost(t)
+	if err := os.WriteFile(filepath.Join(root, dpkgStatusPath), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := collect(root, fakeRunner{outputs: debOutputs()}); !errors.Is(err, errNoPackages) {
+		t.Errorf("empty dpkg status: err = %v, want errNoPackages", err)
 	}
 }
 

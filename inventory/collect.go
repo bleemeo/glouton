@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -35,6 +36,10 @@ const commandTimeout = 60 * time.Second
 // ErrNoHostRoot is returned when Glouton runs in a container without the host's root
 // mounted: nothing of the host can be read.
 var ErrNoHostRoot = errors.New("glouton runs in a container without the host root path")
+
+// errNoPackages is a package database that answered no package at all: a host of a package
+// manager has at least that package manager installed.
+var errNoPackages = errors.New("the package database lists no package")
 
 // Runner runs the host's commands; *gloutonexec.Runner is one.
 type Runner interface {
@@ -59,8 +64,13 @@ type collector struct {
 }
 
 // Collect builds the host's inventory. Sources that cannot be read are listed in
-// collector.errors and the document stays valid without them; an error is returned only when
-// not even the OS can be told.
+// collector.errors and the document stays valid without them, as long as it is only partial.
+//
+// An error is returned when the document would be wrong rather than partial: when the OS
+// cannot be told, when the installed packages cannot be listed, or when the command listing the
+// pending updates ran and failed. The API reads a document without a package, or without a
+// pending update, as packages removed and updates applied: the caller keeps its previous
+// document instead.
 func Collect(ctx context.Context, options Options) (Document, error) {
 	if options.InContainer && (options.HostRootPath == "" || options.HostRootPath == "/") {
 		return Document{}, ErrNoHostRoot
@@ -97,13 +107,17 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 
 	switch {
 	case c.exists(dpkgStatusPath):
-		c.collectDeb(ctx, &doc)
+		err = c.collectDeb(ctx, &doc)
 	case c.isRPMHost():
-		c.collectRPM(ctx, &doc)
+		err = c.collectRPM(ctx, &doc)
 	default:
 		// No package manager this collector knows (immutable OSes): OS and kernel only, the
 		// reboot state stays unknown.
 		doc.PackageManager = PackageManager{Family: FamilyNone}
+	}
+
+	if err != nil {
+		return Document{}, err
 	}
 
 	doc.Normalize()
@@ -174,6 +188,13 @@ func (c *collector) exists(path string) bool {
 	_, err := os.Stat(c.hostPath(path))
 
 	return err == nil
+}
+
+// unavailable tells a command that could not run at all on this host: Glouton runs in a
+// container, or the host does not have the command. That never changes from a collection to
+// the next, unlike a command that ran and failed (a timeout, a locked database).
+func unavailable(err error) bool {
+	return errors.Is(err, gloutonexec.ErrExecutionSkipped) || errors.Is(err, exec.ErrNotFound)
 }
 
 // fail lists a source that could not be read.

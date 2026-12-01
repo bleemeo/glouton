@@ -17,13 +17,17 @@
 package inventory
 
 import (
+	"context"
+	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/bleemeo/glouton/utils/gloutonexec"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -214,6 +218,57 @@ func TestNeedsRestartingWithoutTheDNFPlugin(t *testing.T) {
 	want := Reboot{Required: new(false), Source: "needs-restarting"}
 	if diff := cmp.Diff(want, doc.Reboot); diff != "" {
 		t.Errorf("reboot (-want +got):\n%s", diff)
+	}
+}
+
+func TestCollectRPMFailsRatherThanLie(t *testing.T) {
+	t.Parallel()
+
+	collect := func(runner fakeRunner) error {
+		_, err := Collect(t.Context(), Options{
+			HostRootPath:  rpmHost(t),
+			Runner:        runner,
+			KernelRelease: func() (string, error) { return "5.14.0-570.el9.x86_64", nil },
+		})
+
+		return err
+	}
+
+	with := func(command string, err error) fakeRunner {
+		runner := rpmRunner()
+		runner.errs = map[string]error{command: err}
+
+		return runner
+	}
+
+	// A document without package would tell the API they were all removed, and their pending
+	// updates applied.
+	if err := collect(with(cmdRPM, context.DeadlineExceeded)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("rpm failed: err = %v, want its failure", err)
+	}
+
+	// From a container, rpm never runs: no inventory, rather than an empty one.
+	if err := collect(with(cmdRPM, gloutonexec.ErrExecutionSkipped)); !errors.Is(err, errRPMInContainer) {
+		t.Errorf("rpm skipped: err = %v, want errRPMInContainer", err)
+	}
+
+	empty := rpmRunner()
+	empty.outputs = maps.Clone(empty.outputs)
+	empty.outputs[cmdRPM] = "dnf-list-extras.txt" // Not a line of rpm's.
+
+	if err := collect(empty); !errors.Is(err, errNoPackages) {
+		t.Errorf("rpm listed nothing: err = %v, want errNoPackages", err)
+	}
+
+	// dnf check-update ran and failed: a document without pending update would tell the API
+	// they were all applied.
+	if err := collect(with(cmdCheckUpdate, fakeExitError(1))); err == nil {
+		t.Error("dnf check-update failed: want an error")
+	}
+
+	// A host without dnf (zypper, yum) is another matter: its updates were never known.
+	if err := collect(with(cmdCheckUpdate, &exec.Error{Name: "dnf", Err: exec.ErrNotFound})); err != nil {
+		t.Errorf("no dnf: err = %v, want a document", err)
 	}
 }
 

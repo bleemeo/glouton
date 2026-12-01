@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -50,14 +51,18 @@ type debPackage struct {
 
 // collectDeb reads what dpkg and apt know: the packages from the dpkg status file and apt's
 // own files, the pending updates and the origins from apt-get and apt list.
-func (c *collector) collectDeb(ctx context.Context, doc *Document) {
+//
+// It fails when the packages cannot be listed, or when apt-get ran and failed: see Collect.
+func (c *collector) collectDeb(ctx context.Context, doc *Document) error {
 	doc.PackageManager = PackageManager{Family: FamilyDeb, VersionFormat: "dpkg"}
 
 	packages, err := c.readDpkgStatus()
-	if err != nil {
-		c.fail(doc, "dpkg-status", err)
+	if err == nil && len(packages) == 0 {
+		err = errNoPackages
+	}
 
-		return
+	if err != nil {
+		return fmt.Errorf("list the installed packages (dpkg status): %w", err)
 	}
 
 	// The host's native architecture is dpkg's own.
@@ -74,6 +79,10 @@ func (c *collector) collectDeb(ctx context.Context, doc *Document) {
 
 	pending, err := c.aptPending(ctx)
 	if err != nil {
+		if !unavailable(err) {
+			return fmt.Errorf("list the pending updates (apt-get): %w", err)
+		}
+
 		c.fail(doc, "apt-get", err)
 	}
 
@@ -119,6 +128,8 @@ func (c *collector) collectDeb(ctx context.Context, doc *Document) {
 	}
 
 	c.debKernelAndReboot(doc, packages)
+
+	return nil
 }
 
 // debOrigin is where the installed version comes from. An origin that cannot be told is left

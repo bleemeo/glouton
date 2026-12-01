@@ -40,7 +40,7 @@ var update = flag.Bool("update", false, "write testdata/real/*/expected.json") /
 // on the host (see testdata/real/README.md).
 func realCommands() map[string]string {
 	return map[string]string{
-		"apt-get --simulate -o Debug::NoLocking=true --quiet --quiet dist-upgrade": "apt-get-simulate",
+		cmdAptGet:              "apt-get-simulate",
 		"apt list --installed": "apt-list-installed",
 		cmdRPM:                 "rpm-qa",
 		cmdRepoquery:           "dnf-repoquery",
