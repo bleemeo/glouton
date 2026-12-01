@@ -278,6 +278,34 @@ func TestCollectRPMFailsRatherThanLie(t *testing.T) {
 	}
 }
 
+func TestDNFCacheRefreshedAt(t *testing.T) {
+	t.Parallel()
+
+	root := rpmHost(t)
+	c := &collector{options: Options{HostRootPath: root}}
+
+	if got := c.dnfCacheRefreshedAt(); !got.Equal(cacheRefreshedAt()) {
+		t.Errorf("from repomd.xml: %v, want %v", got, cacheRefreshedAt())
+	}
+
+	// dnf checked that the repository did not change: it dates the primary metadata again, and
+	// leaves repomd.xml as it is.
+	checkedAt := cacheRefreshedAt().Add(6 * time.Hour)
+	primary := filepath.Join(root, "var/cache/dnf/baseos-a1b2c3/repodata/74e0b2-primary.xml.gz")
+
+	if err := os.WriteFile(primary, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chtimes(primary, checkedAt, checkedAt); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := c.dnfCacheRefreshedAt(); !got.Equal(checkedAt) {
+		t.Errorf("from the primary metadata: %v, want %v", got, checkedAt)
+	}
+}
+
 func TestPendingAdvisories(t *testing.T) {
 	t.Parallel()
 

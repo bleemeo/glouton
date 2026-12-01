@@ -468,11 +468,21 @@ func (c *collector) versionLocks() func(name string) bool {
 	}
 }
 
-// dnfCacheRefreshedAt is the newest repository metadata in dnf's system cache (dnf4 and dnf5).
+// dnfCacheMetadata are the files of dnf's system cache (dnf4 and dnf5) dated by the host when it
+// refreshes a repository: repomd.xml when it is downloaded, and the primary metadata, which dnf
+// dates again each time it checks that the repository did not change.
+var dnfCacheMetadata = []string{ //nolint:gochecknoglobals
+	"var/cache/dnf/*/repodata/repomd.xml",
+	"var/cache/dnf/*/repodata/*primary.xml*",
+	"var/cache/libdnf5/*/repodata/repomd.xml",
+	"var/cache/libdnf5/*/repodata/*primary.xml*",
+}
+
+// dnfCacheRefreshedAt is when the host last refreshed a repository of dnf's system cache.
 func (c *collector) dnfCacheRefreshedAt() time.Time {
 	var newest time.Time
 
-	for _, pattern := range []string{"var/cache/dnf/*/repodata/repomd.xml", "var/cache/libdnf5/*/repodata/repomd.xml"} {
+	for _, pattern := range dnfCacheMetadata {
 		matches, _ := filepath.Glob(c.hostPath(pattern))
 		for _, match := range matches {
 			if info, err := os.Stat(match); err == nil && info.ModTime().After(newest) {

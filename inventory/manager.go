@@ -25,6 +25,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -238,7 +239,7 @@ func (m *Manager) signature() string {
 
 	// The rpm database files only: the lock and journal files next to them (__db.*, -shm, -wal)
 	// change on every read, ours included.
-	patterns := append([]string{
+	patterns := slices.Concat([]string{
 		dpkgStatusPath,
 		aptExtendedStates,
 		aptListsDir + "/*Release",
@@ -246,11 +247,9 @@ func (m *Manager) signature() string {
 		aptListsPartialDir,
 		"etc/dnf/plugins/versionlock.list",
 		"etc/dnf/versionlock.toml",
-		"var/cache/dnf/*/repodata/repomd.xml",
-		"var/cache/libdnf5/*/repodata/repomd.xml",
 		"run/reboot-required",
 		"var/run/reboot-required",
-	}, rpmDatabases...)
+	}, dnfCacheMetadata, rpmDatabases)
 
 	for _, pattern := range patterns {
 		matches, _ := filepath.Glob(c.hostPath(pattern))
