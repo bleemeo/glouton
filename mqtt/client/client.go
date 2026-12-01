@@ -114,7 +114,7 @@ func New(opts Options) *Client {
 		mqtt:           opts.ReloadState.Client(),
 		stats:          newMQTTStats(),
 		disableNotify:  make(chan any),
-		connectionLost: make(chan any),
+		connectionLost: make(chan any, 1),
 		encoder:        &encoder{},
 	}
 
@@ -261,7 +261,12 @@ func (c *Client) onConnectionLost(err error) {
 	c.connectionLostErr = err
 	c.l.Unlock()
 
-	c.connectionLost <- nil
+	// Wakes up connectionManager, which checks the connection itself. One pending
+	// wake-up is enough, and nothing reads them once connectionManager returned.
+	select {
+	case c.connectionLost <- nil:
+	default:
+	}
 }
 
 // attemptStarted records that an attempt to connect is running.
@@ -354,6 +359,9 @@ mainLoop:
 
 				c.Disable(time.Now().Add(disableDuration))
 				logger.Printf("Too many attempts to connect to %s MQTT were made in the last 10 minutes. Disabling MQTT for %v", c.opts.ID, disableDuration)
+
+				// The next check only counts the attempts made after this disable.
+				lastConnectionTimes = nil
 
 				if c.opts.TooManyErrorsHandler != nil {
 					c.opts.TooManyErrorsHandler(ctx)
@@ -478,18 +486,18 @@ mainLoop:
 			} else {
 				pingMissingConsecutive = 0
 			}
-		}
+		case mqtt != nil && !mqtt.IsConnectionOpen():
+			// The connection was lost. This also covers a client kept from before a
+			// reload whose connection was lost during the reload.
+			logger.V(2).Printf("%s MQTT connection is closed", c.opts.ID)
 
-		select {
-		case <-ctx.Done():
-		case <-c.connectionLost:
 			c.l.Lock()
 
-			if c.mqtt != nil {
+			if c.mqtt == mqtt {
 				c.mqtt.Disconnect(0)
+				c.mqtt = nil
 			}
 
-			c.mqtt = nil
 			c.l.Unlock()
 
 			length := len(lastConnectionTimes)
@@ -517,17 +525,15 @@ mainLoop:
 					logger.V(1).Printf("Retry to connection to %s MQTT in %v", c.opts.ID, delay)
 				}
 			}
+
+			continue
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-c.connectionLost:
 		case <-c.disableNotify:
 		case <-ticker.C:
-		}
-	}
-
-	// Make sure all connection lost events are read.
-	for {
-		select {
-		case <-c.connectionLost:
-		default:
-			return
 		}
 	}
 }
