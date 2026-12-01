@@ -96,6 +96,13 @@ func decide(
 	}
 
 	if doc.ContentHash != sent.AcceptedHash {
+		// The host no longer knows its pending updates, and the API holds a document that told
+		// them: it would read this one as every update applied. Nothing is sent, heartbeats
+		// included, until the host knows again: the API's document goes stale, as it is.
+		if doc.PendingUnknown && sent.AcceptedHash != "" && !sent.AcceptedPendingUnknown {
+			return actionNone
+		}
+
 		if doc.ContentHash == sent.RefusedHash && now.Before(sent.RefusedRetryAt) {
 			return actionNone
 		}
@@ -144,6 +151,7 @@ func applyAnswer(
 	sent bleemeoTypes.InventorySent,
 	call action,
 	contentHash string,
+	pendingUnknown bool,
 	statusCode int,
 	retryAfter time.Duration,
 	now time.Time,
@@ -151,6 +159,7 @@ func applyAnswer(
 	switch {
 	case call == actionPut && statusCode == http.StatusAccepted:
 		sent.AcceptedHash = contentHash
+		sent.AcceptedPendingUnknown = pendingUnknown
 		sent.AcceptedAt = now
 		sent.RefusedHash = ""
 		sent.OptOutDone = false
@@ -162,6 +171,7 @@ func applyAnswer(
 	case call == actionHeartbeat && statusCode == http.StatusConflict:
 		// The API does not hold this document: lost, purged, or its processing failed.
 		sent.AcceptedHash = ""
+		sent.AcceptedPendingUnknown = false
 		sent.AcceptedAt = time.Time{}
 
 		return outcome{sent: sent, sendNow: true}

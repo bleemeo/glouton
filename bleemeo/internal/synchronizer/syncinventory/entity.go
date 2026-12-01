@@ -89,6 +89,7 @@ func (s *SyncInventory) NeedSynchronization(_ context.Context) (bool, error) {
 	// config is known to say so: it may be missing for a moment, e.g. during a refresh.
 	if cfg, ok := option.Cache.CurrentAccountConfig(); ok && !cfg.SendInventory && sent.AcceptedHash != "" {
 		sent.AcceptedHash = ""
+		sent.AcceptedPendingUnknown = false
 		sent.AcceptedAt = time.Time{}
 		option.Cache.SetInventorySent(sent)
 	}
@@ -127,10 +128,14 @@ func (s *SyncInventory) SyncRemoteAndLocal(ctx context.Context, _ types.SyncType
 	call := s.call
 
 	for {
-		var contentHash string
+		var (
+			contentHash    string
+			pendingUnknown bool
+		)
 
 		if s.doc != nil {
 			contentHash = s.doc.ContentHash
+			pendingUnknown = s.doc.PendingUnknown
 		}
 
 		var (
@@ -160,7 +165,7 @@ func (s *SyncInventory) SyncRemoteAndLocal(ctx context.Context, _ types.SyncType
 			return err
 		}
 
-		result := applyAnswer(sent, call, contentHash, response.StatusCode, response.RetryAfter, now)
+		result := applyAnswer(sent, call, contentHash, pendingUnknown, response.StatusCode, response.RetryAfter, now)
 		option.Cache.SetInventorySent(result.sent)
 
 		logAnswer(call, response)

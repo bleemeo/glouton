@@ -376,6 +376,9 @@ type InventorySent struct {
 	// AcceptedHash is the content hash of the last document the API accepted (202). The API
 	// makes it current once processed: a failure there shows as a 409 on the next heartbeat.
 	AcceptedHash string
+	// AcceptedPendingUnknown tells that document was without the pending updates, the host
+	// being unable to tell them: only then may another such document replace it.
+	AcceptedPendingUnknown bool
 	// AcceptedAt is when the API accepted that document.
 	AcceptedAt time.Time
 	// LastHeartbeatAt is when the API last confirmed AcceptedHash with a 204.

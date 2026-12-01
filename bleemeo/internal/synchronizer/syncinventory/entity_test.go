@@ -235,6 +235,45 @@ func TestSendsThenHeartbeats(t *testing.T) {
 	test.expect(t, t0().Add(49*time.Hour), "put "+testAgent)
 }
 
+func TestPendingUnknownNeverReplacesADocumentThatToldThem(t *testing.T) {
+	t.Parallel()
+
+	unknown := func(hash string) *bleemeoTypes.InventoryDocument {
+		doc := document(hash)
+		doc.PendingUnknown = true
+
+		return doc
+	}
+
+	// A host that never knew its pending updates still has its inventory, kept up to date.
+	test := newEntityTest(t)
+	test.source.doc = unknown("sha256:a")
+	test.expect(t, t0(), "put "+testAgent)
+	test.expect(t, t0().Add(24*time.Hour), "heartbeat "+testAgent)
+
+	test.source.doc = unknown("sha256:b")
+	test.expect(t, t0().Add(25*time.Hour), "put "+testAgent)
+
+	// It knows them now.
+	test.source.doc = document("sha256:c")
+	test.expect(t, t0().Add(26*time.Hour), "put "+testAgent)
+
+	// It lost them (dnf clean all), and Glouton restarted, losing the document it kept: the
+	// API would read the new one as every update applied. Nothing is sent, heartbeats included.
+	test.source.doc = unknown("sha256:d")
+	test.expect(t, t0().Add(27*time.Hour))
+	test.expect(t, t0().Add(72*time.Hour))
+
+	// Until it knows them again.
+	test.source.doc = document("sha256:e")
+	test.expect(t, t0().Add(73*time.Hour), "put "+testAgent)
+
+	// The API lost its document (409 to the heartbeat): there is nothing left to protect.
+	test.execution.client.answers = []types.InventoryResponse{{StatusCode: http.StatusConflict}}
+	test.source.doc = unknown("sha256:e")
+	test.expect(t, t0().Add(97*time.Hour), "heartbeat "+testAgent, "put "+testAgent)
+}
+
 func TestChangesAreSpaced(t *testing.T) {
 	t.Parallel()
 

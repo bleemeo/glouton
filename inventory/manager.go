@@ -21,6 +21,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -50,6 +51,9 @@ const (
 	// tells (a reboot, a package dnf now marks extra) still gets in.
 	refreshInterval = 6 * time.Hour
 )
+
+// errPendingNowUnknown is why a collection that succeeded did not replace the last document.
+var errPendingNowUnknown = errors.New("the pending updates are no longer known (dnf has no cache), the previous document is kept")
 
 // Manager collects the inventory when the host's packages change, and keeps the last document
 // for the Bleemeo connector to send.
@@ -205,6 +209,16 @@ func (m *Manager) runCollection(ctx context.Context) {
 
 	if err != nil {
 		logger.V(1).Printf("Unable to collect the software inventory: %v", err)
+
+		return
+	}
+
+	// The host lost what it knew of its pending updates (dnf's cache was cleaned): the
+	// document that told them is kept, as after a failed collection.
+	if doc.PendingUnknown && m.latest != nil && !m.latest.PendingUnknown {
+		m.lastError = errPendingNowUnknown
+
+		logger.V(1).Printf("Software inventory: %v", errPendingNowUnknown)
 
 		return
 	}

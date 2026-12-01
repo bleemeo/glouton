@@ -84,5 +84,6 @@ func (s inventorySource) Latest() (bleemeoTypes.InventoryDocument, bool) {
 		SchemaVersion:       doc.SchemaVersion,
 		GeneratedAt:         doc.GeneratedAt,
 		MetadataRefreshedAt: doc.PackageManager.MetadataRefreshedAt,
+		PendingUnknown:      doc.PendingUnknown,
 	}, true
 }

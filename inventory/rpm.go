@@ -92,7 +92,8 @@ type rpmAdvisory struct {
 // versionlock files and the reboot state from needs-restarting.
 //
 // It fails when the packages cannot be listed (rpm does not run from a container), or when dnf
-// check-update or dnf updateinfo ran and failed: see Collect.
+// check-update or dnf updateinfo ran and failed: see Collect. A dnf without a cache of its
+// repositories is not such a failure: the document is marked PendingUnknown.
 func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 	doc.PackageManager = PackageManager{Family: FamilyRPM, VersionFormat: "rpm"}
 
@@ -121,7 +122,7 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 
 	pending, err := c.dnfCheckUpdate(ctx)
 	if err != nil {
-		if !unavailable(err) {
+		if !c.pendingNeverKnown(doc, err) {
 			return fmt.Errorf("list the pending updates (dnf check-update): %w", err)
 		}
 
@@ -131,7 +132,7 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 	advisories, err := c.dnfSecurityAdvisories(ctx)
 	if err != nil {
 		// Without the advisories every security update would be told as an ordinary one.
-		if !unavailable(err) {
+		if !c.pendingNeverKnown(doc, err) {
 			return fmt.Errorf("list the security advisories (dnf updateinfo): %w", err)
 		}
 
@@ -205,6 +206,28 @@ func pendingAdvisories(pkg rpmPackage, update rpmPending, advisories []rpmAdviso
 	slices.SortFunc(fixed, func(a, b Advisory) int { return strings.Compare(a.ID, b.ID) })
 
 	return fixed
+}
+
+// dnfNoCache is what dnf4 and dnf5 answer to --cacheonly when a repository has no metadata in
+// the cache: the host never refreshed it (no dnf-makecache timer), or cleaned it.
+const dnfNoCache = "Cache-only enabled but no cache"
+
+// pendingNeverKnown tells a failure of dnf that leaves the pending updates unknown without
+// making the document wrong: the host has no dnf, or dnf has no cache, which marks the document
+// PendingUnknown. Any other failure (a timeout, a locked database) fails the collection.
+func (c *collector) pendingNeverKnown(doc *Document, err error) bool {
+	if unavailable(err) {
+		return true
+	}
+
+	// The runner ends the error with the first line dnf wrote on stderr.
+	if strings.Contains(err.Error(), dnfNoCache) {
+		doc.PendingUnknown = true
+
+		return true
+	}
+
+	return false
 }
 
 func (c *collector) rpmPackages(ctx context.Context) ([]rpmPackage, error) {

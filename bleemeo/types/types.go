@@ -87,6 +87,9 @@ type InventoryDocument struct {
 	SchemaVersion       string
 	GeneratedAt         time.Time
 	MetadataRefreshedAt *time.Time
+	// PendingUnknown tells a document without the pending updates because the host cannot
+	// tell them: it never replaces a document that told them.
+	PendingUnknown bool
 }
 
 // MonitorManager is the interface used by Bleemeo to update the dynamic monitors list.

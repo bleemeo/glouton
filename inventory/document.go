@@ -49,6 +49,13 @@ const (
 //
 // An unknown value is omitted or null, never guessed: partial is fine, wrong is not.
 type Document struct {
+	// PendingUnknown tells a document that lists the packages without their pending updates,
+	// because the host cannot tell them: dnf has no cache of its repositories. Not sent, nor
+	// part of the content hash: it is for the sender, which lets such a document be the
+	// host's first one but never replace a document that told the updates, since the API
+	// would read them as applied.
+	PendingUnknown bool `json:"-"`
+
 	SchemaVersion     string             `json:"schema_version"`
 	GeneratedAt       time.Time          `json:"generated_at"`
 	ContentHash       string             `json:"content_hash"`

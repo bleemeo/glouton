@@ -18,12 +18,15 @@ package inventory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -275,6 +278,52 @@ func TestCollectRPMFailsRatherThanLie(t *testing.T) {
 	// A host without dnf (zypper, yum) is another matter: its updates were never known.
 	if err := collect(with(cmdCheckUpdate, &exec.Error{Name: "dnf", Err: exec.ErrNotFound})); err != nil {
 		t.Errorf("no dnf: err = %v, want a document", err)
+	}
+}
+
+func TestCollectRPMWithoutDNFCache(t *testing.T) {
+	t.Parallel()
+
+	// dnf has no cache of its repositories (no dnf-makecache timer, or dnf clean all): its
+	// commands fail, as dnf4 words it. The packages are still told, the document says it does
+	// not know their updates.
+	noCache := fmt.Errorf("%w: Error: Cache-only enabled but no cache for 'baseos'", fakeExitError(1))
+
+	runner := rpmRunner()
+	runner.errs = map[string]error{cmdCheckUpdate: noCache, cmdUpdateinfo: noCache, cmdExtras: noCache}
+
+	doc := collectRocky(t, runner)
+
+	if !doc.PendingUnknown {
+		t.Error("the document does not say its pending updates are unknown")
+	}
+
+	sources := make([]string, 0, len(doc.Collector.Errors))
+	for _, e := range doc.Collector.Errors {
+		sources = append(sources, e.Source)
+	}
+
+	if !slices.Equal(sources, []string{"dnf-check-update", "dnf-list-extras", "dnf-updateinfo"}) {
+		t.Errorf("collector errors: %v", doc.Collector.Errors)
+	}
+
+	if got := packagesByName(doc)["openssl-libs"]; got.Version == "" || got.PendingVersion != "" {
+		t.Errorf("openssl-libs = %+v, want the package without pending update", got)
+	}
+
+	// Not sent, and not part of the hash: the same host with its updates known and none
+	// pending has the same content.
+	if complete := collectRocky(t, rpmRunner()); complete.PendingUnknown {
+		t.Error("a host with its cache does not know its pending updates")
+	}
+
+	body, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(string(body), "PendingUnknown") || strings.Contains(string(body), "pending_unknown") {
+		t.Error("PendingUnknown is sent")
 	}
 }
 

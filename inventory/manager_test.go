@@ -73,6 +73,17 @@ func (cm *clockedManager) at(t *testing.T, start time.Time, offset time.Duration
 	return false
 }
 
+// collectAt runs the collection an invalidation asked for: due once its jitter has passed.
+func (cm *clockedManager) collectAt(t *testing.T, start time.Time, offset time.Duration) {
+	t.Helper()
+
+	cm.at(t, start, offset)
+
+	if !cm.at(t, start, offset+testJitter) {
+		t.Fatalf("no collection at %s", offset+testJitter)
+	}
+}
+
 func TestManagerCadence(t *testing.T) {
 	t.Parallel()
 
@@ -191,10 +202,57 @@ func TestManagerKeepsTheLastDocumentOnFailure(t *testing.T) {
 
 	cm.collect = func(context.Context) (Document, error) { return Document{}, errors.New("boom") } //nolint:err113
 	cm.Invalidate()
-	cm.at(t, start, time.Hour)
+	cm.collectAt(t, start, time.Hour)
 
 	if got, ok := cm.Latest(); !ok || got.ContentHash != first.ContentHash {
 		t.Errorf("Latest() = %v, %v, want the previous document", got.ContentHash, ok)
+	}
+}
+
+func TestManagerKeepsTheDocumentThatToldThePendingUpdates(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	start := cm.now
+
+	// The first document may be one without the pending updates: the host never knew them.
+	unknown := func(context.Context) (Document, error) {
+		return Document{ContentHash: "sha256:unknown " + cm.now.String(), PendingUnknown: true}, nil
+	}
+	complete := cm.collect
+
+	cm.collect = unknown
+	cm.at(t, start, testJitter)
+
+	if got, ok := cm.Latest(); !ok || !got.PendingUnknown {
+		t.Fatalf("Latest() = %+v, %v, want the first document", got, ok)
+	}
+
+	// Another one replaces it, and so does one that tells the updates.
+	cm.Invalidate()
+	cm.collectAt(t, start, time.Hour)
+
+	second, _ := cm.Latest()
+	if !second.PendingUnknown || second.ContentHash == "sha256:unknown "+start.Add(testJitter).String() {
+		t.Errorf("Latest() = %+v, want the second document", second)
+	}
+
+	cm.collect = complete
+	cm.Invalidate()
+	cm.collectAt(t, start, 2*time.Hour)
+
+	told, _ := cm.Latest()
+	if told.PendingUnknown {
+		t.Fatal("the document telling the pending updates did not replace the one that could not")
+	}
+
+	// The host lost its cache: the document that told the updates is kept.
+	cm.collect = unknown
+	cm.Invalidate()
+	cm.collectAt(t, start, 3*time.Hour)
+
+	if got, _ := cm.Latest(); got.ContentHash != told.ContentHash {
+		t.Errorf("Latest() = %+v, want the document that told the pending updates", got)
 	}
 }
 
