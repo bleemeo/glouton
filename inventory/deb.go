@@ -35,9 +35,13 @@ import (
 )
 
 const (
-	dpkgStatusPath     = "var/lib/dpkg/status"
-	aptExtendedStates  = "var/lib/apt/extended_states"
-	aptListsDir        = "var/lib/apt/lists"
+	dpkgStatusPath    = "var/lib/dpkg/status"
+	aptExtendedStates = "var/lib/apt/extended_states"
+	aptListsDir       = "var/lib/apt/lists"
+	// aptUpdateStamp is written by the hook of update-notifier-common after each successful
+	// apt-get update; aptListsPartialDir is where apt downloads the lists, on every update.
+	aptUpdateStamp     = "var/lib/apt/periodic/update-success-stamp"
+	aptListsPartialDir = aptListsDir + "/partial"
 	originDistribution = "distribution"
 	originLocal        = "local"
 	originThirdParty   = "third-party:"
@@ -91,12 +95,12 @@ func (c *collector) collectDeb(ctx context.Context, doc *Document) error {
 		c.fail(doc, "apt-list", err)
 	}
 
-	lists, refreshedAt, err := c.readAptLists()
+	lists, err := c.readAptLists()
 	if err != nil {
 		c.fail(doc, "apt-lists", err)
 	}
 
-	if !refreshedAt.IsZero() {
+	if refreshedAt := c.aptRefreshedAt(); !refreshedAt.IsZero() {
 		doc.PackageManager.MetadataRefreshedAt = &refreshedAt
 	}
 
@@ -356,38 +360,31 @@ var packagesIndexSuffixes = []string{"", ".lz4", ".gz", ".xz", ".zst", ".bz2", "
 
 // readAptLists reads the repositories apt knows: the Packages index of every repository whose
 // Release file does not prove it is the distribution's (those of the distribution are large,
-// and not read), telling which versions they provide. Answers also when the metadata was last
-// refreshed.
+// and not read), telling which versions they provide.
 //
 // A repository is the distribution's by the Origin of its Release file only. Its suite cannot
 // tell: Docker's repository, and many private ones, use the distribution's codename. A
 // repository without Origin (the field is optional) or without Release file (a flat, trusted
 // repository) is not proven to be the distribution's.
-func (c *collector) readAptLists() (*aptLists, time.Time, error) {
+func (c *collector) readAptLists() (*aptLists, error) {
 	dir := c.hostPath(aptListsDir)
 
 	releases, err := filepath.Glob(filepath.Join(dir, "*Release"))
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, err
 	}
 
 	// The Origin of each repository, by the path its files start with.
 	origins := make(map[string]string)
-
-	var refreshedAt time.Time
 
 	for _, release := range releases {
 		if !strings.HasSuffix(release, "_Release") && !strings.HasSuffix(release, "_InRelease") {
 			continue
 		}
 
-		if info, err := os.Stat(release); err == nil && info.ModTime().After(refreshedAt) {
-			refreshedAt = info.ModTime()
-		}
-
 		origin, err := readReleaseOrigin(release)
 		if err != nil {
-			return nil, refreshedAt, err
+			return nil, err
 		}
 
 		origins[strings.TrimSuffix(strings.TrimSuffix(release, "_InRelease"), "_Release")] = origin
@@ -395,7 +392,7 @@ func (c *collector) readAptLists() (*aptLists, time.Time, error) {
 
 	indexes, err := filepath.Glob(filepath.Join(dir, "*_Packages*"))
 	if err != nil {
-		return nil, refreshedAt, err
+		return nil, err
 	}
 
 	lists := &aptLists{thirdParty: make(map[string]string)}
@@ -413,7 +410,7 @@ func (c *collector) readAptLists() (*aptLists, time.Time, error) {
 
 		read, err := readPackagesIndex(index, origin, lists.thirdParty)
 		if err != nil {
-			return nil, refreshedAt, err
+			return nil, err
 		}
 
 		if !read {
@@ -421,7 +418,22 @@ func (c *collector) readAptLists() (*aptLists, time.Time, error) {
 		}
 	}
 
-	return lists, refreshedAt.UTC(), nil
+	return lists, nil
+}
+
+// aptRefreshedAt is when the host last refreshed its lists, zero when it cannot be told: the
+// success stamp where update-notifier-common writes one, else the directory apt downloads the
+// lists to, which every update changes (a failed one too).
+//
+// Not the date of the Release files: apt gives them the date the repository published them.
+func (c *collector) aptRefreshedAt() time.Time {
+	for _, path := range []string{aptUpdateStamp, aptListsPartialDir} {
+		if info, err := os.Stat(c.hostPath(path)); err == nil {
+			return info.ModTime().UTC()
+		}
+	}
+
+	return time.Time{}
 }
 
 // repositoryOrigin answers the Origin of the repository an index belongs to, empty when it has

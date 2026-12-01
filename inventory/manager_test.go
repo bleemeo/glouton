@@ -120,8 +120,8 @@ func TestManagerCadence(t *testing.T) {
 	}
 
 	// A file changes: apt update refreshed the metadata.
-	release := filepath.Join(root, "var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_resolute_InRelease")
-	if err := os.Chtimes(release, start.Add(time.Hour), start.Add(time.Hour)); err != nil {
+	partial := filepath.Join(root, aptListsPartialDir)
+	if err := os.Chtimes(partial, start.Add(time.Hour), start.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 

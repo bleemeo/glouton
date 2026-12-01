@@ -242,6 +242,8 @@ func (m *Manager) signature() string {
 		dpkgStatusPath,
 		aptExtendedStates,
 		aptListsDir + "/*Release",
+		aptUpdateStamp,
+		aptListsPartialDir,
 		"etc/dnf/plugins/versionlock.list",
 		"etc/dnf/versionlock.toml",
 		"var/cache/dnf/*/repodata/repomd.xml",

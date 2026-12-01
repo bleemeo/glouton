@@ -94,7 +94,9 @@ func listsRefreshedAt() time.Time { return time.Date(2026, 11, 26, 6, 25, 0, 0, 
 
 func rebootSince() time.Time { return time.Date(2026, 11, 12, 3, 14, 0, 0, time.UTC) }
 
-// debHost copies testdata/deb-host, with the file dates a host would have.
+// debHost copies testdata/deb-host, with the file dates a host would have: the Release files
+// keep the date their repository published them, the directory apt downloads the lists to has
+// the date of the last apt-get update.
 func debHost(t *testing.T) string {
 	t.Helper()
 
@@ -104,11 +106,16 @@ func debHost(t *testing.T) string {
 		t.Fatal(err)
 	}
 
+	if err := os.Mkdir(filepath.Join(root, aptListsPartialDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
 	dates := map[string]time.Time{
 		"run/reboot-required": rebootSince(),
-		"var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_resolute_InRelease":           listsRefreshedAt(),
-		"var/lib/apt/lists/download.docker.com_linux_ubuntu_dists_resolute_InRelease":    listsRefreshedAt().Add(-time.Hour),
-		"var/lib/apt/lists/apt.postgresql.org_pub_repos_apt_dists_resolute-pgdg_Release": listsRefreshedAt().Add(-time.Hour),
+		aptListsPartialDir:    listsRefreshedAt(),
+		"var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_resolute_InRelease":           listsRefreshedAt().Add(-4 * time.Hour),
+		"var/lib/apt/lists/download.docker.com_linux_ubuntu_dists_resolute_InRelease":    listsRefreshedAt().Add(-48 * time.Hour),
+		"var/lib/apt/lists/apt.postgresql.org_pub_repos_apt_dists_resolute-pgdg_Release": listsRefreshedAt().Add(time.Hour),
 	}
 
 	for path, date := range dates {
@@ -232,6 +239,46 @@ func TestCollectDeb(t *testing.T) {
 	}
 	if diff := cmp.Diff(wantReboot, doc.Reboot); diff != "" {
 		t.Errorf("reboot (-want +got):\n%s", diff)
+	}
+}
+
+func TestAptRefreshedAt(t *testing.T) {
+	t.Parallel()
+
+	root := debHost(t)
+	c := &collector{options: Options{HostRootPath: root}}
+
+	// The success stamp, where the host writes one, is not changed by an update that failed.
+	stamp := filepath.Join(root, aptUpdateStamp)
+	succeededAt := listsRefreshedAt().Add(-24 * time.Hour)
+
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chtimes(stamp, succeededAt, succeededAt); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := c.aptRefreshedAt(); !got.Equal(succeededAt) {
+		t.Errorf("with the stamp: %v, want %v", got, succeededAt)
+	}
+
+	// Neither: unknown, never the date of the Release files.
+	if err := os.Remove(stamp); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Remove(filepath.Join(root, aptListsPartialDir)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := c.aptRefreshedAt(); !got.IsZero() {
+		t.Errorf("without stamp nor partial directory: %v, want unknown", got)
 	}
 }
 

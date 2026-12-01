@@ -87,7 +87,8 @@ func (r realRunner) Run(_ context.Context, _ gloutonexec.Option, name string, ar
 
 func filesDate() time.Time { return time.Date(2026, 11, 28, 6, 0, 0, 0, time.UTC) }
 
-// realHost copies a fixture's host root, every file dated filesDate: git does not keep dates.
+// realHost copies a fixture's host root, every file dated filesDate: git does not keep dates,
+// nor the empty directory apt downloads its lists to.
 func realHost(t *testing.T, name string) string {
 	t.Helper()
 
@@ -112,6 +113,16 @@ func realHost(t *testing.T, name string) string {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if _, err := files.Stat(aptListsDir); err == nil {
+		if err := files.Mkdir(aptListsPartialDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := files.Chtimes(aptListsPartialDir, filesDate(), filesDate()); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	return root
