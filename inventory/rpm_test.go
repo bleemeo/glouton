@@ -272,6 +272,40 @@ func TestCollectRPMFailsRatherThanLie(t *testing.T) {
 	}
 }
 
+func TestPendingAdvisories(t *testing.T) {
+	t.Parallel()
+
+	advisory := func(id string, epoch int, version, release string) rpmAdvisory {
+		return rpmAdvisory{advisory: Advisory{ID: id, Severity: "Low"}, epoch: epoch, version: version, release: release}
+	}
+
+	advisories := []rpmAdvisory{
+		advisory("RLSA-4", 0, "2.30", "130.el8_10"), // Above the candidate: a locked or excluded build.
+		advisory("RLSA-3", 0, "2.30", "128.el8_10"), // The candidate.
+		advisory("RLSA-2", 0, "2.30", "125.el8_10"), // A build the candidate superseded.
+		advisory("RLSA-2", 0, "2.30", "125.el8_10"),
+		advisory("RLSA-1", 0, "2.30", "123.el8"), // The installed build: already fixed.
+	}
+
+	installed := rpmPackage{name: "binutils", version: "2.30", release: "123.el8", arch: "aarch64"}
+
+	got := pendingAdvisories(installed, rpmPending{version: "2.30-128.el8_10"}, advisories)
+
+	want := []Advisory{{ID: "RLSA-2", Severity: "Low"}, {ID: "RLSA-3", Severity: "Low"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("advisories (-want +got):\n%s", diff)
+	}
+
+	// The epoch orders first: 1:1.0 fixes an advisory, 0:9.0 is older than the installed 1:0.9.
+	advisories = []rpmAdvisory{advisory("RLSA-5", 1, "1.0", "1.el9"), advisory("RLSA-6", 0, "9.0", "1.el9")}
+	installed = rpmPackage{name: "vim-minimal", epoch: new(1), version: "0.9", release: "1.el9", arch: "x86_64"}
+
+	got = pendingAdvisories(installed, rpmPending{epoch: 1, version: "1.0-1.el9"}, advisories)
+	if diff := cmp.Diff([]Advisory{{ID: "RLSA-5", Severity: "Low"}}, got); diff != "" {
+		t.Errorf("advisories with an epoch (-want +got):\n%s", diff)
+	}
+}
+
 func TestParseSourceRPM(t *testing.T) {
 	t.Parallel()
 

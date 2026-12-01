@@ -173,7 +173,33 @@ func TestRealHosts(t *testing.T) {
 				}
 			},
 		},
-		{name: "rocky8", kernel: "4.18.0-553.190.1.el8_10.aarch64", check: checkDNFHost},
+		{
+			name:   "rocky8",
+			kernel: "4.18.0-553.190.1.el8_10.aarch64",
+			check: func(t *testing.T, doc Document) {
+				t.Helper()
+
+				checkDNFHost(t, doc)
+
+				// Advisories of builds the candidate superseded: openldap's only one is for
+				// -19 (candidate -21), binutils has one for -125 and one for its candidate -128.
+				packages := packagesByName(doc)
+
+				want := []Advisory{{ID: "RLSA-2024:4264", Severity: "Low"}}
+				if diff := cmp.Diff(want, packages["openldap"].PendingAdvisories); diff != "" {
+					t.Errorf("openldap advisories (-want +got):\n%s", diff)
+				}
+
+				want = []Advisory{{ID: "RLSA-2024:9689", Severity: "Low"}, {ID: "RLSA-2025:23382", Severity: "Moderate"}}
+				if diff := cmp.Diff(want, packages["binutils"].PendingAdvisories); diff != "" {
+					t.Errorf("binutils advisories (-want +got):\n%s", diff)
+				}
+
+				if got := packages["openldap"].PendingOrigin; got != PendingSecurity {
+					t.Errorf("openldap pending origin = %q", got)
+				}
+			},
+		},
 		{name: "rocky9", kernel: "5.14.0-741.28.1.el9_9.aarch64", check: checkDNFHost},
 		{name: "fedora43", kernel: "7.3.6-100.fc43.aarch64", check: checkDNFHost},
 	}

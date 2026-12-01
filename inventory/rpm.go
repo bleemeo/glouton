@@ -74,8 +74,17 @@ func (c *collector) isRPMHost() bool {
 	return slices.ContainsFunc(rpmDatabases, c.exists)
 }
 
+// rpmPending is the candidate of a package to update; version is its version-release.
 type rpmPending struct {
+	epoch         int
 	version, repo string
+}
+
+// rpmAdvisory is an advisory and the build of the package that fixes it.
+type rpmAdvisory struct {
+	advisory         Advisory
+	epoch            int
+	version, release string
 }
 
 // collectRPM reads the packages from rpm, their repository and the pending updates from dnf
@@ -151,7 +160,7 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 		if update, ok := pending[pkg.key()]; ok {
 			entry.PendingVersion = update.version
 			entry.PendingOrigin = PendingUpdates
-			entry.PendingAdvisories = advisories[pkg.key()+"-"+update.version]
+			entry.PendingAdvisories = pendingAdvisories(pkg, update, advisories[pkg.key()])
 
 			if len(entry.PendingAdvisories) > 0 {
 				entry.PendingOrigin = PendingSecurity
@@ -164,6 +173,33 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 	c.rpmKernelAndReboot(ctx, doc, packages)
 
 	return nil
+}
+
+// pendingAdvisories answers the advisories the update fixes: those of every build above the
+// installed one, up to the candidate. An advisory names the build that fixes it, which the
+// candidate may have superseded since.
+func pendingAdvisories(pkg rpmPackage, update rpmPending, advisories []rpmAdvisory) []Advisory {
+	var fixed []Advisory
+
+	candidateVersion, candidateRelease, _ := strings.Cut(update.version, "-")
+
+	for _, advisory := range advisories {
+		if compareRPMEVR(advisory.epoch, advisory.version, advisory.release, pkg.epochValue(), pkg.version, pkg.release) <= 0 {
+			continue
+		}
+
+		if compareRPMEVR(advisory.epoch, advisory.version, advisory.release, update.epoch, candidateVersion, candidateRelease) > 0 {
+			continue
+		}
+
+		if !slices.Contains(fixed, advisory.advisory) {
+			fixed = append(fixed, advisory.advisory)
+		}
+	}
+
+	slices.SortFunc(fixed, func(a, b Advisory) int { return strings.Compare(a.ID, b.ID) })
+
+	return fixed
 }
 
 func (c *collector) rpmPackages(ctx context.Context) ([]rpmPackage, error) {
@@ -274,7 +310,8 @@ func (c *collector) dnfCheckUpdate(ctx context.Context) (map[string]rpmPending, 
 	pending := make(map[string]rpmPending)
 
 	for _, entry := range dnfEntries(output) {
-		pending[entry[0]] = rpmPending{version: stripEpoch(entry[1]), repo: entry[2]}
+		epoch, version := splitEpoch(entry[1])
+		pending[entry[0]] = rpmPending{epoch: epoch, version: version, repo: entry[2]}
 	}
 
 	return pending, nil
@@ -317,27 +354,31 @@ func dnfEntries(output []byte) [][3]string {
 	return entries
 }
 
-func stripEpoch(version string) string {
-	if _, after, found := strings.Cut(version, ":"); found {
-		return after
+// splitEpoch splits "[epoch:]version-release"; dnf leaves out an epoch of 0.
+func splitEpoch(version string) (int, string) {
+	before, after, found := strings.Cut(version, ":")
+	if !found {
+		return 0, version
 	}
 
-	return version
+	epoch, _ := strconv.Atoi(before)
+
+	return epoch, after
 }
 
 // nevra is name-[epoch:]version-release.arch, as advisories name the packages they fix.
-var nevra = regexp.MustCompile(`^(.+)-(?:\d+:)?([^-:]+-[^-]+)\.([^.]+)$`)
+var nevra = regexp.MustCompile(`^(.+)-(?:(\d+):)?([^-:]+)-([^-]+)\.([^.]+)$`)
 
-// dnfSecurityAdvisories answers the security advisories covering each candidate, by
-// "name.arch-version-release". dnf4 writes "ID Severity/Sec. NEVRA", dnf5
+// dnfSecurityAdvisories answers the security advisories of the builds newer than the installed
+// packages, by "name.arch". dnf4 writes "ID Severity/Sec. NEVRA", dnf5
 // "ID security Severity NEVRA Issued".
-func (c *collector) dnfSecurityAdvisories(ctx context.Context) (map[string][]Advisory, error) {
+func (c *collector) dnfSecurityAdvisories(ctx context.Context) (map[string][]rpmAdvisory, error) {
 	output, err := c.run(ctx, "dnf", "--cacheonly", "--quiet", "updateinfo", "list", "--security")
 	if err != nil {
 		return nil, err
 	}
 
-	advisories := make(map[string][]Advisory)
+	advisories := make(map[string][]rpmAdvisory)
 
 	scanner := bufio.NewScanner(bytes.NewReader(output))
 	for scanner.Scan() {
@@ -365,10 +406,11 @@ func (c *collector) dnfSecurityAdvisories(ctx context.Context) (map[string][]Adv
 				continue
 			}
 
-			key := match[1] + "." + match[3] + "-" + match[2]
-			if !slices.Contains(advisories[key], advisory) {
-				advisories[key] = append(advisories[key], advisory)
-			}
+			// No epoch is an epoch of 0.
+			epoch, _ := strconv.Atoi(match[2])
+
+			key := match[1] + "." + match[5]
+			advisories[key] = append(advisories[key], rpmAdvisory{advisory: advisory, epoch: epoch, version: match[3], release: match[4]})
 
 			break
 		}

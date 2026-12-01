@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "generated_at": "2026-11-28T06:00:00Z",
-  "content_hash": "sha256:3e601dedf08582a1c2b675e3a93a9fd054ff97e2f4f4d7986359e47e0a710c69",
+  "content_hash": "sha256:53de289ebbcdd29b34d78c164b41ccd95b6b93292ebc7ffa08cbaf74207eba47",
   "collector": {
     "glouton_version": "test",
     "in_container": false,
@@ -90,6 +90,10 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:9689",
+          "severity": "Low"
+        },
+        {
           "id": "RLSA-2025:23382",
           "severity": "Moderate"
         }
@@ -114,6 +118,10 @@
       "pending_version": "1.0.6-28.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:8922",
+          "severity": "Low"
+        },
         {
           "id": "RLSA-2025:0733",
           "severity": "Moderate"
@@ -212,8 +220,24 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:5654",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:23383",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:102194",
           "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:57462",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:92368",
+          "severity": "Important"
         }
       ]
     },
@@ -438,7 +462,39 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:6989",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2024:9502",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:21776",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:3913",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:100671",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:22721",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:64809",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:72448",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:92323",
           "severity": "Important"
         }
       ]
@@ -554,6 +610,26 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2025:11327",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:0991",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:15953",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:42090",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:61766",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:66451",
           "severity": "Moderate"
         }
@@ -570,6 +646,46 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:3269",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:12980",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:3828",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:8686",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:20587",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:33126",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:42733",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:4772",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:76777",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:80798",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:96087",
           "severity": "Moderate"
         }
@@ -585,6 +701,46 @@
       "pending_version": "2.28-251.el8_10.53",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:3269",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:12980",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:3828",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:8686",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:20587",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:33126",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:42733",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:4772",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:76777",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:80798",
+          "severity": "Moderate"
+        },
         {
           "id": "RLSA-2026:96087",
           "severity": "Moderate"
@@ -603,6 +759,46 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:3269",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:12980",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:3828",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:8686",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:20587",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:33126",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:42733",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:4772",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:76777",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:80798",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:96087",
           "severity": "Moderate"
         }
@@ -618,6 +814,46 @@
       "pending_version": "2.28-251.el8_10.53",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:3269",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:12980",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:3828",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:8686",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:20587",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:33126",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:42733",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:4772",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:76777",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:80798",
+          "severity": "Moderate"
+        },
         {
           "id": "RLSA-2026:96087",
           "severity": "Moderate"
@@ -660,8 +896,20 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2025:17415",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:4051",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:20611",
           "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:5585",
+          "severity": "Moderate"
         }
       ]
     },
@@ -857,6 +1105,22 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:5312",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2024:8860",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:2722",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:8411",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:16799",
           "severity": "Important"
         }
@@ -912,6 +1176,10 @@
       "pending_version": "3.3.3-7.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2025:14135",
+          "severity": "Important"
+        },
         {
           "id": "RLSA-2026:8534",
           "severity": "Important"
@@ -1022,8 +1290,24 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:5654",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:23383",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:102194",
           "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:57462",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:92368",
+          "severity": "Important"
         }
       ]
     },
@@ -1080,6 +1364,18 @@
       "pending_version": "8.5.0-31.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2021:4386",
+          "severity": "Low"
+        },
+        {
+          "id": "RLSA-2025:1301",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:89830",
+          "severity": "Moderate"
+        },
         {
           "id": "RLSA-2026:98115",
           "severity": "Moderate"
@@ -1172,8 +1468,16 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:4252",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:55804",
           "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:7667",
+          "severity": "Important"
         }
       ]
     },
@@ -1298,6 +1602,18 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2021:4386",
+          "severity": "Low"
+        },
+        {
+          "id": "RLSA-2025:1301",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:89830",
+          "severity": "Moderate"
+        },
+        {
           "id": "RLSA-2026:98115",
           "severity": "Moderate"
         }
@@ -1313,6 +1629,10 @@
       "pending_version": "4.13-6.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2025:4049",
+          "severity": "Moderate"
+        },
         {
           "id": "RLSA-2026:36728",
           "severity": "Low"
@@ -1399,6 +1719,58 @@
       "pending_version": "2.9.7-21.el8_10.10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:0119",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2024:3626",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:10698",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:13203",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:1517",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:2686",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:8958",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:11349",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:26354",
+          "severity": "Low"
+        },
+        {
+          "id": "RLSA-2026:36734",
+          "severity": "Low"
+        },
+        {
+          "id": "RLSA-2026:61248",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:69655",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:71641",
+          "severity": "Important"
+        },
         {
           "id": "RLSA-2026:80675",
           "severity": "Moderate"
@@ -1539,7 +1911,13 @@
       "source_version": "2.4.46-18.el8",
       "installed_at": "2024-05-28T13:37:26Z",
       "pending_version": "2.4.46-21.el8_10",
-      "pending_origin": "updates"
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "RLSA-2024:4264",
+          "severity": "Low"
+        }
+      ]
     },
     {
       "name": "openssl-libs",
@@ -1577,6 +1955,18 @@
       "pending_version": "1.3.1-40.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:10379",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:10027",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:14557",
+          "severity": "Important"
+        },
         {
           "id": "RLSA-2026:56131",
           "severity": "Moderate"
@@ -1672,6 +2062,50 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:10779",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2024:6975",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:10128",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:14560",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:11077",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:1631",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:2128",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:39320",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:56219",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:6473",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:85239",
+          "severity": "Important"
+        },
+        {
           "id": "RLSA-2026:99691",
           "severity": "Moderate"
         }
@@ -1687,6 +2121,10 @@
       "pending_version": "39.2.0-9.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:5530",
+          "severity": "Important"
+        },
         {
           "id": "RLSA-2025:11036",
           "severity": "Moderate"
@@ -1822,6 +2260,50 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2024:10779",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2024:6975",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2025:10128",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2025:14560",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:11077",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:1631",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:2128",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:39320",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:56219",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:6473",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:85239",
+          "severity": "Important"
+        },
+        {
           "id": "RLSA-2026:99691",
           "severity": "Moderate"
         }
@@ -1863,6 +2345,10 @@
       "pending_version": "39.2.0-9.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2024:5530",
+          "severity": "Important"
+        },
         {
           "id": "RLSA-2025:11036",
           "severity": "Moderate"
@@ -2035,6 +2521,10 @@
       "pending_origin": "security",
       "pending_advisories": [
         {
+          "id": "RLSA-2025:12010",
+          "severity": "Important"
+        },
+        {
           "id": "RLSA-2026:102648",
           "severity": "Important"
         }
@@ -2145,6 +2635,46 @@
       "pending_version": "8.0.1763-34.el8_10",
       "pending_origin": "security",
       "pending_advisories": [
+        {
+          "id": "RLSA-2025:17715",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:11509",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:22730",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:28553",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:38510",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:4442",
+          "severity": "Moderate"
+        },
+        {
+          "id": "RLSA-2026:48703",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:66348",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:6915",
+          "severity": "Important"
+        },
+        {
+          "id": "RLSA-2026:77359",
+          "severity": "Important"
+        },
         {
           "id": "RLSA-2026:98119",
           "severity": "Important"
