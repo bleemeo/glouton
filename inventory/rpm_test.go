@@ -281,6 +281,71 @@ func TestCollectRPMFailsRatherThanLie(t *testing.T) {
 	}
 }
 
+func TestCollectRPMWithSeveralInstalledKernels(t *testing.T) {
+	t.Parallel()
+
+	// The usual state of an EL host after a kernel update: kernel-core 570 and 570.22.1 are
+	// both installed (installonly), 611.5.1 is proposed, and the repository no longer provides
+	// 570. One advisory was fixed by 570.22.1, which is installed, another is fixed by 611.5.1.
+	runner := rpmRunner()
+	runner.outputs = maps.Clone(runner.outputs)
+	runner.outputs[cmdCheckUpdate] = "dnf-check-update-kernel.txt"
+	runner.outputs[cmdUpdateinfo] = "dnf-updateinfo-kernel.txt"
+	runner.outputs[cmdExtras] = "dnf-list-extras-kernel.txt"
+
+	doc := collectRocky(t, runner)
+
+	kernels := make(map[string]Package)
+
+	for _, pkg := range doc.Packages {
+		if pkg.Name == "kernel-core" {
+			kernels[pkg.Version] = pkg
+		}
+	}
+
+	if len(kernels) != 2 {
+		t.Fatalf("%d kernel-core, want 2: %+v", len(kernels), kernels)
+	}
+
+	// The update replaces the newest installed kernel only, with the advisory it fixes: not
+	// the one an installed kernel already fixed.
+	newest := kernels["5.14.0-570.22.1.el9_6"]
+	wantAdvisories := []Advisory{{ID: "RLSA-2026:2002", Severity: "Important"}}
+
+	if newest.PendingVersion != "5.14.0-611.5.1.el9_7" || newest.PendingOrigin != PendingSecurity {
+		t.Errorf("newest kernel-core = %+v, want the pending security update", newest)
+	}
+
+	if diff := cmp.Diff(wantAdvisories, newest.PendingAdvisories); diff != "" {
+		t.Errorf("newest kernel-core advisories (-want +got):\n%s", diff)
+	}
+
+	if newest.Obsolete {
+		t.Error("the newest kernel-core is still provided by its repository")
+	}
+
+	older := kernels["5.14.0-570.el9"]
+	if older.PendingVersion != "" || older.PendingOrigin != "" || len(older.PendingAdvisories) != 0 {
+		t.Errorf("older kernel-core = %+v, want no pending update", older)
+	}
+
+	if !older.Obsolete {
+		t.Error("no repository provides the older kernel-core any more")
+	}
+
+	pending := 0
+
+	for _, pkg := range doc.Packages {
+		if pkg.PendingVersion != "" {
+			pending++
+		}
+	}
+
+	if pending != 1 {
+		t.Errorf("%d pending updates, want 1", pending)
+	}
+}
+
 func TestCollectRPMWithoutDNFCache(t *testing.T) {
 	t.Parallel()
 

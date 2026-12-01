@@ -145,7 +145,9 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 		doc.PackageManager.MetadataRefreshedAt = &refreshedAt
 	}
 
-	for _, pkg := range packages {
+	newest := newestInstalled(packages)
+
+	for i, pkg := range packages {
 		if pkg.name == "rpm" {
 			doc.OS.Arch = pkg.arch
 		}
@@ -159,11 +161,13 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 			SourceVersion: pkg.sourceVersion,
 			InstalledAt:   pkg.installedAt,
 			Origin:        origins[pkg.key()+"-"+pkg.version+"-"+pkg.release],
-			Obsolete:      extras[pkg.key()],
+			Obsolete:      extras[pkg.key()+"-"+pkg.version+"-"+pkg.release],
 			Held:          locked(pkg.name),
 		}
 
-		if update, ok := pending[pkg.key()]; ok {
+		// Several versions of a package may be installed (the kernels, kept by installonly):
+		// dnf proposes an update of the newest one, the older ones are not what it replaces.
+		if update, ok := pending[pkg.key()]; ok && newest[pkg.key()] == i {
 			entry.PendingVersion = update.version
 			entry.PendingOrigin = PendingUpdates
 			entry.PendingAdvisories = pendingAdvisories(pkg, update, advisories[pkg.key()])
@@ -179,6 +183,28 @@ func (c *collector) collectRPM(ctx context.Context, doc *Document) error {
 	c.rpmKernelAndReboot(ctx, doc, packages)
 
 	return nil
+}
+
+// newestInstalled answers the index of the newest installed version of each package, by
+// "name.arch".
+func newestInstalled(packages []rpmPackage) map[string]int {
+	newest := make(map[string]int, len(packages))
+
+	for i, pkg := range packages {
+		j, ok := newest[pkg.key()]
+		if !ok {
+			newest[pkg.key()] = i
+
+			continue
+		}
+
+		other := packages[j]
+		if compareRPMEVR(pkg.epochValue(), pkg.version, pkg.release, other.epochValue(), other.version, other.release) > 0 {
+			newest[pkg.key()] = i
+		}
+	}
+
+	return newest
 }
 
 // pendingAdvisories answers the advisories the update fixes: those of every build above the
@@ -311,7 +337,9 @@ func (c *collector) dnfOrigins(ctx context.Context) (map[string]string, error) {
 	return origins, nil
 }
 
-// dnfExtras answers the installed packages no enabled repository provides, by "name.arch".
+// dnfExtras answers the installed packages no enabled repository provides, by
+// "name.arch-version-release": of several installed versions (the kernels), a repository may
+// still provide the newest ones.
 func (c *collector) dnfExtras(ctx context.Context) (map[string]bool, error) {
 	output, err := c.run(ctx, "dnf", "--cacheonly", "--quiet", "list", "--extras")
 	if err != nil {
@@ -321,7 +349,8 @@ func (c *collector) dnfExtras(ctx context.Context) (map[string]bool, error) {
 	extras := make(map[string]bool)
 
 	for _, entry := range dnfEntries(output) {
-		extras[entry[0]] = true
+		_, version := splitEpoch(entry[1])
+		extras[entry[0]+"-"+version] = true
 	}
 
 	return extras, nil
