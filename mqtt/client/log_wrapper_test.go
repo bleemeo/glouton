@@ -92,15 +92,7 @@ func TestPingCheckIsRecorded(t *testing.T) {
 
 		rs := NewReloadState()
 		c := New(Options{
-			OptionsFunc: func(context.Context) (*paho.ClientOptions, error) {
-				opts := paho.NewClientOptions()
-				opts.AddBroker("tcp://fake-broker:1883")
-				opts.SetCustomOpenConnectionFn(func(*url.URL, paho.ClientOptions) (net.Conn, error) {
-					return clientConn, nil
-				})
-
-				return opts, nil
-			},
+			OptionsFunc: fakeBrokerOptions(func() net.Conn { return clientConn }),
 			ReloadState: rs,
 			ID:          "Test",
 		})
@@ -136,6 +128,20 @@ func TestPingCheckIsRecorded(t *testing.T) {
 			t.Errorf("LastPingCheckAt() = %v, want a recent ping check after %v", got, firstCheck)
 		}
 	})
+}
+
+// fakeBrokerOptions returns an OptionsFunc for a fake broker, whose connections
+// are made by openConn.
+func fakeBrokerOptions(openConn func() net.Conn) func(context.Context) (*paho.ClientOptions, error) {
+	return func(context.Context) (*paho.ClientOptions, error) {
+		opts := paho.NewClientOptions()
+		opts.AddBroker("tcp://fake-broker:1883")
+		opts.SetCustomOpenConnectionFn(func(*url.URL, paho.ClientOptions) (net.Conn, error) {
+			return openConn(), nil
+		})
+
+		return opts, nil
+	}
 }
 
 // fakeBroker accepts the connection after connackDelay and answers the pings on conn,

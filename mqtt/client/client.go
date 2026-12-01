@@ -67,6 +67,7 @@ var (
 	ErrPayloadTooLarge   = errors.New("payload is too large")
 	errConnectionTimeout = errors.New("timed out waiting for the broker to accept the connection")
 	errNoValidBroker     = errors.New("no valid broker address, check the MQTT host in the configuration")
+	errConnectionClosed  = errors.New("connection closed")
 )
 
 type Client struct {
@@ -322,6 +323,9 @@ func (c *Client) connectionManager(ctx context.Context) { //nolint:maintidx
 
 	var lastConnectionTimes []time.Time
 
+	// Only the attempts made since this time count toward a disable for too many attempts.
+	var attemptsCountedFrom time.Time
+
 	currentConnectDelay := minimalDelayBetweenConnect / 2
 	consecutiveError := 0
 	pingMissingConsecutive := 0
@@ -352,16 +356,20 @@ mainLoop:
 
 			c.l.Unlock()
 		case mqtt == nil:
-			length := len(lastConnectionTimes)
+			countedTimes := lastConnectionTimes
+			for len(countedTimes) > 0 && countedTimes[0].Before(attemptsCountedFrom) {
+				countedTimes = countedTimes[1:]
+			}
 
-			if length >= 7 && time.Since(lastConnectionTimes[length-7]) < 10*time.Minute {
+			length := len(countedTimes)
+
+			if length >= 7 && time.Since(countedTimes[length-7]) < 10*time.Minute {
 				disableDuration := delay.JitterDelay(5*time.Minute, 0.25).Round(time.Second)
 
 				c.Disable(time.Now().Add(disableDuration))
 				logger.Printf("Too many attempts to connect to %s MQTT were made in the last 10 minutes. Disabling MQTT for %v", c.opts.ID, disableDuration)
 
-				// The next check only counts the attempts made after this disable.
-				lastConnectionTimes = nil
+				attemptsCountedFrom = time.Now()
 
 				if c.opts.TooManyErrorsHandler != nil {
 					c.opts.TooManyErrorsHandler(ctx)
@@ -370,7 +378,7 @@ mainLoop:
 				continue
 			}
 
-			if length == 0 || time.Since(lastConnectionTimes[length-1]) > currentConnectDelay {
+			if length == 0 || time.Since(countedTimes[length-1]) > currentConnectDelay {
 				attemptAt := time.Now()
 				lastConnectionTimes = append(lastConnectionTimes, attemptAt)
 
@@ -486,16 +494,23 @@ mainLoop:
 			} else {
 				pingMissingConsecutive = 0
 			}
-		case mqtt != nil && !mqtt.IsConnectionOpen():
+		default:
 			// The connection was lost. This also covers a client kept from before a
 			// reload whose connection was lost during the reload.
+			// The connection lost event of paho, when it comes, logs the loss and records its error.
 			logger.V(2).Printf("%s MQTT connection is closed", c.opts.ID)
 
 			c.l.Lock()
 
+			// When c.mqtt changed, Glouton closed this client itself.
 			if c.mqtt == mqtt {
 				c.mqtt.Disconnect(0)
 				c.mqtt = nil
+
+				if c.connectionLostAt.Before(connectedAt) {
+					c.connectionLostAt = time.Now()
+					c.connectionLostErr = errConnectionClosed
+				}
 			}
 
 			c.l.Unlock()

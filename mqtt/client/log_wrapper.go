@@ -66,17 +66,17 @@ func (h *pahoLogHandler) Handle(ctx context.Context, record slog.Record) error {
 }
 
 func (h *pahoLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &pahoLogHandler{
-		text:        h.text.WithAttrs(attrs),
-		onPingCheck: h.onPingCheck,
-	}
+	h2 := *h
+	h2.text = h.text.WithAttrs(attrs)
+
+	return &h2
 }
 
 func (h *pahoLogHandler) WithGroup(name string) slog.Handler {
-	return &pahoLogHandler{
-		text:        h.text.WithGroup(name),
-		onPingCheck: h.onPingCheck,
-	}
+	h2 := *h
+	h2.text = h.text.WithGroup(name)
+
+	return &h2
 }
 
 // removeTime removes the time from the lines, Glouton's logger already adds it.
