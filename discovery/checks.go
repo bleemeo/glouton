@@ -380,9 +380,7 @@ func (d *Discovery) createHTTPCheck(
 	}
 
 	if service.Config.HTTPPath != "" {
-		if err := setHTTPPath(u, service.Config.HTTPPath); err != nil {
-			logger.V(1).Printf("Can't parse the http_path of service %s, it is requested as a literal path: %v", service.Name, err)
-		}
+		setHTTPPath(u, service.Config.HTTPPath)
 	}
 
 	if service.Config.HTTPStatusCode != 0 {
@@ -409,15 +407,9 @@ func (d *Discovery) createHTTPCheck(
 	d.addCheck(httpCheck, service)
 }
 
-// setHTTPPath points u at httpPath, which is written as in a URL: escaped, and optionally
-// followed by a query string. Assigning it to u.Path would escape it again, turning "?"
-// into "%3F" and "%20" into "%2520".
-//
-// It is parsed as a request target, so a value that looks like a URL ("//host/x" or
-// "http://host/x") is still a path on the checked server, as when http_path was taken
-// literally. What can't appear as is in a request target is escaped first, so a value
-// with a space, a '#' or a stray '%' isn't rejected: it requests the path it did then.
-func setHTTPPath(u *url.URL, httpPath string) error {
+// setHTTPPath sets u's path and query from httpPath, written as a request target.
+// Bytes that can't appear as is in a request target are escaped first.
+func setHTTPPath(u *url.URL, httpPath string) {
 	target := escapeHTTPPath(httpPath)
 	if !strings.HasPrefix(target, "/") {
 		target = "/" + target
@@ -425,19 +417,13 @@ func setHTTPPath(u *url.URL, httpPath string) error {
 
 	ref, err := url.ParseRequestURI(target)
 	if err != nil {
-		u.Path = httpPath
-		u.RawPath = ""
-		u.RawQuery = ""
-
-		return err
+		return
 	}
 
 	u.Path = ref.Path
 	u.RawPath = ref.RawPath
 	u.RawQuery = ref.RawQuery
 	u.ForceQuery = ref.ForceQuery
-
-	return nil
 }
 
 // escapeHTTPPath percent-encodes the bytes of httpPath that can't appear as is in a
