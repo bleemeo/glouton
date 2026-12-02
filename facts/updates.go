@@ -94,17 +94,7 @@ func (uf updateFacter) pendingUpdatesLinux(ctx context.Context) (pendingUpdates 
 	}
 
 	if !uf.InContainer {
-		environ := make([]string, 0, len(os.Environ()))
-
-		for _, s := range os.Environ() {
-			if strings.HasPrefix(strings.ToLower(s), "LANG=") {
-				continue
-			}
-
-			environ = append(environ, s)
-		}
-
-		uf.Environ = environ
+		uf.Environ = commandEnviron(os.Environ())
 		methods = append(
 			methods,
 			uf.fromAPTCheck,
@@ -154,6 +144,23 @@ func (uf updateFacter) pendingUpdatesLinux(ctx context.Context) (pendingUpdates 
 	logger.V(4).Printf("Pending updates final result: %d, %d", pendingUpdates, pendingSecurityUpdates)
 
 	return pendingUpdates, pendingSecurityUpdates
+}
+
+// commandEnviron returns environ without its locale variables (LANG, LANGUAGE and LC_*),
+// and with LC_ALL=C, so that the package managers print untranslated output.
+func commandEnviron(environ []string) []string {
+	result := make([]string, 0, len(environ)+1)
+
+	for _, s := range environ {
+		name, _, _ := strings.Cut(s, "=")
+		if name == "LANG" || name == "LANGUAGE" || strings.HasPrefix(name, "LC_") {
+			continue
+		}
+
+		result = append(result, s)
+	}
+
+	return append(result, "LC_ALL=C")
 }
 
 func (uf updateFacter) pendingUpdatesWindows() (pendingUpdates int, pendingSecurityUpdates int) {
