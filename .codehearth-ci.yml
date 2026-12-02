@@ -176,6 +176,11 @@ govulncheck:
   needs: []
   variables:
     CACHE_NAME: govulncheck
+    # Like lint, it type-checks the whole dependency graph, then builds its
+    # SSA on top: without a working collector the heap outgrows the runner
+    # and the job is killed.
+    GOMEMLIMIT: 6GiB
+    GOGC: "50"
   script:
     - go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -format sarif ./... > govulncheck.sarif
   artifacts:
