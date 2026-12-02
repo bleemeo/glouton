@@ -1,0 +1,287 @@
+# Continuous integration for Glouton on a forge speaking GitLab CI.
+#
+# Every branch and pull request builds the web UI, runs the tests and the
+# linters, builds every target with goreleaser, the Docker image for three
+# architectures and the Windows installer. Nothing is published from here:
+# releasing (packages, Docker Hub, Helm charts) belongs to the private
+# release pipeline, whose infrastructure stays out of this repository.
+#
+# Laid out for a small fleet: every job starts as soon as what it reads
+# exists, and every job keeps a Go build cache of its own, so that a push
+# compiles what changed and `go test` replays the results of the packages
+# it did not touch.
+
+stages: [check, build, package]
+
+workflow:
+  name: "$CI_COMMIT_TITLE"
+  # A newer push stops the run of the commit before it: nobody merges the
+  # commit before last.
+  auto_cancel:
+    on_new_commit: interruptible
+
+default:
+  interruptible: true
+
+# The Go caches. The modules are shared by every Go job and written by the
+# tests alone; the build cache is the job's own, under CACHE_NAME: a target
+# compiled for linux/arm is of no use to the linter for windows, and one
+# cache for all of them was rewritten by whichever job finished last.
+.go:
+  variables:
+    GOCACHE: $CI_PROJECT_DIR/.cache/go-build
+    GOMODCACHE: $CI_PROJECT_DIR/.cache/go-mod
+    GOLANGCI_LINT_CACHE: $CI_PROJECT_DIR/.cache/golangci-lint
+  cache:
+    - key: go-mod
+      paths: [.cache/go-mod]
+      policy: pull
+    # Kept whatever the job's outcome: a failing test does not make what
+    # was compiled wrong, and `go test` only replays the tests that passed.
+    - key: go-$CACHE_NAME
+      paths: [.cache/go-build, .cache/golangci-lint]
+      when: always
+  before_script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+
+# The tests and the linters compile the packages, and `//go:embed assets`
+# wants at least a file: a placeholder lets them start without waiting for
+# the web UI, which only the binaries carry.
+.ui-placeholder:
+  before_script:
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - mkdir -p api/assets && [ -n "$(ls -A api/assets)" ] || echo "built by the webui job" > api/assets/placeholder.txt
+
+# The tests, which also need their files to keep a date. `go test`
+# replays a package's result only if the files its tests opened are as
+# they were, by size and date, and a fresh clone dates every file now:
+# the packages reading testdata/ ran again on every push. Each tracked
+# file gets the date of the last commit that changed it, which only an
+# actual change moves.
+.go-test:
+  extends: [.go, .ui-placeholder]
+  image: docker.io/golangci/golangci-lint:v2.15.0
+  needs: []
+  before_script:
+    - !reference [.ui-placeholder, before_script]
+    - >-
+      git -c core.quotepath=off log --format='T %ct' --name-only --no-renames HEAD
+      | awk '/^T /{t=substr($0,3); next} NF && !seen[$0]++ {print t "\t" $0}'
+      | while IFS="$(printf '\t')" read -r t f; do if [ -f "$f" ]; then touch -m -d "@$t" "$f"; fi; done
+
+# The local UI, built once for the binaries: they embed it (api/assets).
+webui:
+  stage: check
+  image: docker.io/library/node:24
+  cache:
+    key: pnpm
+    paths: [.cache/pnpm, .cache/corepack]
+  script:
+    - export COREPACK_HOME="$CI_PROJECT_DIR/.cache/corepack"
+    - corepack enable
+    - cd webui
+    - pnpm config set store-dir "$CI_PROJECT_DIR/.cache/pnpm"
+    - pnpm install --frozen-lockfile
+    - pnpm run deploy
+  artifacts:
+    paths: [api/assets/]
+    expire_in: 1 day
+
+test:
+  stage: check
+  extends: .go-test
+  variables:
+    CACHE_NAME: test
+  cache:
+    # The one job that writes the modules: the others read them.
+    - key: go-mod
+      paths: [.cache/go-mod]
+    - key: go-$CACHE_NAME
+      paths: [.cache/go-build]
+      when: always
+  script:
+    - go run gotest.tools/gotestsum@v1.13.0 --junitfile report.xml -- ./...
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+
+# The race detector, apart: it is the longest job, and beside the tests it
+# takes the other runner rather than following them on the same one.
+test-race:
+  stage: check
+  extends: .go-test
+  variables:
+    CACHE_NAME: race
+  script:
+    - go test -race -short ./...
+
+# lint.sh, one job per operating system.
+lint:
+  stage: check
+  extends: [.go, .ui-placeholder]
+  image: docker.io/golangci/golangci-lint:v2.15.0
+  needs: []
+  variables:
+    CACHE_NAME: lint-$GOOS
+    GOARCH: amd64
+    # Type-checking the whole dependency graph grows the heap past 9 GiB
+    # unless the collector is made to work (see lint.sh).
+    GOMEMLIMIT: 5GiB
+    GOGC: "50"
+  parallel:
+    matrix:
+      - GOOS: [linux, windows]
+        LINT_TAGS: [""]
+      - GOOS: [freebsd]
+        LINT_TAGS: ["noexec,nomeminfo,nozfs,nonetdev,nonetisr"]
+  script:
+    - golangci-lint run ${LINT_TAGS:+--build-tags "$LINT_TAGS"}
+
+# The vulnerabilities of the dependencies the lock files name, as SARIF:
+# a pull request shows those it brings, on the line of its lock file, and
+# the merge check "No new security findings" can hold it on them. Every
+# push to main is scanned too, which is what a pull request is compared
+# with. The images themselves are the forge's to scan (Administration >
+# Server settings > Scan the registry's images): every tag pushed, and
+# every live one again each day, new findings mailed to whoever can act.
+dependency-scan:
+  stage: check
+  image:
+    name: aquasec/trivy:0.76.1
+    entrypoint: [""]
+  needs: []
+  variables:
+    TRIVY_CACHE_DIR: .cache/trivy
+    TRIVY_NO_PROGRESS: "true"
+  # The vulnerability database, kept between runs.
+  cache:
+    key: trivy
+    paths: [.cache/trivy]
+    when: always
+  script:
+    - trivy fs --scanners vuln --skip-dirs .cache,.pnpm-store,node_modules --format sarif --output trivy.sarif .
+  artifacts:
+    when: always
+    reports:
+      sarif: trivy.sarif
+
+# What of the Go dependencies' vulnerabilities the code actually calls,
+# as SARIF: govulncheck says HIGH for a vulnerable function called, and
+# LOW for a vulnerable module nobody calls.
+govulncheck:
+  extends: [.go, .ui-placeholder]
+  stage: check
+  image: docker.io/golangci/golangci-lint:v2.15.0
+  needs: []
+  variables:
+    CACHE_NAME: govulncheck
+  script:
+    - go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -format sarif ./... > govulncheck.sarif
+  artifacts:
+    when: always
+    reports:
+      sarif: govulncheck.sarif
+
+# build_inner.sh, which build.sh runs inside this same image: one target
+# per job, tests skipped (they run once, above).
+build:
+  stage: build
+  extends: .go
+  image:
+    name: docker.io/goreleaser/goreleaser:v2.19.0
+    entrypoint: [""]
+  needs: [webui]
+  variables:
+    CACHE_NAME: build-$GOOS-$GOARCH
+    CGO_ENABLED: "0"
+    TARGET_TO_BUILD: single-target
+    SKIP_GO_TEST: "1"
+    SKIP_GO_BUILD: "0"
+    GORELEASER_PREVIOUS_TAG: 0.1.0
+    GORELEASER_CURRENT_TAG: 0.1.1
+  parallel:
+    matrix:
+      - GOOS: linux
+        GOARCH: [amd64, arm64, arm, "386"]
+      - GOOS: [windows, freebsd]
+        GOARCH: [amd64]
+  script:
+    # The version as build.sh writes it (date -u +%y.%m.%d.%H%M%S), from
+    # the pipeline's creation time: the same in every job of a pipeline.
+    - export GLOUTON_VERSION="$(echo "$CI_PIPELINE_CREATED_AT" | sed -E 's/^20([0-9]{2})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2}).*/\1.\2.\3.\4\5\6/')"
+    - echo "Glouton $GLOUTON_VERSION"
+    - mkdir -p work
+    - sh build_inner.sh
+    # The empty placeholders build_inner.sh leaves for the other Linux
+    # architectures would overwrite the real binaries of the jobs that
+    # built them, once every job's dist/ is unpacked together.
+    - find dist -type f -empty -delete
+    - echo "$GLOUTON_VERSION" > dist/VERSION
+  artifacts:
+    paths:
+      - dist/VERSION
+      - dist/glouton_*/glouton*
+      - dist/*.deb
+      - dist/*.rpm
+      - dist/*.tar.gz
+    expire_in: 1 week
+
+# The image of every commit, for the three architectures of the Docker Hub
+# image, into the forge's registry: as soon as the three Linux binaries it
+# carries exist.
+docker-image:
+  stage: package
+  needs:
+    - job: build
+      parallel:
+        matrix:
+          - GOOS: linux
+            GOARCH: [amd64, arm64, arm]
+  build:
+    context: .
+    platforms: [linux/amd64, linux/arm64/v8, linux/arm/v7]
+    tags:
+      - $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG
+    push: true
+    cache: true
+
+# packaging/windows/generate_installer.sh, whose two `docker run` become
+# the images of these two jobs: as soon as the Windows binary exists.
+#
+# The WiX image is published for amd64 only: an arm64 runner cannot
+# start it. Should the fleet gain one, give these two jobs a tag that
+# only the amd64 runners carry.
+msi:
+  stage: package
+  image: docker.io/jkroepke/wixtoolset:latest
+  needs:
+    - job: build
+      parallel:
+        matrix:
+          - GOOS: windows
+            GOARCH: amd64
+  script:
+    - VERSION="$(cat dist/VERSION)"
+    - mkdir -p work && cp -r packaging/windows/installer work/installer
+    - cp dist/glouton_windows_amd64_v1/glouton.exe work/installer/assets/
+    - sed -i -e "s/Version=\"1.2.3.4\"/Version=\"${VERSION}\"/" work/installer/product.wxs
+    - cd work/installer
+    - wix build product.wxs ui.wxs credentials.wxs strings.wxl -d AssetsPath=assets/ -ext WixToolset.Util.wixext -ext WixToolset.UI.wixext -arch x64 -o "$CI_PROJECT_DIR/dist/glouton_${VERSION}.msi"
+  artifacts:
+    paths: [dist/*.msi, dist/VERSION]
+    expire_in: 1 week
+
+chocolatey:
+  stage: package
+  image: docker.io/chocolatey/choco:latest
+  needs: [msi]
+  script:
+    - VERSION="$(cat dist/VERSION)"
+    - mkdir -p work && cp -r packaging/windows/chocolatey work/chocolatey
+    - cp "dist/glouton_${VERSION}.msi" work/chocolatey/tools/glouton.msi
+    - sed -i -e "s/<version>1.2.3.4<\/version>/<version>${VERSION}<\/version>/" work/chocolatey/glouton.nuspec
+    - cd work/chocolatey && choco pack --out "$CI_PROJECT_DIR/dist"
+  artifacts:
+    paths: [dist/*.nupkg]
+    expire_in: 1 week
