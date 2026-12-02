@@ -201,7 +201,7 @@ build:
   stage: build
   extends: .go
   image:
-    name: docker.io/goreleaser/goreleaser:v2.19.0
+    name: docker.io/goreleaser/goreleaser:v2.20.3
     entrypoint: [""]
   needs: [webui]
   variables:
