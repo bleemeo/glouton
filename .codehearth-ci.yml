@@ -116,10 +116,17 @@ test-race:
   script:
     - go test -race -short ./...
 
+# The jobs whose Go heap reaches 5 to 6 GiB, the linters and govulncheck,
+# run one at a time: a runner has 12 GiB, and started together beside the
+# tests they had the kernel kill whichever was largest. The group is the
+# project's: one of these jobs at a time, whatever the runner or pipeline.
+.go-heavy:
+  resource_group: go-heavy
+
 # lint.sh, one job per operating system.
 lint:
   stage: check
-  extends: [.go, .ui-placeholder]
+  extends: [.go, .ui-placeholder, .go-heavy]
   image: docker.io/golangci/golangci-lint:v2.15.0
   needs: []
   variables:
@@ -170,7 +177,7 @@ dependency-scan:
 # as SARIF: govulncheck says HIGH for a vulnerable function called, and
 # LOW for a vulnerable module nobody calls.
 govulncheck:
-  extends: [.go, .ui-placeholder]
+  extends: [.go, .ui-placeholder, .go-heavy]
   stage: check
   image: docker.io/golangci/golangci-lint:v2.15.0
   needs: []
