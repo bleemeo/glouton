@@ -21,6 +21,7 @@ import (
 	"context"
 	"io"
 	"testing"
+	"testing/iotest"
 )
 
 type packetCapture struct {
@@ -76,6 +77,20 @@ func TestDecode(t *testing.T) {
 
 		if err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// TestDecodeOneByteAtATime checks that decode reads a packet that arrives in several reads.
+func TestDecodeOneByteAtATime(t *testing.T) {
+	for _, c := range allPackets {
+		got, err := decode(iotest.OneByteReader(bytes.NewReader(c.QueryRaw)))
+		if err != nil {
+			t.Errorf("decode([case %s]) failed: %v", c.Description, err)
+		}
+
+		if got.buffer != c.QueryString {
+			t.Errorf("decode([case %s]).buffer == %q, want %q", c.Description, got.buffer, c.QueryString)
 		}
 	}
 }
