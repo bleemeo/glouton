@@ -260,15 +260,19 @@ docker-image:
 
 # The wixl (GNOME msitools) image generate_installer.sh builds, for the
 # msi job: from the start of the pipeline, so that it is ready before the
-# Windows binary. Both architectures, like the Dockerfile: the msi job can
-# take any runner. The build cache keeps it from compiling msitools again
+# Windows binary. The build cache keeps it from compiling msitools again
 # while packaging/windows/wixl does not change.
+#
+# amd64 only: the runners are amd64, and under QEMU the arm64 build fails
+# in the post-installation script of gobject-introspection-bin. Should
+# the fleet gain an arm64 runner, give the msi job a tag that only the
+# amd64 runners carry, as for chocolatey.
 wixl-image:
   stage: check
   needs: []
   build:
     context: packaging/windows/wixl
-    platforms: [linux/amd64, linux/arm64/v8]
+    platforms: [linux/amd64]
     tags:
       - $CI_REGISTRY_IMAGE/wixl:$CI_COMMIT_REF_SLUG
     push: true
