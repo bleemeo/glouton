@@ -726,9 +726,9 @@ func TestCommandEnviron(t *testing.T) {
 		"LC_ALL=C",
 	}
 
-	got := commandEnviron(environ)
+	got := CommandEnviron(environ)
 	if !slices.Equal(got, want) {
-		t.Errorf("commandEnviron() = %v, want %v", got, want)
+		t.Errorf("CommandEnviron() = %v, want %v", got, want)
 	}
 }
 

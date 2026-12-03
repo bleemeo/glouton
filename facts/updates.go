@@ -94,7 +94,7 @@ func (uf updateFacter) pendingUpdatesLinux(ctx context.Context) (pendingUpdates 
 	}
 
 	if !uf.InContainer {
-		uf.Environ = commandEnviron(os.Environ())
+		uf.Environ = CommandEnviron(os.Environ())
 		methods = append(
 			methods,
 			uf.fromAPTCheck,
@@ -146,9 +146,9 @@ func (uf updateFacter) pendingUpdatesLinux(ctx context.Context) (pendingUpdates 
 	return pendingUpdates, pendingSecurityUpdates
 }
 
-// commandEnviron returns environ without its locale variables (LANG, LANGUAGE and LC_*),
-// and with LC_ALL=C, so that the package managers print untranslated output.
-func commandEnviron(environ []string) []string {
+// CommandEnviron returns environ without its locale variables (LANG, LANGUAGE and LC_*),
+// and with LC_ALL=C, so that commands print untranslated output.
+func CommandEnviron(environ []string) []string {
 	result := make([]string, 0, len(environ)+1)
 
 	for _, s := range environ {
