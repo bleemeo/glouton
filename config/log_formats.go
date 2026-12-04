@@ -284,13 +284,13 @@ func DefaultKnownLogFormats() map[string][]OTELOperator { //nolint:maintidx
 		{
 			"id":    "kafka_parser",
 			opType:  parserRegex,
-			opRegex: `^\[(?P<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3})] (?P<severity>\w+)( \[[^\]]*(partition=((?P<messaging_destination_partition_id>\d+)|(?P<messaging_destination_name>[\w-]+)))[^\]]*\])? .+ \([\w.]+\)`,
+			opRegex: `^\[(?P<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3})] (?P<severity>\w+)( \[[^\]]*(partition=((?P<messaging_destination_partition_id>\d+)|(?P<messaging_destination_name>[\w-]+)))[^\]]*\])? .+ \([\w.$]+\)`,
 			opSeverity: map[string]any{
 				opParseFrom: attrSeverity,
 				// Log level reference can be found at https://logging.apache.org/log4j/2.x/javadoc/log4j-api/org/apache/logging/log4j/Level.html
 				// Mapping is OTEL severity -> Log4j level
 				opMapping: map[string]any{
-					sevEmerg: "FATAL",
+					sevFatal: "FATAL",
 					sevError: mapERROR,
 					sevWarn:  "WARN",
 					sevInfo:  DefaultLogLevel,
