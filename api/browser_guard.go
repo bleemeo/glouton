@@ -57,11 +57,11 @@ func browserGuard(allowedHosts []string) func(http.Handler) http.Handler {
 			if reason, hint := denyBrowserRequest(r, allowed); reason != "" {
 				if refusals.shouldLog(reason) {
 					logger.Printf(
-						"API: refusing %s %s from %s: %s. %s This refusal is logged at most once per hour.",
+						"API: refusing %s %q from %s: %s. %s This refusal is logged at most once per hour.",
 						r.Method, r.URL.Path, r.RemoteAddr, reason, hint,
 					)
 				} else {
-					logger.V(1).Printf("API: refusing %s %s from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, reason)
+					logger.V(1).Printf("API: refusing %s %q from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, reason)
 				}
 
 				http.Error(w, "Glouton refused this request: "+reason+".\n"+hint, http.StatusForbidden)
