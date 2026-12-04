@@ -6,6 +6,14 @@ echo "-- Download modules"
 go mod download
 
 
+if [ "${FUZZ}" = "1" ]; then
+   echo "$FUZZ_COMMANDS" | while read -r command; do
+      echo "-- $command"
+      eval "$command"
+   done
+   exit 0
+fi
+
 if [ "${COVERAGE}" = "1" ]; then
    echo "-- Run tests coverage"
    go test ./... --coverprofile=coverage.out --covermode=count
