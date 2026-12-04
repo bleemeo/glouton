@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/bleemeo/glouton/config"
 )
@@ -346,5 +347,61 @@ func TestIsLoopbackListenerReal(t *testing.T) {
 
 	if !isLoopbackListener(listener.Addr()) {
 		t.Errorf("isLoopbackListener(%s) = false, want true", listener.Addr())
+	}
+}
+
+func TestRefusalLog(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	rl := newRefusalLog(func() time.Time { return now })
+
+	steps := []struct {
+		advance time.Duration
+		reason  string
+		want    bool
+	}{
+		{reason: "a", want: true},
+		{reason: "a", want: false},
+		{reason: "b", want: true},
+		{advance: 59 * time.Minute, reason: "a", want: false},
+		{advance: time.Minute, reason: "a", want: true},
+		{reason: "b", want: true},
+		{reason: "b", want: false},
+	}
+
+	for i, step := range steps {
+		now = now.Add(step.advance)
+
+		if got := rl.shouldLog(step.reason); got != step.want {
+			t.Errorf("step %d (%s): shouldLog = %v, want %v", i, step.reason, got, step.want)
+		}
+	}
+}
+
+func TestRefusalLogMaxReasons(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	rl := newRefusalLog(func() time.Time { return now })
+
+	for i := range refusalLogMaxReasons {
+		if !rl.shouldLog(fmt.Sprintf("host-%d", i)) {
+			t.Fatalf("host-%d: shouldLog = false, want true", i)
+		}
+	}
+
+	if rl.shouldLog("one-too-many") {
+		t.Error("shouldLog = true once full, want false")
+	}
+
+	now = now.Add(refusalLogInterval)
+
+	if !rl.shouldLog("one-too-many") {
+		t.Error("shouldLog = false after the interval, want true")
+	}
+
+	if len(rl.lastLogByReason) != 1 {
+		t.Errorf("%d reasons remembered, want 1", len(rl.lastLogByReason))
 	}
 }
