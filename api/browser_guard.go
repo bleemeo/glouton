@@ -35,8 +35,9 @@ import (
 //
 // Only browsers send Sec-Fetch-Site, and only browsers can be lured into
 // making such a request: requests without that header (Prometheus scrapers,
-// curl, Grafana...) are served as before. This is therefore not an
-// authentication: it doesn't protect a listener reachable from the network.
+// curl, Grafana...) are served as before, provided they use an allowed Host
+// when received on loopback. This is therefore not an authentication: it
+// doesn't protect a listener reachable from the network.
 func browserGuard(allowedHosts []string) func(http.Handler) http.Handler {
 	allowed := normalizeHosts(allowedHosts)
 
@@ -58,27 +59,32 @@ func browserGuard(allowedHosts []string) func(http.Handler) http.Handler {
 // hint at what to do about it, or two empty strings when it may proceed.
 func denyBrowserRequest(r *http.Request, allowedHosts []string) (reason string, hint string) {
 	site := r.Header.Get("Sec-Fetch-Site")
-	if site == "" {
-		// Not a browser, or a browser too old to tell us. Nothing to check
-		// here: the absence of CORS headers is what keeps a website from
-		// reading our answers on those browsers.
+
+	// Browsers send no Sec-Fetch-Site to a plain HTTP URL whose host is a name
+	// other than localhost, which is what a DNS rebinding page uses. The Host
+	// is therefore checked on every request received on loopback, and only on
+	// the browser requests otherwise.
+	localAddr, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if site == "" && !isLoopbackListener(localAddr) {
 		return "", ""
 	}
 
-	// The name the browser used must be one we know we answer to. Any other
+	// The name the client used must be one we know we answer to. Any other
 	// name points to us only because an attacker's DNS said so (DNS
 	// rebinding), and the browser then believes its own origin is us.
 	if !isAllowedHost(r.Host, allowedHosts) {
 		return fmt.Sprintf("unexpected Host %q", r.Host),
-			"Only the browsers reaching Glouton by an IP address or by one of " +
-				"web.listener.allowed_hosts are answered, because a website could otherwise " +
-				"point that name at Glouton and read what it serves. If you reach Glouton " +
-				"through a proxy, either make the proxy send the address Glouton listens on " +
-				"as the Host header, or add this name to web.listener.allowed_hosts."
+			"Only the browsers, and the clients connecting on loopback, reaching Glouton " +
+				"by an IP address or by one of web.listener.allowed_hosts are answered, because " +
+				"a website could otherwise point that name at Glouton and read what it serves. " +
+				"If you reach Glouton through a proxy, either make the proxy send the address " +
+				"Glouton listens on as the Host header, or add this name to " +
+				"web.listener.allowed_hosts."
 	}
 
-	// The user typed the URL, or the page doing the request was served by us.
-	if site == "none" || site == "same-origin" {
+	// Not a browser, the user typed the URL, or the page doing the request was
+	// served by us.
+	if site == "" || site == "none" || site == "same-origin" {
 		return "", ""
 	}
 
