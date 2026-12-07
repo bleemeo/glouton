@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,8 @@ const (
 var (
 	ErrPayloadTooLarge   = errors.New("payload is too large")
 	errConnectionTimeout = errors.New("timed out waiting for the broker to accept the connection")
+	errNoValidBroker     = errors.New("no valid broker address, check the MQTT host in the configuration")
+	errConnectionClosed  = errors.New("connection closed")
 )
 
 type Client struct {
@@ -102,8 +105,7 @@ type Options struct {
 	// Function called when the broker refused our credentials.
 	AuthenticationErrorHandler func(ctx context.Context)
 	// A unique identifier for this client.
-	ID                  string
-	PahoLastPingCheckAt func() time.Time
+	ID string
 }
 
 // New creates a new client.
@@ -113,7 +115,7 @@ func New(opts Options) *Client {
 		mqtt:           opts.ReloadState.Client(),
 		stats:          newMQTTStats(),
 		disableNotify:  make(chan any),
-		connectionLost: make(chan any),
+		connectionLost: make(chan any, 1),
 		encoder:        &encoder{},
 	}
 
@@ -159,6 +161,11 @@ func (c *Client) setupMQTT(ctx context.Context) (paho.Client, error) {
 		return nil, err
 	}
 
+	// paho's AddBroker skips an address it can't parse, without returning an error.
+	if len(opts.Servers) == 0 {
+		return nil, errNoValidBroker
+	}
+
 	// Allow for slightly larger timeout value, to avoid disconnection
 	// with bad network connection.
 	opts.SetPingTimeout(20 * time.Second)
@@ -168,6 +175,7 @@ func (c *Client) setupMQTT(ctx context.Context) (paho.Client, error) {
 	// We use our own automatic reconnection logic which is more reliable.
 	opts.SetAutoReconnect(false)
 	opts.SetConnectionLostHandler(c.opts.ReloadState.OnConnectionLost)
+	opts.SetLogger(slog.New(newPahoLogHandler(c.opts.ReloadState.PingChecked)))
 
 	return paho.NewClient(opts), err
 }
@@ -254,7 +262,12 @@ func (c *Client) onConnectionLost(err error) {
 	c.connectionLostErr = err
 	c.l.Unlock()
 
-	c.connectionLost <- nil
+	// Wakes up connectionManager, which checks the connection itself. One pending
+	// wake-up is enough, and nothing reads them once connectionManager returned.
+	select {
+	case c.connectionLost <- nil:
+	default:
+	}
 }
 
 // attemptStarted records that an attempt to connect is running.
@@ -310,9 +323,15 @@ func (c *Client) connectionManager(ctx context.Context) { //nolint:maintidx
 
 	var lastConnectionTimes []time.Time
 
+	// Only the attempts made since this time count toward a disable for too many attempts.
+	var attemptsCountedFrom time.Time
+
 	currentConnectDelay := minimalDelayBetweenConnect / 2
 	consecutiveError := 0
 	pingMissingConsecutive := 0
+	// When the current connection was established. A connection kept from before
+	// a reload is given the start of this run instead.
+	connectedAt := time.Now()
 
 mainLoop:
 	for ctx.Err() == nil {
@@ -337,13 +356,20 @@ mainLoop:
 
 			c.l.Unlock()
 		case mqtt == nil:
-			length := len(lastConnectionTimes)
+			countedTimes := lastConnectionTimes
+			for len(countedTimes) > 0 && countedTimes[0].Before(attemptsCountedFrom) {
+				countedTimes = countedTimes[1:]
+			}
 
-			if length >= 7 && time.Since(lastConnectionTimes[length-7]) < 10*time.Minute {
+			length := len(countedTimes)
+
+			if length >= 7 && time.Since(countedTimes[length-7]) < 10*time.Minute {
 				disableDuration := delay.JitterDelay(5*time.Minute, 0.25).Round(time.Second)
 
 				c.Disable(time.Now().Add(disableDuration))
 				logger.Printf("Too many attempts to connect to %s MQTT were made in the last 10 minutes. Disabling MQTT for %v", c.opts.ID, disableDuration)
+
+				attemptsCountedFrom = time.Now()
 
 				if c.opts.TooManyErrorsHandler != nil {
 					c.opts.TooManyErrorsHandler(ctx)
@@ -352,7 +378,7 @@ mainLoop:
 				continue
 			}
 
-			if length == 0 || time.Since(lastConnectionTimes[length-1]) > currentConnectDelay {
+			if length == 0 || time.Since(countedTimes[length-1]) > currentConnectDelay {
 				attemptAt := time.Now()
 				lastConnectionTimes = append(lastConnectionTimes, attemptAt)
 
@@ -432,15 +458,26 @@ mainLoop:
 
 					c.attemptFinished(attemptAt, nil, time.Time{})
 
+					connectedAt = time.Now()
+					pingMissingConsecutive = 0
+
 					logger.Printf("%s MQTT connection established", c.opts.ID)
 				}
 			}
 		case mqtt != nil && mqtt.IsConnectionOpen():
-			if c.opts.PahoLastPingCheckAt != nil && !c.opts.PahoLastPingCheckAt().IsZero() && time.Since(c.opts.PahoLastPingCheckAt()) > maxDelayWithoutPing {
+			// The keepalive goroutine of the connection runs as long as it checks the connection.
+			// Its first check comes a few seconds after the connection, and until then the last
+			// check may be one of a previous connection, so the delay starts at the connection.
+			lastPingCheckAt := c.opts.ReloadState.LastPingCheckAt()
+			if lastPingCheckAt.Before(connectedAt) {
+				lastPingCheckAt = connectedAt
+			}
+
+			if time.Since(lastPingCheckAt) > maxDelayWithoutPing {
 				pingMissingConsecutive++
 
 				if pingMissingConsecutive >= 2 {
-					logger.V(1).Println("Paho ping check seems blocked, forcing a disconnection")
+					logger.V(1).Printf("%s MQTT ping check seems blocked, forcing a disconnection", c.opts.ID)
 
 					c.l.Lock()
 
@@ -451,22 +488,31 @@ mainLoop:
 					c.mqtt = nil
 
 					c.l.Unlock()
+
+					pingMissingConsecutive = 0
 				}
 			} else {
 				pingMissingConsecutive = 0
 			}
-		}
+		default:
+			// The connection was lost. This also covers a client kept from before a
+			// reload whose connection was lost during the reload.
+			// The connection lost event of paho, when it comes, logs the loss and records its error.
+			logger.V(2).Printf("%s MQTT connection is closed", c.opts.ID)
 
-		select {
-		case <-ctx.Done():
-		case <-c.connectionLost:
 			c.l.Lock()
 
-			if c.mqtt != nil {
+			// When c.mqtt changed, Glouton closed this client itself.
+			if c.mqtt == mqtt {
 				c.mqtt.Disconnect(0)
+				c.mqtt = nil
+
+				if c.connectionLostAt.Before(connectedAt) {
+					c.connectionLostAt = time.Now()
+					c.connectionLostErr = errConnectionClosed
+				}
 			}
 
-			c.mqtt = nil
 			c.l.Unlock()
 
 			length := len(lastConnectionTimes)
@@ -494,17 +540,15 @@ mainLoop:
 					logger.V(1).Printf("Retry to connection to %s MQTT in %v", c.opts.ID, delay)
 				}
 			}
+
+			continue
+		}
+
+		select {
+		case <-ctx.Done():
+		case <-c.connectionLost:
 		case <-c.disableNotify:
 		case <-ticker.C:
-		}
-	}
-
-	// Make sure all connection lost events are read.
-	for {
-		select {
-		case <-c.connectionLost:
-		default:
-			return
 		}
 	}
 }
@@ -662,6 +706,7 @@ func (c *Client) DiagnosticArchive(_ context.Context, archive types.ArchiveWrite
 		ConnectionLostAt    time.Time
 		ConnectionLostError string
 		NextAttemptAt       time.Time
+		PahoLastPingCheckAt time.Time
 	}{
 		ConnectionOpen:      c.isConnectionOpen(),
 		PendingMessageCount: c.opts.ReloadState.PendingMessagesCount(),
@@ -676,6 +721,7 @@ func (c *Client) DiagnosticArchive(_ context.Context, archive types.ArchiveWrite
 		ConnectionLostAt:    c.connectionLostAt,
 		ConnectionLostError: errorString(c.connectionLostErr),
 		NextAttemptAt:       c.nextAttemptAt,
+		PahoLastPingCheckAt: c.opts.ReloadState.LastPingCheckAt(),
 	}
 
 	enc := json.NewEncoder(file)

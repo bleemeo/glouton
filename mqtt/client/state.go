@@ -19,6 +19,7 @@ package client
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bleemeo/glouton/logger"
@@ -37,6 +38,9 @@ type ReloadState struct {
 	// must keep its lock-free send pending until the next run consumes it).
 	stopped         chan struct{}
 	pendingMessages *fifo[types.Message]
+	// lastPingCheckAt is updated by paho's keepalive goroutine. It doesn't use rs.l,
+	// so that this goroutine never waits on a lock held while waiting on paho.
+	lastPingCheckAt atomic.Pointer[time.Time]
 }
 
 func NewReloadState() *ReloadState {
@@ -93,6 +97,19 @@ func (rs *ReloadState) PendingMessage(ctx context.Context) (m types.Message, ope
 
 func (rs *ReloadState) PendingMessagesCount() int {
 	return rs.pendingMessages.Len()
+}
+
+func (rs *ReloadState) PingChecked() {
+	now := time.Now()
+	rs.lastPingCheckAt.Store(&now)
+}
+
+func (rs *ReloadState) LastPingCheckAt() time.Time {
+	if at := rs.lastPingCheckAt.Load(); at != nil {
+		return *at
+	}
+
+	return time.Time{}
 }
 
 func (rs *ReloadState) Close() {

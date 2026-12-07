@@ -71,7 +71,6 @@ import (
 	"github.com/bleemeo/glouton/jmxtrans"
 	"github.com/bleemeo/glouton/logger"
 	"github.com/bleemeo/glouton/mqtt"
-	"github.com/bleemeo/glouton/mqtt/client"
 	"github.com/bleemeo/glouton/nrpe"
 	"github.com/bleemeo/glouton/otel/logmetrics"
 	"github.com/bleemeo/glouton/otel/logprocessing"
@@ -178,7 +177,6 @@ type agent struct {
 	reloadState            ReloadState
 	vethProvider           *veth.Provider
 	mqtt                   *mqtt.MQTT
-	pahoLogWrapper         *client.LogWrapper
 	vSphereManager         *vsphere.Manager
 	logProcessManager      *logprocessing.Manager
 	logMetricsManager      *logmetrics.Manager
@@ -286,8 +284,6 @@ func (a *agent) init(ctx context.Context, loadedConfig LoadedConfig, firstRun bo
 
 		_, _ = fmt.Fprintf(os.Stderr, "Starting Glouton at %s with PID %d\n", time.Now().Format(time.RFC3339), os.Getpid())
 	}
-
-	a.pahoLogWrapper = client.GetOrCreateWrapper()
 
 	sentry.ConfigureScope(func(scope *sentry.Scope) {
 		scope.SetContext("agent", map[string]any{
@@ -1179,7 +1175,6 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 				return !deleteAt.IsZero() && time.Since(deleteAt) < 5*time.Minute
 			},
 			IsMetricAllowed:            a.metricFilter.IsAllowedAndNotDeniedMap,
-			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
 			ConfigWarnings:             func() []error { return a.getWarnings() },
 			Inventory:                  inventorySource,
@@ -1480,11 +1475,10 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 		)
 
 		a.mqtt = mqtt.New(mqtt.Options{
-			ReloadState:         a.reloadState.MQTT(),
-			Config:              a.config.MQTT,
-			Store:               promFilteredStore,
-			FQDN:                fqdn,
-			PahoLastPingCheckAt: a.pahoLogWrapper.LastPingAt,
+			ReloadState: a.reloadState.MQTT(),
+			Config:      a.config.MQTT,
+			Store:       promFilteredStore,
+			FQDN:        fqdn,
 		})
 
 		tasks = append(tasks, taskInfo{
@@ -2602,7 +2596,6 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 		DockerInputPresent        bool
 		DockerInputID             int
 		MetricResolutionSeconds   float64
-		PahoLastPingCheckAt       time.Time
 		PathToStateDir            string
 		PersistentStateSize       int
 		CacheStateSize            int
@@ -2619,7 +2612,6 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 		DockerInputPresent:        a.dockerInputPresent,
 		DockerInputID:             a.dockerInputID,
 		MetricResolutionSeconds:   a.metricResolution.Seconds(),
-		PahoLastPingCheckAt:       a.pahoLogWrapper.LastPingAt(),
 		PathToStateDir:            a.stateDir,
 		PersistentStateSize:       persistentSize,
 		CacheStateSize:            cacheSize,

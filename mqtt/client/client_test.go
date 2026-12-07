@@ -19,6 +19,9 @@ package client
 import (
 	"context"
 	"errors"
+	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,7 +29,10 @@ import (
 	paho "github.com/eclipse/paho.mqtt.golang"
 )
 
-var errNoToken = errors.New("unable to get OAuth token")
+var (
+	errNoToken         = errors.New("unable to get OAuth token")
+	errConnectionReset = errors.New("connection reset by peer")
+)
 
 // TestConnectionStatusRecordsAttempts checks that ConnectionStatus tells when the client
 // last tried to connect, why it failed, and when it will try again, including while
@@ -118,6 +124,151 @@ func TestConnectionStatusRecordsAttempts(t *testing.T) {
 	})
 }
 
+// TestInvalidBrokerAddress checks that a broker address paho can't parse fails the
+// attempt to connect, instead of crashing the connection manager.
+func TestInvalidBrokerAddress(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		c := New(Options{
+			OptionsFunc: func(context.Context) (*paho.ClientOptions, error) {
+				opts := paho.NewClientOptions()
+				opts.AddBroker("tcp://my broker:1883")
+
+				return opts, nil
+			},
+			ReloadState: NewReloadState(),
+			ID:          "Test",
+		})
+
+		go c.connectionManager(ctx)
+
+		synctest.Wait()
+
+		if err := c.ConnectionStatus().LastAttemptErr; !errors.Is(err, errNoValidBroker) {
+			t.Errorf("LastAttemptErr = %v, want %v", err, errNoValidBroker)
+		}
+	})
+}
+
+// stuckKeepaliveState is a reload state that ignores the ping checks while stuck is
+// set, as if paho's keepalive goroutine was stuck.
+type stuckKeepaliveState struct {
+	*ReloadState
+
+	stuck atomic.Bool
+}
+
+func (s *stuckKeepaliveState) PingChecked() {
+	if !s.stuck.Load() {
+		s.ReloadState.PingChecked()
+	}
+}
+
+// TestWatchdogReconnectsOnStuckKeepalive checks that a connection whose keepalive
+// goroutine is stuck is replaced, and that the new connection is kept.
+func TestWatchdogReconnectsOnStuckKeepalive(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// How long the keepalive of the first connection runs before getting stuck.
+		stuckAfter time.Duration
+	}{
+		{name: "stuck after some checks", stuckAfter: 30 * time.Second},
+		{name: "stuck before the first check", stuckAfter: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				rs := &stuckKeepaliveState{ReloadState: NewReloadState()}
+				rs.stuck.Store(tt.stuckAfter == 0)
+
+				var connections atomic.Int32
+
+				opts := Options{
+					OptionsFunc: fakeBrokerOptions(func() net.Conn {
+						clientConn, brokerConn := net.Pipe()
+
+						// The broker takes a few seconds to accept the connection, so that the
+						// watchdog checks it before the first ping check of its keepalive.
+						go fakeBroker(brokerConn, 7*time.Second)
+
+						// Only the keepalive of the first connection gets stuck.
+						if connections.Add(1) > 1 {
+							rs.stuck.Store(false)
+						}
+
+						return clientConn
+					}),
+					ReloadState: rs,
+					ID:          "Test",
+				}
+
+				var c *Client
+
+				// start runs a new client on rs, as the agent does on each reload, and
+				// returns the function that stops it.
+				start := func() func() {
+					ctx, cancel := context.WithCancel(t.Context())
+					done := make(chan struct{})
+					c = New(opts)
+
+					go func() {
+						defer close(done)
+
+						c.Run(ctx)
+					}()
+
+					return func() {
+						cancel()
+						<-done
+					}
+				}
+
+				stop := start()
+
+				// Stop paho's goroutines even when the test fails, or the bubble never ends.
+				defer func() {
+					stop()
+					rs.Close()
+				}()
+
+				if tt.stuckAfter > 0 {
+					time.Sleep(tt.stuckAfter)
+					rs.stuck.Store(true)
+				}
+
+				time.Sleep(10 * time.Minute)
+
+				if got := connections.Load(); got != 2 {
+					t.Errorf("%d connections were made, want 2: the stuck one, then one that is kept", got)
+				}
+
+				// The connection is kept across a reload.
+				stop()
+				stop = start()
+
+				time.Sleep(10 * time.Minute)
+
+				if got := connections.Load(); got != 2 {
+					t.Errorf("%d connections were made after a reload, want still 2", got)
+				}
+
+				if !c.IsConnectionOpen() {
+					t.Error("the connection isn't open")
+				}
+			})
+		})
+	}
+}
+
 func TestRetryDelay(t *testing.T) {
 	t.Parallel()
 
@@ -156,4 +307,252 @@ func TestRetryDelay(t *testing.T) {
 			}
 		})
 	}
+}
+
+// closedPahoClient is a paho client whose connection is closed.
+type closedPahoClient struct {
+	paho.Client
+
+	disconnected atomic.Bool
+}
+
+func (c *closedPahoClient) IsConnectionOpen() bool { return false }
+
+func (c *closedPahoClient) Disconnect(uint) { c.disconnected.Store(true) }
+
+// TestClosedClientIsReplaced checks that a client whose connection is closed is
+// replaced, even when no connection lost event arrives, as for a client kept from
+// before a reload.
+func TestClosedClientIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		closedClient := &closedPahoClient{}
+
+		reloadState := NewReloadState()
+		reloadState.SetClient(closedClient)
+
+		var attempts atomic.Int32
+
+		c := New(Options{
+			OptionsFunc: func(context.Context) (*paho.ClientOptions, error) {
+				attempts.Add(1)
+
+				return nil, errNoToken
+			},
+			ReloadState: reloadState,
+			ID:          "Test",
+		})
+
+		go c.connectionManager(ctx)
+
+		synctest.Wait()
+
+		if !closedClient.disconnected.Load() {
+			t.Error("the closed client wasn't disconnected")
+		}
+
+		if attempts.Load() == 0 {
+			t.Error("no attempt to connect was made")
+		}
+
+		if status := c.ConnectionStatus(); status.ConnectionLostAt.IsZero() || !errors.Is(status.ConnectionLostErr, errConnectionClosed) {
+			t.Errorf("the loss isn't recorded: ConnectionLostAt=%v, ConnectionLostErr=%v", status.ConnectionLostAt, status.ConnectionLostErr)
+		}
+	})
+}
+
+// TestConnectionLostAfterStopDoesNotBlock checks that connection lost events
+// handled after connectionManager returned don't block: receiveEvents may take one
+// just before Run is stopped, and Run waits for receiveEvents.
+func TestConnectionLostAfterStopDoesNotBlock(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		c := New(Options{
+			OptionsFunc: func(context.Context) (*paho.ClientOptions, error) { return nil, errNoToken },
+			ReloadState: NewReloadState(),
+			ID:          "Test",
+		})
+
+		managerDone := make(chan struct{})
+
+		go func() {
+			defer close(managerDone)
+
+			c.connectionManager(ctx)
+		}()
+
+		synctest.Wait()
+		cancel()
+		<-managerDone
+
+		handled := make(chan struct{})
+
+		go func() {
+			defer close(handled)
+
+			c.onConnectionLost(errConnectionReset)
+			c.onConnectionLost(errConnectionReset)
+		}()
+
+		synctest.Wait()
+
+		select {
+		case <-handled:
+		default:
+			t.Fatal("onConnectionLost blocked after connectionManager returned")
+		}
+	})
+}
+
+// TestRunReturnsWhenConnectionLostWhileStopping checks that Run returns when a
+// connection lost event comes as it stops, whether receiveEvents handles the event
+// before or after connectionManager returned.
+func TestRunReturnsWhenConnectionLostWhileStopping(t *testing.T) {
+	t.Parallel()
+
+	// The order in which the goroutines of Run handle the event and the stop varies between runs.
+	for range 20 {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+
+			reloadState := NewReloadState()
+
+			c := New(Options{
+				OptionsFunc: func(context.Context) (*paho.ClientOptions, error) { return nil, errNoToken },
+				ReloadState: reloadState,
+				ID:          "Test",
+			})
+
+			runDone := make(chan struct{})
+
+			go func() {
+				defer close(runDone)
+
+				c.Run(ctx)
+			}()
+
+			synctest.Wait()
+
+			reloadState.OnConnectionLost(nil, errConnectionReset)
+			cancel()
+
+			synctest.Wait()
+
+			select {
+			case <-runDone:
+			default:
+				t.Fatal("Run didn't return")
+			}
+		})
+	}
+}
+
+// TestTooManyAttemptsTriesAgainAfterDisable checks that once MQTT was disabled for
+// too many attempts, the client tries to connect again before it disables MQTT again.
+func TestTooManyAttemptsTriesAgainAfterDisable(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		type disable struct {
+			at    time.Time
+			until time.Time
+		}
+
+		var (
+			l        sync.Mutex
+			attempts []time.Time
+			disables []disable
+			// How many attempts the diagnostic shows during each disable.
+			shownDuringDisables []int
+		)
+
+		var c *Client
+
+		c = New(Options{
+			OptionsFunc: func(context.Context) (*paho.ClientOptions, error) {
+				l.Lock()
+
+				attempts = append(attempts, time.Now())
+
+				l.Unlock()
+
+				return nil, errNoToken
+			},
+			// Also called after the 5th failed attempt in a row, without a disable.
+			TooManyErrorsHandler: func(context.Context) {
+				if until := c.DisabledUntil(); until.After(time.Now()) {
+					l.Lock()
+
+					disables = append(disables, disable{at: time.Now(), until: until})
+
+					l.Unlock()
+
+					go func() {
+						time.Sleep(time.Second)
+
+						c.l.Lock()
+						shown := len(c.lastConnectionTimes)
+						c.l.Unlock()
+
+						l.Lock()
+
+						shownDuringDisables = append(shownDuringDisables, shown)
+
+						l.Unlock()
+					}()
+				}
+			},
+			ReloadState: NewReloadState(),
+			ID:          "Test",
+		})
+
+		go c.connectionManager(ctx)
+
+		time.Sleep(30 * time.Minute)
+		cancel()
+		synctest.Wait()
+
+		l.Lock()
+		defer l.Unlock()
+
+		if len(disables) == 0 {
+			t.Fatal("MQTT didn't get disabled after too many attempts")
+		}
+
+		for i, d := range disables {
+			nextDisableAt := time.Now()
+			if i+1 < len(disables) {
+				nextDisableAt = disables[i+1].at
+			}
+
+			tried := false
+
+			for _, at := range attempts {
+				if !at.Before(d.until) && at.Before(nextDisableAt) {
+					tried = true
+
+					break
+				}
+			}
+
+			if !tried {
+				t.Errorf("no attempt to connect between the end of disable #%d (%v) and %v", i+1, d.until, nextDisableAt)
+			}
+		}
+
+		for i, shown := range shownDuringDisables {
+			if shown < 7 {
+				t.Errorf("the diagnostic shows %d attempts during disable #%d, want at least the 7 that caused it", shown, i+1)
+			}
+		}
+	})
 }
