@@ -20,7 +20,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/bleemeo/glouton/types"
@@ -186,7 +185,7 @@ func getNameStatus(lbls []*dto.LabelPair) (string, string) {
 	)
 
 	for _, pair := range lbls {
-		if pair.GetName() == "name" {
+		if pair.GetName() == "device_id" {
 			name = pair.GetValue()
 		}
 
@@ -205,11 +204,8 @@ func getNameModel(lbls []*dto.LabelPair) (string, string) {
 	)
 
 	for _, pair := range lbls {
-		if pair.GetName() == "name" {
-			tmp, ok := strings.CutPrefix(pair.GetValue(), "\\\\.\\")
-			if ok {
-				name = tmp
-			}
+		if pair.GetName() == "device_id" {
+			name = pair.GetValue()
 		}
 
 		if pair.GetName() == "model" {
