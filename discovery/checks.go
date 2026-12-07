@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bleemeo/glouton/check"
@@ -379,7 +380,7 @@ func (d *Discovery) createHTTPCheck(
 	}
 
 	if service.Config.HTTPPath != "" {
-		u.Path = service.Config.HTTPPath
+		setHTTPPath(u, service.Config.HTTPPath)
 	}
 
 	if service.Config.HTTPStatusCode != 0 {
@@ -404,6 +405,67 @@ func (d *Discovery) createHTTPCheck(
 	)
 
 	d.addCheck(httpCheck, service)
+}
+
+// setHTTPPath sets u's path and query from httpPath, written as a request target.
+// Bytes that can't appear as is in a request target are escaped first.
+func setHTTPPath(u *url.URL, httpPath string) {
+	target := escapeHTTPPath(httpPath)
+	if !strings.HasPrefix(target, "/") {
+		target = "/" + target
+	}
+
+	ref, err := url.ParseRequestURI(target)
+	if err != nil {
+		return
+	}
+
+	u.Path = ref.Path
+	u.RawPath = ref.RawPath
+	u.RawQuery = ref.RawQuery
+	u.ForceQuery = ref.ForceQuery
+}
+
+// escapeHTTPPath percent-encodes the bytes of httpPath that can't appear as is in a
+// request target: a space would end the request line and a '#' would start a fragment
+// the server never gets. A '%' that doesn't start an escape is encoded too, so "/100%"
+// is requested as "/100%25". The escapes already there are left as written.
+func escapeHTTPPath(httpPath string) string {
+	const hexDigits = "0123456789ABCDEF"
+
+	var b strings.Builder
+
+	for i := range len(httpPath) {
+		c := httpPath[i]
+
+		isEscape := c == '%' && i+2 < len(httpPath) && isHexDigit(httpPath[i+1]) && isHexDigit(httpPath[i+2])
+		if isEscape || (c != '%' && isRequestTargetByte(c)) {
+			b.WriteByte(c)
+
+			continue
+		}
+
+		b.WriteByte('%')
+		b.WriteByte(hexDigits[c>>4])
+		b.WriteByte(hexDigits[c&0x0f])
+	}
+
+	return b.String()
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+// isRequestTargetByte reports whether c may appear unescaped in the path or the query of
+// a request target (RFC 3986 pchar, plus '/' and '?'). '%' is handled by the caller.
+func isRequestTargetByte(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	default:
+		return strings.IndexByte("-._~!$&'()*+,;=:@/?", c) >= 0
+	}
 }
 
 func (d *Discovery) createContainerStoppedCheck(
