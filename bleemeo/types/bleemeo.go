@@ -119,9 +119,12 @@ const (
 	ConfigTypeGloutonSendRegistrationStatus = 2001
 	// ConfigTypeGloutonSendConfigStatus allows sending the Agent's config_status.
 	ConfigTypeGloutonSendConfigStatus = 2002
-	ConfigTypeAgentMetricsAllowlist   = 10000
-	ConfigTypeAgentMetricsResolution  = 11000
-	ConfigTypeSuspended               = 100000
+	// ConfigTypeGloutonSendInventory allows sending the host's software inventory. Off unless the
+	// account's config is the boolean true; the host's inventory.enable has the last word.
+	ConfigTypeGloutonSendInventory   = 2003
+	ConfigTypeAgentMetricsAllowlist  = 10000
+	ConfigTypeAgentMetricsResolution = 11000
+	ConfigTypeSuspended              = 100000
 )
 
 // Application is a group of services.
@@ -363,6 +366,31 @@ type RegistrationStatusSent struct {
 	LastAttemptAt time.Time
 	// LastAttemptFailed tells whether that attempt was refused or failed.
 	LastAttemptFailed bool
+}
+
+// InventorySent is what Glouton remembers of the inventory it sent, kept in the cache so that a
+// restart neither re-sends an unchanged document nor forgets a pause the API asked for.
+type InventorySent struct {
+	// AgentID is the agent the inventory was sent to: the cache survives registering again.
+	AgentID string
+	// AcceptedHash is the content hash of the last document the API accepted (202). The API
+	// makes it current once processed: a failure there shows as a 409 on the next heartbeat.
+	AcceptedHash string
+	// AcceptedPendingUnknown tells that document was without the pending updates, the host
+	// being unable to tell them: only then may another such document replace it.
+	AcceptedPendingUnknown bool
+	// AcceptedAt is when the API accepted that document.
+	AcceptedAt time.Time
+	// LastHeartbeatAt is when the API last confirmed AcceptedHash with a 204.
+	LastHeartbeatAt time.Time
+	// RefusedHash is the content hash of a document the API refused as invalid or too large:
+	// it is not sent again before RefusedRetryAt.
+	RefusedHash    string
+	RefusedRetryAt time.Time
+	// PausedUntil is when calls may resume after a 429 (its Retry-After), a 403 or a failure.
+	PausedUntil time.Time
+	// OptOutDone tells that the API deleted the inventory at the host's request.
+	OptOutDone bool
 }
 
 // ConfigStatusSent is what Glouton remembers of the last config status it sent, kept in the

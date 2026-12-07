@@ -1,0 +1,11 @@
+Package: bleemeo-agent
+Version: 26.01.22.150208
+Architecture: all
+
+Package: bleemeo-agent-keyring
+Version: 26.01.22.150208
+Architecture: all
+
+Package: glouton
+Version: 26.11.25.133827
+Architecture: amd64

@@ -1,0 +1,27 @@
+Core libraries or services have been updated since boot-up:
+  * add-determinism
+  * amd-gpu-firmware
+  * amd-ucode-firmware
+  * atheros-firmware
+  * brcmfmac-firmware
+  * build-reproducibility-srpm-macros
+  * cirrus-audio-firmware
+  * dbus
+  * dbus-broker
+  * intel-audio-firmware
+  * intel-gpu-firmware
+  * intel-npu-firmware
+  * kernel-core
+  * kernel-modules-core
+  * linux-firmware
+  * linux-firmware-whence
+  * mt7xxx-firmware
+  * nvidia-gpu-firmware
+  * nxpwireless-firmware
+  * qcom-wwan-firmware
+  * realtek-firmware
+  * systemd
+  * tiwilink-firmware
+
+Reboot is required to fully utilize these updates.
+More information: https://access.redhat.com/solutions/27943

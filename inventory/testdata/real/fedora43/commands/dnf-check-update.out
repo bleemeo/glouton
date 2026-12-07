@@ -1,0 +1,15 @@
+dnf5.aarch64                       5.2.18.0-7.fc43   updates
+dnf5-plugins.aarch64               5.2.18.0-7.fc43   updates
+elfutils-default-yama-scope.noarch 0.197-1.fc43      updates
+libdnf5.aarch64                    5.2.18.0-7.fc43   updates
+libdnf5-cli.aarch64                5.2.18.0-7.fc43   updates
+libmodulemd.aarch64                2.15.4-1.fc43     updates
+libsolv.aarch64                    0.7.41-1.fc43     updates
+openldap.aarch64                   2.6.16-1.fc43     updates
+sqlite-libs.aarch64                3.50.2-4.fc43     updates
+tpm2-tss.aarch64                   4.1.6-1.fc43      updates
+tpm2-tss-fapi.aarch64              4.1.6-1.fc43      updates
+tzdata.noarch                      2026f-1.fc43      updates
+vim-data.noarch                    2:9.2.1302-3.fc43 updates
+vim-minimal.aarch64                2:9.2.1302-3.fc43 updates
+zchunk-libs.aarch64                1.5.5-1.fc43      updates

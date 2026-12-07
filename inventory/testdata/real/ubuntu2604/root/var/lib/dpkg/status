@@ -1,0 +1,573 @@
+Package: apt
+Status: install ok installed
+Priority: important
+Section: admin
+Installed-Size: 4398
+Maintainer: APT Development Team <deity@lists.debian.org>
+Architecture: amd64
+Version: 3.2.1ubuntu0.1
+Replaces: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~)
+Provides: apt-transport-https (= 3.2.1ubuntu0.1)
+Depends: base-passwd (>= 3.6.1) | adduser, gpgv, libapt-pkg7.0 (>= 3.2.1ubuntu0.1), ubuntu-keyring, libc6 (>= 2.38), libgcc-s1 (>= 3.3.1), libseccomp2 (>= 2.4.2), libssl3t64 (>= 3.0.0), libstdc++6 (>= 13.1), libsystemd0
+Recommends: ca-certificates
+Suggests: apt-doc, aptitude | synaptic | wajig, dpkg-dev (>= 1.17.2), gnupg | gnupg2 | gnupg1, powermgmt-base
+Breaks: apt-transport-https (<< 1.5~alpha4~), apt-utils (<< 1.3~exp2~), aptitude (<< 0.8.10)
+Conflicts: apt-verify, libnettle8 (<< 3.9.1-2.2~)
+Conffiles:
+ /etc/apt/apt.conf.d/01-vendor-ubuntu c69ce53f5f0755e5ac4441702e820505
+ /etc/apt/apt.conf.d/01autoremove 879455db9b938ce287b23383629aedce
+ /etc/cron.daily/apt-compat 1400ab07a4a2905b04c33e3e93d42b7b
+ /etc/logrotate.d/apt 179f2ed4f85cbaca12fa3d69c2a4a1c3
+Description: commandline package manager
+ This package provides commandline tools for searching and
+ managing as well as querying information about packages
+ as a low-level access to all features of the libapt-pkg library.
+ .
+ These include:
+  * apt-get for retrieval of packages and information about them
+    from authenticated sources and for installation, upgrade and
+    removal of packages together with their dependencies
+  * apt-cache for querying available information about installed
+    as well as installable packages
+  * apt-cdrom to use removable media as a source for packages
+  * apt-config as an interface to the configuration settings
+  * apt-extracttemplates is used by debconf to prompt for configuration
+    questions before installation.
+
+Package: bash
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: shells
+Installed-Size: 2020
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: foreign
+Version: 5.3-2ubuntu1
+Depends: base-files (>= 2.1.12), debianutils (>= 5.6-0.1)
+Pre-Depends: libc6 (>= 2.38), libtinfo6 (>= 6)
+Recommends: bash-completion
+Suggests: bash-doc
+Conffiles:
+ /etc/bash.bashrc a2b7735b79750a503c4265166cab2f88
+ /etc/skel/.bash_logout 22bfb8c1dd94b5f3813a2b25da67463f
+ /etc/skel/.bashrc 1f98b8f3f3c8f8927eca945d59dcc1c6
+ /etc/skel/.profile f4e81ade7d6f9fb342541152d08e7a97
+Description: GNU Bourne Again SHell
+ Bash is an sh-compatible command language interpreter that executes
+ commands read from the standard input or from a file.  Bash also
+ incorporates useful features from the Korn and C shells (ksh and csh).
+ .
+ Bash is ultimately intended to be a conformant implementation of the
+ IEEE POSIX Shell and Tools specification (IEEE Working Group 1003.2).
+ .
+ The Programmable Completion Code, by Ian Macdonald, is now found in
+ the bash-completion package.
+Homepage: http://tiswww.case.edu/php/chet/bash/bashtop.html
+Original-Maintainer: Matthias Klose <doko@debian.org>
+
+Package: bleemeo-agent
+Status: install ok installed
+Priority: extra
+Section: misc
+Installed-Size: 10
+Maintainer: Bleemeo Packaging Team <packaging-team@bleemeo.com>
+Architecture: all
+Multi-Arch: foreign
+Version: 26.01.22.150208
+Replaces: bleemeo-agent-single, bleemeo-agent-telegraf
+Depends: glouton (>= 25.07.02.084213), bleemeo-agent-keyring
+Breaks: bleemeo-agent-single, bleemeo-agent-telegraf
+Description: Bleemeo agent
+ Bleemeo is a solution of Monitoring as a Service.
+ This package contains the agent which send metric to
+ the SaaS platform
+Homepage: https://bleemeo.com
+
+Package: bleemeo-agent-keyring
+Status: install ok installed
+Priority: extra
+Section: misc
+Installed-Size: 13
+Maintainer: Bleemeo Packaging Team <packaging-team@bleemeo.com>
+Architecture: all
+Multi-Arch: foreign
+Source: bleemeo-agent
+Version: 26.01.22.150208
+Description: GnuPG archive keys of the Bleemeo agent archive
+Homepage: https://bleemeo.com
+
+Package: containerd.io
+Status: install ok installed
+Priority: optional
+Section: devel
+Installed-Size: 85150
+Maintainer: Containerd team <help@containerd.io>
+Architecture: amd64
+Version: 2.3.5-1~ubuntu.24.04~noble
+Replaces: containerd, runc
+Provides: containerd, runc
+Depends: libc6 (>= 2.38), libseccomp2 (>= 2.5.0)
+Conflicts: containerd, runc
+Conffiles:
+ /etc/containerd/config.toml 1d862b12f2cb082816175b28ee501789
+Description: An open and reliable container runtime
+Homepage: https://containerd.io
+
+Package: coreutils
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: utils
+Installed-Size: 10
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: all
+Multi-Arch: foreign
+Source: coreutils-from (0.0.0~ubuntu25)
+Version: 9.5-1ubuntu2+0.0.0~ubuntu25
+Pre-Depends: coreutils-from-uutils | coreutils-from-gnu
+Description: coreutils meta package
+ This pulls in a provider into the essential set.
+Original-Maintainer: Julian Andres Klode <jak@debian.org>
+
+Package: docker-buildx-plugin
+Status: install ok installed
+Priority: optional
+Section: admin
+Installed-Size: 71358
+Maintainer: Docker <support@docker.com>
+Architecture: amd64
+Version: 0.37.1-1~ubuntu.24.04~noble
+Replaces: docker-ce-cli
+Enhances: docker-ce-cli
+Description: Docker Buildx plugin extends build capabilities with BuildKit.
+Homepage: https://github.com/docker/buildx
+
+Package: docker-ce
+Status: install ok installed
+Priority: optional
+Section: admin
+Installed-Size: 112440
+Maintainer: Docker <support@docker.com>
+Architecture: amd64
+Version: 5:29.8.1-1~ubuntu.24.04~noble
+Replaces: docker-ce-cli (<< 5:28.0.0)
+Depends: containerd.io (>= 2.1.5), docker-ce-cli, iptables, nftables, libc6 (>= 2.34), libsystemd0
+Pre-Depends: init-system-helpers (>= 1.54~)
+Recommends: apparmor, ca-certificates, docker-ce-rootless-extras, git, pigz, procps, xz-utils
+Suggests: cgroupfs-mount | cgroup-lite
+Conflicts: docker.io
+Conffiles:
+ /etc/default/docker 01f06689327cb8ded58332709d28670c
+ /etc/init.d/docker 4d456f2a4d37184f6ae185a400058582
+Description: Docker: the open-source application container engine
+ Docker is a product for you to build, ship and run any application as a
+ lightweight container
+ .
+ Docker containers are both hardware-agnostic and platform-agnostic. This means
+ they can run anywhere, from your laptop to the largest cloud compute instance
+ and everything in between - and they don't require you to use a particular
+ language, framework or packaging system. That makes them great building blocks
+ for deploying and scaling web apps, databases, and backend services without
+ depending on a particular stack or provider.
+Homepage: https://www.docker.com
+
+Package: docker-ce-cli
+Status: install ok installed
+Priority: optional
+Section: admin
+Installed-Size: 46455
+Maintainer: Docker <support@docker.com>
+Architecture: amd64
+Source: docker-ce
+Version: 5:29.8.1-1~ubuntu.24.04~noble
+Replaces: docker-ce (<< 5:0)
+Depends: libc6 (>= 2.34)
+Recommends: docker-buildx-plugin, docker-compose-plugin
+Suggests: docker-model-plugin
+Breaks: docker-ce (<< 5:0)
+Conflicts: docker-cli, docker.io
+Description: Docker CLI: the open-source application container engine
+ Docker is a product for you to build, ship and run any application as a
+ lightweight container
+ .
+ Docker containers are both hardware-agnostic and platform-agnostic. This means
+ they can run anywhere, from your laptop to the largest cloud compute instance
+ and everything in between - and they don't require you to use a particular
+ language, framework or packaging system. That makes them great building blocks
+ for deploying and scaling web apps, databases, and backend services without
+ depending on a particular stack or provider.
+Homepage: https://www.docker.com
+
+Package: docker-ce-rootless-extras
+Status: install ok installed
+Priority: optional
+Section: admin
+Installed-Size: 25441
+Maintainer: Docker <support@docker.com>
+Architecture: amd64
+Source: docker-ce
+Version: 5:29.8.1-1~ubuntu.24.04~noble
+Replaces: rootlesskit
+Depends: dbus-user-session, libc6 (>= 2.34)
+Breaks: rootlesskit
+Conflicts: rootlesskit
+Enhances: docker-ce
+Description: Rootless support for Docker.
+ Use dockerd-rootless.sh to run the daemon.
+ Use dockerd-rootless-setuptool.sh to setup systemd for dockerd-rootless.sh.
+Homepage: https://docs.docker.com/go/rootless/
+
+Package: docker-compose-plugin
+Status: install ok installed
+Priority: optional
+Section: admin
+Installed-Size: 31590
+Maintainer: Docker <support@docker.com>
+Architecture: amd64
+Version: 5.5.1-1~ubuntu.24.04~noble
+Recommends: docker-buildx-plugin (>= 0.17.0)
+Enhances: docker-ce-cli
+Description: Docker Compose (V2) plugin for the Docker CLI.
+ .
+ This plugin provides the 'docker compose' subcommand.
+ .
+ The binary can also be run standalone as a direct replacement for
+ Docker Compose V1 ('docker-compose').
+Homepage: https://github.com/docker/compose
+
+Package: dpkg
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: admin
+Installed-Size: 6206
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: foreign
+Version: 1.23.7ubuntu1
+Depends: tar (>= 1.28-1)
+Pre-Depends: libbz2-1.0, libc6 (>= 2.38), liblzma5 (>= 5.4.0), libmd0 (>= 0.0.0), libselinux1 (>= 3.1~), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Suggests: apt, debsig-verify
+Breaks: libapt-pkg5.0 (<< 1.7~b), lsb-base (<< 10.2019031300)
+Conffiles:
+ /etc/alternatives/README 7be88b21f7e386c8d5a8790c2461c92b
+ /etc/cron.daily/dpkg 94bb6c1363245e46256908a5d52ba4fb
+ /etc/dpkg/dpkg.cfg f4413ffb515f8f753624ae3bb365b81b
+ /etc/logrotate.d/alternatives 5fe0af6ce1505fefdc158d9e5dbf6286
+ /etc/logrotate.d/dpkg 9e25c8505966b5829785f34a548ae11f
+Description: Debian package management system
+ This package provides the low-level infrastructure for handling the
+ installation and removal of Debian software packages.
+ .
+ For Debian package development tools, install dpkg-dev.
+Homepage: https://wiki.debian.org/Teams/Dpkg
+Original-Maintainer: Dpkg Developers <debian-dpkg@lists.debian.org>
+
+Package: glouton
+Status: install ok installed
+Priority: optional
+Installed-Size: 112373
+Maintainer: Bleemeo Packaging Team <jenkins@bleemeo.com>
+Architecture: amd64
+Version: 26.11.25.133827
+Depends: init-system-helpers
+Recommends: sudo, ca-certificates, net-tools, cron, util-linux, iproute2, procps-ng
+Conffiles:
+ /etc/apt/apt.conf.d/05glouton 9518f78fc5fe2724f39214a3bb6ad6cf
+ /etc/cron.hourly/glouton e87b03c76827d1d61348b290823ae432
+ /etc/glouton/conf.d/05-system.conf 9f79065b2f5c71811cb9b36781cab9af
+ /etc/glouton/conf.d/06-distribution.conf 10e77714b1a62c3fb5a15d3403e2bfcc
+ /etc/glouton/glouton.conf ba46f16f23fb0475d2633deacf9acf08
+ /etc/sudoers.d/glouton dd94e4d9db82919e1e40937ec2d12586
+Description: Bleemeo agent
+ Bleemeo is a solution of Monitoring as a Service.
+ This package contains the agent which sends metrics to
+ the SaaS platform.
+Homepage: https://bleemeo.com
+
+Package: libc-bin
+Essential: yes
+Status: install ok installed
+Priority: required
+Section: libs
+Installed-Size: 2254
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: foreign
+Source: glibc
+Version: 2.43-2ubuntu2.7
+Depends: libc6 (>> 2.43), libc6 (<< 2.44)
+Suggests: manpages
+Conffiles:
+ /etc/bindresvport.blacklist 4c09213317e4e3dd3c71d74404e503c5
+ /etc/gai.conf 28fa76ff5a9e0566eaa1e11f1ce51f09
+ /etc/ld.so.conf 4317c6de8564b68d628c21efa96b37e4
+ /etc/ld.so.conf.d/libc.conf d4d833fd095fb7b90e1bb4a547f16de6
+Description: GNU C Library: Binaries
+ This package contains utility programs related to the GNU C Library.
+ .
+  * getconf: query system configuration variables
+  * getent: get entries from administrative databases
+  * iconv, iconvconfig: convert between character encodings
+  * ldd, ldconfig: print/configure shared library dependencies
+  * locale, localedef: show/generate locale definitions
+  * tzselect, zdump, zic: select/dump/compile time zones
+Original-Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Homepage: https://www.gnu.org/software/libc/libc.html
+Original-Vcs-Browser: https://salsa.debian.org/glibc-team/glibc
+Original-Vcs-Git: https://salsa.debian.org/glibc-team/glibc.git
+
+Package: libc6
+Status: install ok installed
+Priority: required
+Section: libs
+Installed-Size: 5799
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: same
+Source: glibc
+Version: 2.43-2ubuntu2.7
+Replaces: libc6-amd64
+Depends: libgcc-s1, libc-gconv-modules-extra (= 2.43-2ubuntu2.7)
+Recommends: libidn2-0 (>= 2.0.5~)
+Suggests: glibc-doc, debconf | debconf-2.0, locales, libnss-nis, libnss-nisplus
+Breaks: base-files (<< 13.3~), dhcpcd (<< 1:10.1.0-7~), libamdhip64-5 (<< 5.7.1-5+b1), libhiprtc-builtins5 (<< 5.7.1-5+b1), librccl1 (<< 5.4.3-3build1), libswupdate0.1 (<< 2024.12.1+dfsg-1+b3), locales (<< 2.43), locales-all (<< 2.43), lua-swupdate (<< 2024.12.1+dfsg-1+b3), nscd (<< 2.43), pd-scaf (<< 1:0.14.1+darcs20180201-6build5), postgresql-15-pllua (<< 1:2.0.12-4), postgresql-17-pllua (<< 1:2.0.12-3+b2), python3-mrgingham (<< 1.25-1), python3-onnxruntime (<< 1.20.1+dfsg-2~), sysvinit (<< 3.09-2~), sysvinit-core (<< 3.09-2~), uwsgi-plugin-pypy3 (<< 0.0.2+b1)
+Conffiles:
+ /etc/ld.so.conf.d/x86_64-linux-gnu.conf cadc57d8e0387642c3de4bb1edff3f02
+Description: GNU C Library: Shared libraries
+ Contains the standard libraries that are used by nearly all programs on
+ the system. This package includes shared versions of the standard C library
+ and the standard math library, as well as many others.
+Original-Maintainer: GNU Libc Maintainers <debian-glibc@lists.debian.org>
+Homepage: https://www.gnu.org/software/libc/libc.html
+Original-Vcs-Browser: https://salsa.debian.org/glibc-team/glibc
+Original-Vcs-Git: https://salsa.debian.org/glibc-team/glibc.git
+
+Package: libssl3t64
+Status: install ok installed
+Priority: required
+Section: libs
+Installed-Size: 7991
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: same
+Source: openssl
+Version: 3.5.5-1ubuntu3.7
+Replaces: libssl3
+Provides: libssl3 (= 3.5.5-1ubuntu3.7)
+Depends: libc6 (>= 2.38), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4), openssl-provider-legacy
+Breaks: libssl3 (<< 3.5.5-1ubuntu3.7), openssh-client (<< 1:9.4p1), openssh-server (<< 1:9.4p1), python3-m2crypto (<< 0.38.0-4)
+Description: Secure Sockets Layer toolkit - shared libraries
+ This package is part of the OpenSSL project's implementation of the SSL
+ and TLS cryptographic protocols for secure communication over the
+ Internet.
+ .
+ It provides the libssl and libcrypto shared libraries.
+Homepage: https://openssl-library.org
+Original-Maintainer: Debian OpenSSL Team <pkg-openssl-devel@alioth-lists.debian.net>
+
+Package: libsystemd0
+Status: install ok installed
+Priority: required
+Section: libs
+Installed-Size: 1209
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: same
+Source: systemd
+Version: 259.9-0ubuntu0.1
+Depends: libc6 (>= 2.39)
+Recommends: libzstd1
+Suggests: libgcrypt20, liblz4-1, liblzma5
+Description: systemd utility library
+ This library provides APIs to interface with various system components such as
+ the system journal, the system service manager, D-Bus and more.
+Homepage: https://systemd.io
+Original-Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+
+Package: linux-base
+Status: install ok installed
+Priority: optional
+Section: kernel
+Installed-Size: 154
+Maintainer: Ubuntu Kernel Team <kernel-team@lists.ubuntu.com>
+Architecture: all
+Multi-Arch: foreign
+Version: 4.15ubuntu5
+Replaces: apport (<< 2.30.0-0ubuntu5~), kernel-common (<= 13.018+nmu1)
+Depends: debconf (>= 0.5) | debconf-2.0
+Breaks: apport (<< 2.30.0-0ubuntu5~), kernel-common (<= 13.018+nmu1), linux-perf (<< 5.16.2-1~exp1)
+Conffiles:
+ /etc/kernel/postinst.d/xx-update-initrd-links b41c8cb1275704cf344e3e87c84633b2
+Description: Linux image base package
+ This package contains files and support scripts for all Linux
+ images.
+Original-Maintainer: Debian Kernel Team <debian-kernel@lists.debian.org>
+
+Package: linux-image-7.0.0-28-generic
+Status: install ok installed
+Priority: optional
+Section: kernel
+Installed-Size: 16912
+Maintainer: Canonical Kernel Team <kernel-team@lists.ubuntu.com>
+Architecture: amd64
+Source: linux-signed
+Version: 7.0.0-28.28
+Provides: fuse-module, ivtv-modules, kvm-api-4, linux-image, redhat-cluster-modules, virtualbox-guest-modules
+Depends: kmod, linux-base (>= 4.5ubuntu1~16.04.1), linux-modules-7.0.0-28-generic
+Recommends: grub-pc | grub-efi-amd64 | grub-efi-ia32 | grub | lilo, dracut | linux-initramfs-tool
+Suggests: bpftool, linux-perf, linux-tools, linux-headers-7.0.0-28-generic
+Conflicts: linux-image-unsigned-7.0.0-28-generic
+Description: Signed kernel image generic
+ A kernel image for generic.  This version of it is signed with
+ Canonical's signing key.
+Built-Using: linux (= 7.0.0-28.28)
+
+Package: linux-image-7.0.0-43-generic
+Status: deinstall ok config-files
+Priority: optional
+Section: kernel
+Installed-Size: 16964
+Maintainer: Canonical Kernel Team <kernel-team@lists.ubuntu.com>
+Architecture: amd64
+Source: linux-signed
+Version: 7.0.0-43.43
+Config-Version: 7.0.0-43.43
+Provides: fuse-module, ivtv-modules, kvm-api-4, linux-image, redhat-cluster-modules, virtualbox-guest-modules
+Depends: kmod, linux-base (>= 4.5ubuntu1~16.04.1), linux-modules-7.0.0-43-generic
+Recommends: grub-pc | grub-efi-amd64 | grub-efi-ia32 | grub | lilo, dracut | linux-initramfs-tool
+Suggests: bpftool, linux-perf, linux-tools, linux-headers-7.0.0-43-generic
+Conflicts: linux-image-unsigned-7.0.0-43-generic
+Description: Signed kernel image generic
+ A kernel image for generic.  This version of it is signed with
+ Canonical's signing key.
+Built-Using: linux (= 7.0.0-43.43)
+
+Package: linux-image-7.0.0-44-generic
+Status: install ok installed
+Priority: optional
+Section: kernel
+Installed-Size: 16972
+Maintainer: Canonical Kernel Team <kernel-team@lists.ubuntu.com>
+Architecture: amd64
+Source: linux-signed
+Version: 7.0.0-44.44
+Provides: fuse-module, ivtv-modules, kvm-api-4, linux-image, redhat-cluster-modules, virtualbox-guest-modules
+Depends: kmod, linux-base (>= 4.5ubuntu1~16.04.1), linux-modules-7.0.0-44-generic
+Recommends: grub-pc | grub-efi-amd64 | grub-efi-ia32 | grub | lilo, dracut | linux-initramfs-tool
+Suggests: bpftool, linux-perf, linux-tools, linux-headers-7.0.0-44-generic
+Conflicts: linux-image-unsigned-7.0.0-44-generic
+Description: Signed kernel image generic
+ A kernel image for generic.  This version of it is signed with
+ Canonical's signing key.
+Built-Using: linux (= 7.0.0-44.44)
+
+Package: linux-image-generic
+Status: install ok installed
+Priority: optional
+Section: kernel
+Installed-Size: 13
+Maintainer: Ubuntu Kernel Team <kernel-team@lists.ubuntu.com>
+Architecture: amd64
+Source: linux-meta
+Version: 7.0.0-44.44
+Provides: ivsc-modules (= 0~git202311021215.73a044d9), virtualbox-guest-modules (= 7.0.0-44), wireguard-modules (= 1.0.0)
+Depends: linux-image-7.0.0-44-generic, linux-modules-7.0.0-44-generic, linux-main-modules-zfs-7.0.0-44-generic, linux-main-modules-v4l2loopback-7.0.0-44-generic, linux-firmware, intel-microcode, amd64-microcode
+Recommends: thermald
+Conflicts: linux-image-fb-generic
+Description: Generic Linux kernel image
+ This package will always depend on the latest generic kernel image
+ available.
+
+Package: openssl
+Status: install ok installed
+Priority: optional
+Section: utils
+Installed-Size: 2523
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: foreign
+Version: 3.5.5-1ubuntu3.7
+Depends: libc6 (>= 2.38), libssl3t64 (>= 3.5.0)
+Suggests: ca-certificates
+Conffiles:
+ /etc/ssl/openssl.cnf fdfc5ee0359038bcd843534a89ef4420
+Description: Secure Sockets Layer toolkit - cryptographic utility
+ This package is part of the OpenSSL project's implementation of the SSL
+ and TLS cryptographic protocols for secure communication over the
+ Internet.
+ .
+ It contains the general-purpose command line binary /usr/bin/openssl,
+ useful for cryptographic operations such as:
+  * creating RSA, DH, and DSA key parameters;
+  * creating X.509 certificates, CSRs, and CRLs;
+  * calculating message digests;
+  * encrypting and decrypting with ciphers;
+  * testing SSL/TLS clients and servers;
+  * handling S/MIME signed or encrypted mail.
+Homepage: https://openssl-library.org
+Original-Maintainer: Debian OpenSSL Team <pkg-openssl-devel@alioth-lists.debian.net>
+
+Package: systemd
+Status: install ok installed
+Priority: important
+Section: admin
+Installed-Size: 11020
+Maintainer: Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>
+Architecture: amd64
+Multi-Arch: foreign
+Version: 259.9-0ubuntu0.1
+Provides: systemd-sysusers (= 259.9-0ubuntu0.1), systemd-tmpfiles (= 259.9-0ubuntu0.1)
+Depends: libc6 (>= 2.41), libssl3t64 (>= 3.4.0), libsystemd0 (= 259.9-0ubuntu0.1), mount
+Pre-Depends: libc6 (>= 2.38), libsystemd-shared (= 259.9-0ubuntu0.1)
+Recommends: default-dbus-system-bus | dbus-system-bus, linux-sysctl-defaults, login, systemd-timesyncd | time-daemon, systemd-resolved, systemd-cryptsetup
+Suggests: systemd-container, systemd-homed, systemd-userdbd, systemd-boot, systemd-repart, libtss2-tcti-device0, polkitd
+Breaks: dracut-core (<< 102-2~), less (<< 563), sicherboot (<< 0.1.6)
+Conflicts: consolekit, elogind, libpam-ck-connector, opensysusers (<< 0.7.3-4.1~), systemctl, systemd-shim
+Conffiles:
+ /etc/security/limits.d/10-coredump-debian.conf bb509d1c69a68c82ecdcd22c9b1c7d04
+ /etc/systemd/journald.conf 673eb29b59f9220bcdd5c910f429d4a2
+ /etc/systemd/logind.conf 14a7d5699ae49cd759760591ea0f30b4
+ /etc/systemd/networkd.conf 411f9e2e4341d7b9426fe02a8c153f4d
+ /etc/systemd/pstore.conf 8086c035fbf3bde72f2339a6ee50d2a4
+ /etc/systemd/sleep.conf 894f85ddfb666958fad7b7217b7f48c2
+ /etc/systemd/system.conf 66e464f87088edcd1010a12b1386960b
+ /etc/systemd/user.conf c9dbd620bd7a24ffaca9f91cd7c85341
+Description: system and service manager
+ systemd is a system and service manager for Linux. It provides aggressive
+ parallelization capabilities, uses socket and D-Bus activation for starting
+ services, offers on-demand starting of daemons, keeps track of processes using
+ Linux control groups, maintains mount and automount points and implements an
+ elaborate transactional dependency-based service control logic.
+ .
+ Installing the systemd package will not switch your init system unless you
+ boot with init=/lib/systemd/systemd or install systemd-sysv in addition.
+Homepage: https://systemd.io
+Original-Maintainer: Debian systemd Maintainers <pkg-systemd-maintainers@lists.alioth.debian.org>
+
+Package: update-notifier-common
+Status: install ok installed
+Priority: optional
+Section: gnome
+Installed-Size: 1581
+Maintainer: Michael Vogt <michael.vogt@ubuntu.com>
+Architecture: all
+Source: update-notifier
+Version: 3.207.2
+Replaces: update-notifier (<< 0.75.1)
+Depends: lsb-release, patch, python3-apt, python3-dbus, python3-debconf | debconf (<< 1.5.64~), python3-debian, python3-distro-info, python3:any, update-manager-core (>= 1:17.04.2)
+Pre-Depends: apt (>= 1.1~), dpkg (>= 1.15.7.2)
+Recommends: libpam-modules (>= 1.0.1-9ubuntu3)
+Conffiles:
+ /etc/apt/apt.conf.d/10periodic 03ddb526e156071de0667748b6ac1d33
+ /etc/apt/apt.conf.d/15update-stamp b9de0ac9e2c9854b1bb213e362dc4e41
+ /etc/apt/apt.conf.d/20archive 9e28a07261e6ad5ede22d5286291ca23
+ /etc/apt/apt.conf.d/99update-notifier 8c8636b1123964162e9a1127f237ba7b
+ /etc/update-motd.d/90-updates-available eaddabe4cbd443e9da6b14452b0a8fe5
+ /etc/update-motd.d/95-hwe-eol 0205f1a3306acc0b76f0b0a0fb6462c3
+ /etc/update-motd.d/98-fsck-at-reboot 16003ee8c8c80a565a98a7696cee04c0
+ /etc/update-motd.d/98-reboot-required 1c4d534d0abd44d566899e47c4f22786
+Description: Files shared between update-notifier and other packages
+ Apt setup files and reboot notification scripts shared between
+ update-notifier and other packages, notably for server use cases.

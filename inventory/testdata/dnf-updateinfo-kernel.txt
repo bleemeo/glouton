@@ -1,0 +1,2 @@
+RLSA-2026:2001 Moderate/Sec.   kernel-core-5.14.0-570.22.1.el9_6.x86_64
+RLSA-2026:2002 Important/Sec.  kernel-core-5.14.0-611.5.1.el9_7.x86_64

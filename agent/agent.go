@@ -67,6 +67,7 @@ import (
 	"github.com/bleemeo/glouton/inputs/statsd"
 	"github.com/bleemeo/glouton/inputs/temp"
 	"github.com/bleemeo/glouton/inputs/vsphere"
+	"github.com/bleemeo/glouton/inventory"
 	"github.com/bleemeo/glouton/jmxtrans"
 	"github.com/bleemeo/glouton/logger"
 	"github.com/bleemeo/glouton/mqtt"
@@ -181,6 +182,7 @@ type agent struct {
 	vSphereManager         *vsphere.Manager
 	logProcessManager      *logprocessing.Manager
 	logMetricsManager      *logmetrics.Manager
+	inventoryManager       *inventory.Manager
 	receiverManager        *logsource.ReceiverManager
 
 	triggerHandler            *debouncer.Debouncer
@@ -1136,6 +1138,11 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	}
 
 	if a.config.Bleemeo.Enable {
+		inventorySource := a.setupInventory()
+		if a.inventoryManager != nil {
+			tasks = append(tasks, taskInfo{a.inventoryManager.Run, "Software inventory"})
+		}
+
 		scaperName := a.config.Blackbox.ScraperName
 		if scaperName == "" {
 			scaperName = fmt.Sprintf("%s:%d", fqdn, a.config.Web.Listener.Port)
@@ -1175,6 +1182,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
 			ConfigWarnings:             func() []error { return a.getWarnings() },
+			Inventory:                  inventorySource,
 		})
 		if err != nil {
 			logger.Printf("unable to start Bleemeo SAAS connector: %v", err)
@@ -1633,6 +1641,11 @@ func (a *agent) handleSighup(ctx context.Context, sighupChan chan os.Signal) {
 
 			if connector != nil {
 				connector.UpdateMonitors()
+			}
+
+			// The package manager's hook sends the SIGHUP after each transaction.
+			if a.inventoryManager != nil {
+				a.inventoryManager.Invalidate()
 			}
 
 			l.Lock()
@@ -2526,6 +2539,10 @@ func (a *agent) writeDiagnosticArchive(ctx context.Context, archive types.Archiv
 
 	if a.logMetricsManager != nil {
 		modules = append(modules, a.logMetricsManager.DiagnosticArchive)
+	}
+
+	if a.inventoryManager != nil {
+		modules = append(modules, a.inventoryManager.DiagnosticArchive)
 	}
 
 	modules = append(modules, a.logDiagnosticArchive)

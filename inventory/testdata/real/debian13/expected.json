@@ -1,0 +1,1100 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-11-28T06:00:00Z",
+  "content_hash": "sha256:f2c7fad2a331b6169b0e83d3189edf5d6693d222b5595724f31fc4c57f02a419",
+  "collector": {
+    "glouton_version": "test",
+    "in_container": false,
+    "errors": []
+  },
+  "os": {
+    "id": "debian",
+    "version_id": "13",
+    "version_codename": "trixie",
+    "pretty_name": "Debian GNU/Linux 13 (trixie)",
+    "arch": "amd64"
+  },
+  "kernel": {
+    "running": "6.12.118+deb13-cloud-amd64",
+    "installed": [
+      "6.12.118+deb13-cloud-amd64"
+    ],
+    "running_is_latest": true
+  },
+  "reboot": {
+    "required": false,
+    "since": null,
+    "source": "kernel-comparison"
+  },
+  "package_manager": {
+    "family": "deb",
+    "version_format": "dpkg",
+    "metadata_refreshed_at": "2026-11-28T06:00:00Z"
+  },
+  "packages": [
+    {
+      "name": "apt",
+      "version": "3.0.4",
+      "arch": "amd64",
+      "source_name": "apt",
+      "source_version": "3.0.4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "base-files",
+      "version": "13.8+deb13u7",
+      "arch": "amd64",
+      "source_name": "base-files",
+      "source_version": "13.8+deb13u7",
+      "origin": "distribution",
+      "pending_version": "13.8+deb13u8",
+      "pending_origin": "updates",
+      "auto_installed": true
+    },
+    {
+      "name": "base-passwd",
+      "version": "3.6.7",
+      "arch": "amd64",
+      "source_name": "base-passwd",
+      "source_version": "3.6.7",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "bash",
+      "version": "5.2.37-2+b10",
+      "arch": "amd64",
+      "source_name": "bash",
+      "source_version": "5.2.37-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "binutils",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "binutils-common",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "binutils-x86-64-linux-gnu",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "bsdutils",
+      "version": "1:2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8-6",
+      "arch": "amd64",
+      "source_name": "bzip2",
+      "source_version": "1.0.8-6",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "coreutils",
+      "version": "9.7-3",
+      "arch": "amd64",
+      "source_name": "coreutils",
+      "source_version": "9.7-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "cpio",
+      "version": "2.15+dfsg-2",
+      "arch": "amd64",
+      "source_name": "cpio",
+      "source_version": "2.15+dfsg-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "dash",
+      "version": "0.5.12-12",
+      "arch": "amd64",
+      "source_name": "dash",
+      "source_version": "0.5.12-12",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "debconf",
+      "version": "1.5.91",
+      "arch": "all",
+      "source_name": "debconf",
+      "source_version": "1.5.91",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "debian-archive-keyring",
+      "version": "2025.1",
+      "arch": "all",
+      "source_name": "debian-archive-keyring",
+      "source_version": "2025.1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "debianutils",
+      "version": "5.23.2",
+      "arch": "amd64",
+      "source_name": "debianutils",
+      "source_version": "5.23.2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "diffutils",
+      "version": "1:3.10-4",
+      "arch": "amd64",
+      "source_name": "diffutils",
+      "source_version": "1:3.10-4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "dpkg",
+      "version": "1.22.22",
+      "arch": "amd64",
+      "source_name": "dpkg",
+      "source_version": "1.22.22",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "dpkg-dev",
+      "version": "1.22.22",
+      "arch": "all",
+      "source_name": "dpkg",
+      "source_version": "1.22.22",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "dracut-install",
+      "version": "106-6",
+      "arch": "amd64",
+      "source_name": "dracut",
+      "source_version": "106-6",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "findutils",
+      "version": "4.10.0-3",
+      "arch": "amd64",
+      "source_name": "findutils",
+      "source_version": "4.10.0-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "gcc-14-base",
+      "version": "14.2.0-19",
+      "arch": "amd64",
+      "source_name": "gcc-14",
+      "source_version": "14.2.0-19",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "grep",
+      "version": "3.11-4",
+      "arch": "amd64",
+      "source_name": "grep",
+      "source_version": "3.11-4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "gzip",
+      "version": "1.13-1+deb13u1",
+      "arch": "amd64",
+      "source_name": "gzip",
+      "source_version": "1.13-1+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "hostname",
+      "version": "3.25",
+      "arch": "amd64",
+      "source_name": "hostname",
+      "source_version": "3.25",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "init-system-helpers",
+      "version": "1.69~deb13u1",
+      "arch": "all",
+      "source_name": "init-system-helpers",
+      "source_version": "1.69~deb13u1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "initramfs-tools",
+      "version": "0.148.4",
+      "arch": "all",
+      "source_name": "initramfs-tools",
+      "source_version": "0.148.4",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "initramfs-tools-bin",
+      "version": "0.148.4",
+      "arch": "amd64",
+      "source_name": "initramfs-tools",
+      "source_version": "0.148.4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "initramfs-tools-core",
+      "version": "0.148.4",
+      "arch": "all",
+      "source_name": "initramfs-tools",
+      "source_version": "0.148.4",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "klibc-utils",
+      "version": "2.0.14-1",
+      "arch": "amd64",
+      "source_name": "klibc",
+      "source_version": "2.0.14-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "kmod",
+      "version": "34.2-2",
+      "arch": "amd64",
+      "source_name": "kmod",
+      "source_version": "34.2-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libacl1",
+      "version": "2.3.2-2+b1",
+      "arch": "amd64",
+      "source_name": "acl",
+      "source_version": "2.3.2-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libapparmor1",
+      "version": "4.1.0-1",
+      "arch": "amd64",
+      "source_name": "apparmor",
+      "source_version": "4.1.0-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libapt-pkg7.0",
+      "version": "3.0.4",
+      "arch": "amd64",
+      "source_name": "apt",
+      "source_version": "3.0.4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libattr1",
+      "version": "1:2.5.2-3",
+      "arch": "amd64",
+      "source_name": "attr",
+      "source_version": "1:2.5.2-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libaudit-common",
+      "version": "1:4.0.2-2+deb13u1",
+      "arch": "all",
+      "source_name": "audit",
+      "source_version": "1:4.0.2-2+deb13u1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "libaudit1",
+      "version": "1:4.0.2-2+deb13u1",
+      "arch": "amd64",
+      "source_name": "audit",
+      "source_version": "1:4.0.2-2+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libbinutils",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libblkid1",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libbsd0",
+      "version": "0.12.2-2",
+      "arch": "amd64",
+      "source_name": "libbsd",
+      "source_version": "0.12.2-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libbz2-1.0",
+      "version": "1.0.8-6",
+      "arch": "amd64",
+      "source_name": "bzip2",
+      "source_version": "1.0.8-6",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libc-bin",
+      "version": "2.41-12+deb13u4",
+      "arch": "amd64",
+      "source_name": "glibc",
+      "source_version": "2.41-12+deb13u4",
+      "origin": "distribution",
+      "pending_version": "2.41-12+deb13u5",
+      "pending_origin": "updates",
+      "auto_installed": true
+    },
+    {
+      "name": "libc6",
+      "version": "2.41-12+deb13u4",
+      "arch": "amd64",
+      "source_name": "glibc",
+      "source_version": "2.41-12+deb13u4",
+      "origin": "distribution",
+      "pending_version": "2.41-12+deb13u5",
+      "pending_origin": "updates",
+      "auto_installed": true
+    },
+    {
+      "name": "libcap-ng0",
+      "version": "0.8.5-4+b1",
+      "arch": "amd64",
+      "source_name": "libcap-ng",
+      "source_version": "0.8.5-4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libcap2",
+      "version": "1:2.75-10+deb13u1+b3",
+      "arch": "amd64",
+      "source_name": "libcap2",
+      "source_version": "1:2.75-10+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libcrypt1",
+      "version": "1:4.4.38-1",
+      "arch": "amd64",
+      "source_name": "libxcrypt",
+      "source_version": "1:4.4.38-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libctf-nobfd0",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libctf0",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libdb5.3t64",
+      "version": "5.3.28+dfsg2-9",
+      "arch": "amd64",
+      "source_name": "db5.3",
+      "source_version": "5.3.28+dfsg2-9",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libdebconfclient0",
+      "version": "0.280",
+      "arch": "amd64",
+      "source_name": "cdebconf",
+      "source_version": "0.280",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libdpkg-perl",
+      "version": "1.22.22",
+      "arch": "all",
+      "source_name": "dpkg",
+      "source_version": "1.22.22",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "libgcc-s1",
+      "version": "14.2.0-19",
+      "arch": "amd64",
+      "source_name": "gcc-14",
+      "source_version": "14.2.0-19",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libgdbm-compat4t64",
+      "version": "1.24-2",
+      "arch": "amd64",
+      "source_name": "gdbm",
+      "source_version": "1.24-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libgdbm6t64",
+      "version": "1.24-2",
+      "arch": "amd64",
+      "source_name": "gdbm",
+      "source_version": "1.24-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libgmp10",
+      "version": "2:6.3.0+dfsg-3",
+      "arch": "amd64",
+      "source_name": "gmp",
+      "source_version": "2:6.3.0+dfsg-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libgprofng0",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libhogweed6t64",
+      "version": "3.10.1-1",
+      "arch": "amd64",
+      "source_name": "nettle",
+      "source_version": "3.10.1-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libjansson4",
+      "version": "2.14-2+b3",
+      "arch": "amd64",
+      "source_name": "jansson",
+      "source_version": "2.14-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libklibc",
+      "version": "2.0.14-1",
+      "arch": "amd64",
+      "source_name": "klibc",
+      "source_version": "2.0.14-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libkmod2",
+      "version": "34.2-2",
+      "arch": "amd64",
+      "source_name": "kmod",
+      "source_version": "34.2-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "liblastlog2-2",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "liblz4-1",
+      "version": "1.10.0-4",
+      "arch": "amd64",
+      "source_name": "lz4",
+      "source_version": "1.10.0-4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "liblzma5",
+      "version": "5.8.1-1+deb13u2",
+      "arch": "amd64",
+      "source_name": "xz-utils",
+      "source_version": "5.8.1-1+deb13u2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libmd0",
+      "version": "1.1.0-2+b1",
+      "arch": "amd64",
+      "source_name": "libmd",
+      "source_version": "1.1.0-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libmount1",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libnettle8t64",
+      "version": "3.10.1-1",
+      "arch": "amd64",
+      "source_name": "nettle",
+      "source_version": "3.10.1-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libpam-modules",
+      "version": "1.7.0-5",
+      "arch": "amd64",
+      "source_name": "pam",
+      "source_version": "1.7.0-5",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libpam-modules-bin",
+      "version": "1.7.0-5",
+      "arch": "amd64",
+      "source_name": "pam",
+      "source_version": "1.7.0-5",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libpam-runtime",
+      "version": "1.7.0-5",
+      "arch": "all",
+      "source_name": "pam",
+      "source_version": "1.7.0-5",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "libpam0g",
+      "version": "1.7.0-5",
+      "arch": "amd64",
+      "source_name": "pam",
+      "source_version": "1.7.0-5",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libpcre2-8-0",
+      "version": "10.46-1~deb13u3",
+      "arch": "amd64",
+      "source_name": "pcre2",
+      "source_version": "10.46-1~deb13u3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libperl5.40",
+      "version": "5.40.1-6+deb13u1",
+      "arch": "amd64",
+      "source_name": "perl",
+      "source_version": "5.40.1-6+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libseccomp2",
+      "version": "2.6.0-2",
+      "arch": "amd64",
+      "source_name": "libseccomp",
+      "source_version": "2.6.0-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libselinux1",
+      "version": "3.8.1-1",
+      "arch": "amd64",
+      "source_name": "libselinux",
+      "source_version": "3.8.1-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsemanage-common",
+      "version": "3.8.1-1",
+      "arch": "all",
+      "source_name": "libsemanage",
+      "source_version": "3.8.1-1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "libsemanage2",
+      "version": "3.8.1-1",
+      "arch": "amd64",
+      "source_name": "libsemanage",
+      "source_version": "3.8.1-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsepol2",
+      "version": "3.8.1-1",
+      "arch": "amd64",
+      "source_name": "libsepol",
+      "source_version": "3.8.1-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsframe1",
+      "version": "2.44-3",
+      "arch": "amd64",
+      "source_name": "binutils",
+      "source_version": "2.44-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsmartcols1",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsqlite3-0",
+      "version": "3.46.1-7+deb13u2",
+      "arch": "amd64",
+      "source_name": "sqlite3",
+      "source_version": "3.46.1-7+deb13u2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libssl3t64",
+      "version": "3.5.7-1~deb13u3",
+      "arch": "amd64",
+      "source_name": "openssl",
+      "source_version": "3.5.7-1~deb13u3",
+      "origin": "distribution",
+      "pending_version": "3.5.9-1~deb13u1",
+      "pending_origin": "updates",
+      "auto_installed": true
+    },
+    {
+      "name": "libstdc++6",
+      "version": "14.2.0-19",
+      "arch": "amd64",
+      "source_name": "gcc-14",
+      "source_version": "14.2.0-19",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsystemd-shared",
+      "version": "257.13-1~deb13u1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "257.13-1~deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsystemd0",
+      "version": "257.13-1~deb13u1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "257.13-1~deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libtinfo6",
+      "version": "6.5+20250216-2",
+      "arch": "amd64",
+      "source_name": "ncurses",
+      "source_version": "6.5+20250216-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libudev1",
+      "version": "257.13-1~deb13u1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "257.13-1~deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libuuid1",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libxxhash0",
+      "version": "0.8.3-2",
+      "arch": "amd64",
+      "source_name": "xxhash",
+      "source_version": "0.8.3-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libzstd1",
+      "version": "1.5.7+dfsg-1",
+      "arch": "amd64",
+      "source_name": "libzstd",
+      "source_version": "1.5.7+dfsg-1",
+      "origin": "distribution",
+      "pending_version": "1.5.7+dfsg-1+deb13u1",
+      "pending_origin": "security",
+      "auto_installed": true
+    },
+    {
+      "name": "linux-base",
+      "version": "4.12.1",
+      "arch": "all",
+      "source_name": "linux-base",
+      "source_version": "4.12.1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "linux-image-6.12.118+deb13-cloud-amd64",
+      "version": "6.12.118-1",
+      "arch": "amd64",
+      "source_name": "linux-signed-amd64",
+      "source_version": "6.12.118+1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "linux-image-cloud-amd64",
+      "version": "6.12.118-1",
+      "arch": "amd64",
+      "source_name": "linux-signed-amd64",
+      "source_version": "6.12.118+1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "local-tool",
+      "version": "1.0-1",
+      "arch": "all",
+      "source_name": "local-tool",
+      "source_version": "1.0-1",
+      "origin": "local",
+      "obsolete": true,
+      "auto_installed": false
+    },
+    {
+      "name": "login",
+      "version": "1:4.16.0-2+really2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "login.defs",
+      "version": "1:4.17.4-2",
+      "arch": "all",
+      "source_name": "shadow",
+      "source_version": "1:4.17.4-2",
+      "origin": "distribution",
+      "pending_version": "1:4.17.4-2+deb13u1",
+      "pending_origin": "security",
+      "auto_installed": false
+    },
+    {
+      "name": "logsave",
+      "version": "1.47.2-3+b12",
+      "arch": "amd64",
+      "source_name": "e2fsprogs",
+      "source_version": "1.47.2-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "make",
+      "version": "4.4.1-2",
+      "arch": "amd64",
+      "source_name": "make-dfsg",
+      "source_version": "4.4.1-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "mawk",
+      "version": "1.3.4.20250131-1",
+      "arch": "amd64",
+      "source_name": "mawk",
+      "source_version": "1.3.4.20250131-1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "mount",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "ncurses-base",
+      "version": "6.5+20250216-2",
+      "arch": "all",
+      "source_name": "ncurses",
+      "source_version": "6.5+20250216-2",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "ncurses-bin",
+      "version": "6.5+20250216-2",
+      "arch": "amd64",
+      "source_name": "ncurses",
+      "source_version": "6.5+20250216-2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "openssl-provider-legacy",
+      "version": "3.5.7-1~deb13u3",
+      "arch": "amd64",
+      "source_name": "openssl",
+      "source_version": "3.5.7-1~deb13u3",
+      "origin": "distribution",
+      "pending_version": "3.5.9-1~deb13u1",
+      "pending_origin": "updates",
+      "auto_installed": true
+    },
+    {
+      "name": "passwd",
+      "version": "1:4.17.4-2",
+      "arch": "amd64",
+      "source_name": "shadow",
+      "source_version": "1:4.17.4-2",
+      "origin": "distribution",
+      "pending_version": "1:4.17.4-2+deb13u1",
+      "pending_origin": "security",
+      "auto_installed": true
+    },
+    {
+      "name": "patch",
+      "version": "2.8-2+deb13u1",
+      "arch": "amd64",
+      "source_name": "patch",
+      "source_version": "2.8-2+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "perl",
+      "version": "5.40.1-6+deb13u1",
+      "arch": "amd64",
+      "source_name": "perl",
+      "source_version": "5.40.1-6+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "perl-base",
+      "version": "5.40.1-6+deb13u1",
+      "arch": "amd64",
+      "source_name": "perl",
+      "source_version": "5.40.1-6+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "perl-modules-5.40",
+      "version": "5.40.1-6+deb13u1",
+      "arch": "all",
+      "source_name": "perl",
+      "source_version": "5.40.1-6+deb13u1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "sed",
+      "version": "4.9-2+deb13u1",
+      "arch": "amd64",
+      "source_name": "sed",
+      "source_version": "4.9-2+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "sqv",
+      "version": "1.3.0-3+b2",
+      "arch": "amd64",
+      "source_name": "rust-sequoia-sqv",
+      "source_version": "1.3.0-3",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "systemd",
+      "version": "257.13-1~deb13u1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "257.13-1~deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "sysvinit-utils",
+      "version": "3.14-4",
+      "arch": "amd64",
+      "source_name": "sysvinit",
+      "source_version": "3.14-4",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "tar",
+      "version": "1.35+dfsg-3.1",
+      "arch": "amd64",
+      "source_name": "tar",
+      "source_version": "1.35+dfsg-3.1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "tzdata",
+      "version": "2026f-0+deb13u1",
+      "arch": "all",
+      "source_name": "tzdata",
+      "source_version": "2026f-0+deb13u1",
+      "origin": "distribution",
+      "held": true,
+      "auto_installed": false
+    },
+    {
+      "name": "udev",
+      "version": "257.13-1~deb13u1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "257.13-1~deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "util-linux",
+      "version": "2.41.5-0+deb13u1",
+      "arch": "amd64",
+      "source_name": "util-linux",
+      "source_version": "2.41.5-0+deb13u1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "xz-utils",
+      "version": "5.8.1-1+deb13u2",
+      "arch": "amd64",
+      "source_name": "xz-utils",
+      "source_version": "5.8.1-1+deb13u2",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "zlib1g",
+      "version": "1:1.3.dfsg+really1.3.1-1+b1",
+      "arch": "amd64",
+      "source_name": "zlib",
+      "source_version": "1:1.3.dfsg+really1.3.1-1",
+      "origin": "distribution",
+      "pending_version": "1:1.3.dfsg+really1.3.1-1+deb13u1",
+      "pending_origin": "security",
+      "auto_installed": true
+    }
+  ]
+}

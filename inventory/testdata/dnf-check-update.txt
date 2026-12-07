@@ -1,0 +1,7 @@
+
+openssl.x86_64                           1:3.2.2-6.el9_6.1            baseos
+openssl-libs.x86_64                      1:3.2.2-6.el9_6.1            baseos
+a-package-with-a-very-long-name-that-dnf-wraps.x86_64
+                                         2.0-1.el9                    appstream
+Obsoleting Packages
+something-old.x86_64                     1.0-1.el9                    baseos

@@ -1,0 +1,13 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: Ubuntu
+Label: Ubuntu
+Suite: resolute
+Codename: resolute
+SHA256:
+ 0123 1234 main/binary-amd64/Packages
+-----BEGIN PGP SIGNATURE-----
+
+xyz
+-----END PGP SIGNATURE-----

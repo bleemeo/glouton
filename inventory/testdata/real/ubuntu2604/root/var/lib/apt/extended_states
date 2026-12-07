@@ -1,0 +1,75 @@
+Package: dpkg
+Architecture: amd64
+Auto-Installed: 1
+
+Package: coreutils
+Architecture: amd64
+Auto-Installed: 1
+
+Package: apt
+Architecture: amd64
+Auto-Installed: 1
+
+Package: libsystemd0
+Architecture: amd64
+Auto-Installed: 1
+
+Package: systemd
+Architecture: amd64
+Auto-Installed: 1
+
+Package: libc6
+Architecture: amd64
+Auto-Installed: 1
+
+Package: linux-base
+Architecture: amd64
+Auto-Installed: 1
+
+Package: libc-bin
+Architecture: amd64
+Auto-Installed: 1
+
+Package: libssl3t64
+Architecture: amd64
+Auto-Installed: 1
+
+Package: openssl
+Architecture: amd64
+Auto-Installed: 1
+
+Package: update-notifier-common
+Architecture: amd64
+Auto-Installed: 1
+
+Package: linux-image-generic
+Architecture: amd64
+Auto-Installed: 1
+
+Package: containerd.io
+Architecture: amd64
+Auto-Installed: 1
+
+Package: docker-ce-cli
+Architecture: amd64
+Auto-Installed: 1
+
+Package: docker-buildx-plugin
+Architecture: amd64
+Auto-Installed: 1
+
+Package: docker-ce-rootless-extras
+Architecture: amd64
+Auto-Installed: 1
+
+Package: bleemeo-agent-keyring
+Architecture: amd64
+Auto-Installed: 1
+
+Package: linux-image-7.0.0-28-generic
+Architecture: amd64
+Auto-Installed: 1
+
+Package: linux-image-7.0.0-44-generic
+Architecture: amd64
+Auto-Installed: 1

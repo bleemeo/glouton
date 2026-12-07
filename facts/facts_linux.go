@@ -47,7 +47,7 @@ func (f *FactProvider) osFacts(ctx context.Context, facts map[string]string) map
 		if osReleaseData, err := os.ReadFile(osReleasePath); err != nil {
 			logger.V(1).Printf("unable to read os-release file: %v", err)
 		} else {
-			osRelease, err := decodeOsRelease(string(osReleaseData))
+			osRelease, err := DecodeOsRelease(string(osReleaseData))
 			if err != nil {
 				logger.V(1).Printf("os-release file is invalid: %v", err)
 			}

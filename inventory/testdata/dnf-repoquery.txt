@@ -1,0 +1,6 @@
+rpm.x86_64-4.16.1.3-37.el9 baseos
+openssl-libs.x86_64-3.2.2-6.el9_6 baseos
+openssl.x86_64-3.2.2-6.el9_6 baseos
+custom-tool.noarch-1.0-1 @commandline
+kernel-core.x86_64-5.14.0-570.el9 anaconda
+kernel-core.x86_64-5.14.0-570.22.1.el9_6 baseos

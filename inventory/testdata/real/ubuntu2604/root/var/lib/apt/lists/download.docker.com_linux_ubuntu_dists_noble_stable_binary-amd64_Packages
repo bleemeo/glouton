@@ -1,0 +1,23 @@
+Package: containerd.io
+Version: 2.3.5-1~ubuntu.24.04~noble
+Architecture: amd64
+
+Package: docker-buildx-plugin
+Version: 0.37.1-1~ubuntu.24.04~noble
+Architecture: amd64
+
+Package: docker-ce
+Version: 5:29.8.1-1~ubuntu.24.04~noble
+Architecture: amd64
+
+Package: docker-ce-cli
+Version: 5:29.8.1-1~ubuntu.24.04~noble
+Architecture: amd64
+
+Package: docker-ce-rootless-extras
+Version: 5:29.8.1-1~ubuntu.24.04~noble
+Architecture: amd64
+
+Package: docker-compose-plugin
+Version: 5.5.1-1~ubuntu.24.04~noble
+Architecture: amd64

@@ -31,6 +31,7 @@ type Config struct {
 	DF                             DF                   `yaml:"df"`
 	DiskIgnore                     []string             `yaml:"disk_ignore"`
 	DiskMonitor                    []string             `yaml:"disk_monitor"`
+	Inventory                      Inventory            `yaml:"inventory"`
 	IPMI                           IPMI                 `yaml:"ipmi"`
 	JMX                            JMX                  `yaml:"jmx"`
 	JMXTrans                       JMXTrans             `yaml:"jmxtrans"`
@@ -629,6 +630,13 @@ type VSphere struct {
 	Password           string `yaml:"password"`
 	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"`
 	SkipMonitorVMs     bool   `yaml:"skip_monitor_vms"`
+}
+
+// Inventory is the software inventory sent to Bleemeo (installed packages, pending updates,
+// reboot state). It is sent only when the account allows it; Enable false is the host's own
+// opt-out: its inventory is then deleted on Bleemeo's side, and nothing more is sent.
+type Inventory struct {
+	Enable bool `yaml:"enable"`
 }
 
 type Mdstat struct {

@@ -1,0 +1,422 @@
+acl.aarch64-2.2.53-3.el8 
+
+audit-libs.aarch64-3.1.2-1.el8 
+
+basesystem.noarch-11-5.el8 
+
+bash.aarch64-4.4.20-5.el8 
+
+binutils.aarch64-2.30-123.el8 
+
+bzip2-libs.aarch64-1.0.6-26.el8 
+
+bzip2.aarch64-1.0.6-28.el8_10 baseos
+
+ca-certificates.noarch-2023.2.60_v7.0.306-80.0.el8_8 
+
+chkconfig.aarch64-1.19.2-1.el8 
+
+coreutils-single.aarch64-8.30-15.el8 
+
+cpio.aarch64-2.12-11.el8 baseos
+
+cracklib-dicts.aarch64-2.9.6-15.el8 
+
+cracklib.aarch64-2.9.6-15.el8 
+
+crypto-policies.noarch-20230731-1.git3177e06.el8 
+
+cryptsetup-libs.aarch64-2.3.7-7.el8 
+
+curl.aarch64-7.61.1-34.el8 
+
+cyrus-sasl-lib.aarch64-2.1.27-6.el8_5 
+
+dbus-common.noarch-1.12.8-26.el8 
+
+dbus-daemon.aarch64-1.12.8-26.el8 
+
+dbus-glib.aarch64-0.110-2.el8 baseos
+
+dbus-libs.aarch64-1.12.8-26.el8 
+
+dbus-tools.aarch64-1.12.8-26.el8 
+
+dbus.aarch64-1.12.8-26.el8 
+
+device-mapper-libs.aarch64-1.02.181-14.el8 
+
+device-mapper.aarch64-1.02.181-14.el8 
+
+diffutils.aarch64-3.6-6.el8 baseos
+
+dnf-data.noarch-4.7.0-20.el8 
+
+dnf-plugins-core.noarch-4.0.21-25.el8 baseos
+
+dnf.noarch-4.7.0-20.el8 
+
+dracut.aarch64-049-246.git20260728.el8_10 baseos
+
+dwz.aarch64-0.12-10.el8 appstream
+
+efi-srpm-macros.noarch-3-3.el8 appstream
+
+elfutils-debuginfod-client.aarch64-0.190-2.el8 baseos
+
+elfutils-default-yama-scope.noarch-0.190-2.el8 
+
+elfutils-libelf.aarch64-0.190-2.el8 
+
+elfutils-libs.aarch64-0.190-2.el8 
+
+elfutils.aarch64-0.190-2.el8 baseos
+
+epel-release.noarch-8-22.el8 extras
+
+expat.aarch64-2.2.5-13.el8_10 
+
+file-libs.aarch64-5.33-26.el8 
+
+file.aarch64-5.33-26.el8 baseos
+
+filesystem.aarch64-3.8-6.el8 
+
+findutils.aarch64-4.6.0-24.el8_10 baseos
+
+gawk.aarch64-4.2.1-4.el8 
+
+gc.aarch64-7.6.4-3.el8 appstream
+
+gdb-headless.aarch64-8.2-20.1.el8_10 appstream
+
+gdbm-libs.aarch64-1.18-2.el8 
+
+gdbm.aarch64-1.18-2.el8 
+
+ghc-srpm-macros.noarch-1.4.2-7.el8 appstream
+
+glib2.aarch64-2.56.4-164.el8 
+
+glibc-common.aarch64-2.28-251.el8_10.2 
+
+glibc-gconv-extra.aarch64-2.28-251.el8_10.2 baseos
+
+glibc-minimal-langpack.aarch64-2.28-251.el8_10.2 
+
+glibc.aarch64-2.28-251.el8_10.2 
+
+gmp.aarch64-6.1.2-12.el8 
+
+gnupg2.aarch64-2.2.20-3.el8_6 
+
+gnutls.aarch64-3.6.16-8.el8_10.2 
+
+go-srpm-macros.noarch-2-17.el8 appstream
+
+gpgme.aarch64-1.13.1-12.el8 
+
+grep.aarch64-3.1-6.el8 
+
+guile.aarch64-2.0.14-7.el8 appstream
+
+gzip.aarch64-1.9-13.el8_5 
+
+hardlink.aarch64-1.3-6.el8 baseos
+
+hostname.aarch64-3.20-6.el8 
+
+htop.aarch64-3.2.1-1.el8 epel
+
+ima-evm-utils.aarch64-1.3.2-12.el8 
+
+info.aarch64-6.5-7.el8 
+
+iputils.aarch64-20180629-11.el8 
+
+json-c.aarch64-0.13.1-3.el8 
+
+kbd-legacy.noarch-2.0.4-11.el8_10.1 baseos
+
+kbd-misc.noarch-2.0.4-11.el8_10.1 baseos
+
+kbd.aarch64-2.0.4-11.el8_10.1 baseos
+
+kernel-core.aarch64-4.18.0-553.190.1.el8_10 baseos
+
+keyutils-libs.aarch64-1.5.10-9.el8 
+
+kmod-libs.aarch64-25-20.el8 
+
+kmod.aarch64-25-20.el8 baseos
+
+kpartx.aarch64-0.8.4-44.el8_10 baseos
+
+krb5-libs.aarch64-1.18.2-27.el8_10 
+
+langpacks-en.noarch-1.0-12.el8 
+
+less.aarch64-530-2.el8_9 
+
+libacl.aarch64-2.2.53-3.el8 
+
+libarchive.aarch64-3.3.3-5.el8 
+
+libassuan.aarch64-2.5.1-3.el8 
+
+libatomic_ops.aarch64-7.6.2-3.el8 appstream
+
+libattr.aarch64-2.4.48-3.el8 
+
+libbabeltrace.aarch64-1.5.4-4.el8 baseos
+
+libblkid.aarch64-2.32.1-50.el8_10 baseos
+
+libcap-ng.aarch64-0.7.11-1.el8 
+
+libcap.aarch64-2.48-6.el8_9 
+
+libcom_err.aarch64-1.45.6-5.el8 
+
+libcomps.aarch64-0.1.18-1.el8 
+
+libcurl-minimal.aarch64-7.61.1-34.el8 
+
+libdb-utils.aarch64-5.3.28-42.el8_4 
+
+libdb.aarch64-5.3.28-42.el8_4 
+
+libdnf.aarch64-0.63.0-19.el8 
+
+libfdisk.aarch64-2.32.1-50.el8_10 baseos
+
+libffi.aarch64-3.1-24.el8 
+
+libgcc.aarch64-8.5.0-22.el8_10 
+
+libgcrypt.aarch64-1.8.5-7.el8_6 
+
+libgpg-error.aarch64-1.31-1.el8 
+
+libidn2.aarch64-2.2.0-1.el8 
+
+libkcapi-hmaccalc.aarch64-1.4.0-3.el8_10 baseos
+
+libkcapi.aarch64-1.4.0-3.el8_10 baseos
+
+libksba.aarch64-1.3.5-9.el8_7 
+
+libmodulemd.aarch64-2.13.0-1.el8 
+
+libmount.aarch64-2.32.1-50.el8_10 baseos
+
+libnghttp2.aarch64-1.33.0-5.el8_8 
+
+libnsl2.aarch64-1.2.0-2.20180605git4a062cf.el8 
+
+libpkgconf.aarch64-1.4.2-1.el8 baseos
+
+libpwquality.aarch64-1.4.4-6.el8 
+
+librepo.aarch64-1.14.2-5.el8 
+
+libreport-filesystem.aarch64-2.9.5-15.el8.rocky.6.3 
+
+libseccomp.aarch64-2.5.2-1.el8 
+
+libselinux.aarch64-2.9-8.el8 
+
+libsemanage.aarch64-2.9-9.el8_6 
+
+libsepol.aarch64-2.9-3.el8 
+
+libsigsegv.aarch64-2.11-5.el8 
+
+libsmartcols.aarch64-2.32.1-50.el8_10 baseos
+
+libsolv.aarch64-0.7.20-6.el8 
+
+libstdc++.aarch64-8.5.0-22.el8_10 
+
+libtasn1.aarch64-4.13-4.el8_7 
+
+libtirpc.aarch64-1.1.4-11.el8 
+
+libtool-ltdl.aarch64-2.4.6-25.el8 baseos
+
+libunistring.aarch64-0.9.9-3.el8 
+
+libusbx.aarch64-1.0.23-4.el8 
+
+libutempter.aarch64-1.1.6-14.el8 
+
+libuuid.aarch64-2.32.1-50.el8_10 baseos
+
+libverto.aarch64-0.3.2-2.el8 
+
+libxcrypt.aarch64-4.1.1-6.el8 
+
+libxml2.aarch64-2.9.7-18.el8 
+
+libyaml.aarch64-0.1.7-5.el8 
+
+libzstd.aarch64-1.4.4-1.el8 
+
+linux-firmware.noarch-20261009-146.git8f9cd8eb.el8_10 baseos
+
+local-tool.noarch-1.0-1 @commandline
+
+lua-libs.aarch64-5.3.4-12.el8 
+
+lz4-libs.aarch64-1.8.3-3.el8_4 
+
+memstrack.aarch64-0.2.5-2.el8 baseos
+
+mpfr.aarch64-3.1.6-1.el8 
+
+ncurses-base.noarch-6.1-10.20180224.el8 
+
+ncurses-libs.aarch64-6.1-10.20180224.el8 
+
+nettle.aarch64-3.4.1-7.el8 
+
+npth.aarch64-1.5-4.el8 
+
+ocaml-srpm-macros.noarch-5-4.el8 appstream
+
+openblas-srpm-macros.noarch-2-2.el8 appstream
+
+openldap.aarch64-2.4.46-18.el8 
+
+openssl-libs.aarch64-1.1.1k-12.el8_9 
+
+p11-kit-trust.aarch64-0.23.22-2.el8 
+
+p11-kit.aarch64-0.23.22-2.el8 
+
+pam.aarch64-1.3.1-33.el8 
+
+patch.aarch64-2.7.6-12.el8_10 baseos
+
+pcre.aarch64-8.42-6.el8 
+
+pcre2.aarch64-10.32-3.el8_6 
+
+perl-srpm-macros.noarch-1-25.el8 appstream
+
+pigz.aarch64-2.4-4.el8 baseos
+
+pkgconf-m4.noarch-1.4.2-1.el8 baseos
+
+pkgconf-pkg-config.aarch64-1.4.2-1.el8 baseos
+
+pkgconf.aarch64-1.4.2-1.el8 baseos
+
+platform-python-setuptools.noarch-39.2.0-7.el8 
+
+platform-python.aarch64-3.6.8-62.el8_10.rocky.0 
+
+popt.aarch64-1.18-1.el8 
+
+procps-ng.aarch64-3.3.15-14.el8 baseos
+
+python-rpm-macros.noarch-3-45.el8 appstream
+
+python-srpm-macros.noarch-3-45.el8 appstream
+
+python3-dateutil.noarch-2.6.1-6.el8 baseos
+
+python3-dbus.aarch64-1.2.4-15.el8 baseos
+
+python3-dnf-plugin-versionlock.noarch-4.0.21-25.el8 baseos
+
+python3-dnf-plugins-core.noarch-4.0.21-25.el8 baseos
+
+python3-dnf.noarch-4.7.0-20.el8 
+
+python3-gpg.aarch64-1.13.1-12.el8 
+
+python3-hawkey.aarch64-0.63.0-19.el8 
+
+python3-libcomps.aarch64-0.1.18-1.el8 
+
+python3-libdnf.aarch64-0.63.0-19.el8 
+
+python3-libs.aarch64-3.6.8-62.el8_10.rocky.0 
+
+python3-pip-wheel.noarch-9.0.3-24.el8.rocky.0 
+
+python3-rpm-macros.noarch-3-45.el8 appstream
+
+python3-rpm.aarch64-4.14.3-34.el8_10 baseos
+
+python3-setuptools-wheel.noarch-39.2.0-7.el8 
+
+python3-six.noarch-1.11.0-8.el8 baseos
+
+python3-systemd.aarch64-234-8.el8 baseos
+
+qt5-srpm-macros.noarch-5.15.3-1.el8_10 appstream
+
+readline.aarch64-7.0-10.el8 
+
+redhat-rpm-config.noarch-131-1.el8 appstream
+
+rocky-gpg-keys.noarch-8.10-1.7.el8 
+
+rocky-release.noarch-8.10-1.7.el8 
+
+rocky-repos.noarch-8.10-1.7.el8 
+
+rootfiles.noarch-8.1-22.el8 
+
+rpm-build-libs.aarch64-4.14.3-34.el8_10 baseos
+
+rpm-build.aarch64-4.14.3-34.el8_10 appstream
+
+rpm-libs.aarch64-4.14.3-34.el8_10 baseos
+
+rpm.aarch64-4.14.3-34.el8_10 baseos
+
+rust-srpm-macros.noarch-5-2.el8 appstream
+
+sed.aarch64-4.5-5.el8 
+
+setup.noarch-2.12.2-11.el8 
+
+shadow-utils.aarch64-4.6-23.el8_10 baseos
+
+sqlite-libs.aarch64-3.26.0-19.el8_9 
+
+systemd-libs.aarch64-239-82.el8 
+
+systemd-pam.aarch64-239-82.el8 
+
+systemd-udev.aarch64-239-82.el8 baseos
+
+systemd.aarch64-239-82.el8 
+
+tar.aarch64-1.30-9.el8 
+
+tpm2-tss.aarch64-2.3.2-6.el8 
+
+tzdata.noarch-2024a-1.el8 
+
+unzip.aarch64-6.0-48.el8_10 baseos
+
+util-linux.aarch64-2.32.1-50.el8_10 baseos
+
+vim-minimal.aarch64-8.0.1763-19.el8_6.4 
+
+xz-libs.aarch64-5.2.4-4.el8_6 
+
+xz.aarch64-5.2.4-4.el8_6 baseos
+
+yum.noarch-4.7.0-20.el8 
+
+zip.aarch64-3.0-23.el8 baseos
+
+zlib.aarch64-1.2.11-26.el8 
+
+zstd.aarch64-1.4.4-1.el8 appstream
+

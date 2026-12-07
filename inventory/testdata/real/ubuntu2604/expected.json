@@ -1,0 +1,278 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-11-28T06:00:00Z",
+  "content_hash": "sha256:9918f0a5671a9220c88e6e1f0775c0d61677367a373b9d42664c32f57da36593",
+  "collector": {
+    "glouton_version": "test",
+    "in_container": false,
+    "errors": []
+  },
+  "os": {
+    "id": "ubuntu",
+    "id_like": "debian",
+    "version_id": "26.04",
+    "version_codename": "resolute",
+    "pretty_name": "Ubuntu 26.04.1 LTS",
+    "arch": "amd64"
+  },
+  "kernel": {
+    "running": "7.0.0-28-generic",
+    "installed": [
+      "7.0.0-28-generic",
+      "7.0.0-44-generic"
+    ],
+    "running_is_latest": false
+  },
+  "reboot": {
+    "required": true,
+    "since": "2026-11-28T06:00:00Z",
+    "required_by": [
+      "libc6",
+      "linux-base",
+      "linux-image-7.0.0-29-generic",
+      "linux-image-7.0.0-30-generic",
+      "linux-image-7.0.0-31-generic",
+      "linux-image-7.0.0-34-generic",
+      "linux-image-7.0.0-38-generic",
+      "linux-image-7.0.0-42-generic",
+      "linux-image-7.0.0-43-generic",
+      "linux-image-7.0.0-44-generic"
+    ],
+    "source": "reboot-required-file"
+  },
+  "package_manager": {
+    "family": "deb",
+    "version_format": "dpkg",
+    "metadata_refreshed_at": "2026-11-28T06:00:00Z"
+  },
+  "packages": [
+    {
+      "name": "apt",
+      "version": "3.2.1ubuntu0.1",
+      "arch": "amd64",
+      "source_name": "apt",
+      "source_version": "3.2.1ubuntu0.1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "bash",
+      "version": "5.3-2ubuntu1",
+      "arch": "amd64",
+      "source_name": "bash",
+      "source_version": "5.3-2ubuntu1",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "bleemeo-agent",
+      "version": "26.01.22.150208",
+      "arch": "all",
+      "source_name": "bleemeo-agent",
+      "source_version": "26.01.22.150208",
+      "origin": "third-party:Bleemeo",
+      "auto_installed": false
+    },
+    {
+      "name": "bleemeo-agent-keyring",
+      "version": "26.01.22.150208",
+      "arch": "all",
+      "source_name": "bleemeo-agent",
+      "source_version": "26.01.22.150208",
+      "origin": "third-party:Bleemeo",
+      "auto_installed": false
+    },
+    {
+      "name": "containerd.io",
+      "version": "2.3.5-1~ubuntu.24.04~noble",
+      "arch": "amd64",
+      "source_name": "containerd.io",
+      "source_version": "2.3.5-1~ubuntu.24.04~noble",
+      "origin": "third-party:Docker",
+      "pending_version": "2.4.2-4~ubuntu.24.04~noble",
+      "pending_origin": "other",
+      "auto_installed": true
+    },
+    {
+      "name": "coreutils",
+      "version": "9.5-1ubuntu2+0.0.0~ubuntu25",
+      "arch": "all",
+      "source_name": "coreutils-from",
+      "source_version": "0.0.0~ubuntu25",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "docker-buildx-plugin",
+      "version": "0.37.1-1~ubuntu.24.04~noble",
+      "arch": "amd64",
+      "source_name": "docker-buildx-plugin",
+      "source_version": "0.37.1-1~ubuntu.24.04~noble",
+      "origin": "third-party:Docker",
+      "pending_version": "0.39.1-1~ubuntu.24.04~noble",
+      "pending_origin": "other",
+      "auto_installed": true
+    },
+    {
+      "name": "docker-ce",
+      "version": "5:29.8.1-1~ubuntu.24.04~noble",
+      "arch": "amd64",
+      "source_name": "docker-ce",
+      "source_version": "5:29.8.1-1~ubuntu.24.04~noble",
+      "origin": "third-party:Docker",
+      "pending_version": "5:29.10.1-1~ubuntu.24.04~noble",
+      "pending_origin": "other",
+      "auto_installed": false
+    },
+    {
+      "name": "docker-ce-cli",
+      "version": "5:29.8.1-1~ubuntu.24.04~noble",
+      "arch": "amd64",
+      "source_name": "docker-ce",
+      "source_version": "5:29.8.1-1~ubuntu.24.04~noble",
+      "origin": "third-party:Docker",
+      "pending_version": "5:29.10.1-1~ubuntu.24.04~noble",
+      "pending_origin": "other",
+      "auto_installed": true
+    },
+    {
+      "name": "docker-ce-rootless-extras",
+      "version": "5:29.8.1-1~ubuntu.24.04~noble",
+      "arch": "amd64",
+      "source_name": "docker-ce",
+      "source_version": "5:29.8.1-1~ubuntu.24.04~noble",
+      "origin": "third-party:Docker",
+      "pending_version": "5:29.10.1-1~ubuntu.24.04~noble",
+      "pending_origin": "other",
+      "auto_installed": true
+    },
+    {
+      "name": "docker-compose-plugin",
+      "version": "5.5.1-1~ubuntu.24.04~noble",
+      "arch": "amd64",
+      "source_name": "docker-compose-plugin",
+      "source_version": "5.5.1-1~ubuntu.24.04~noble",
+      "origin": "third-party:Docker",
+      "pending_version": "5.8.1-1~ubuntu.24.04~noble",
+      "pending_origin": "other",
+      "auto_installed": false
+    },
+    {
+      "name": "dpkg",
+      "version": "1.23.7ubuntu1",
+      "arch": "amd64",
+      "source_name": "dpkg",
+      "source_version": "1.23.7ubuntu1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "glouton",
+      "version": "26.11.25.133827",
+      "arch": "amd64",
+      "source_name": "glouton",
+      "source_version": "26.11.25.133827",
+      "origin": "third-party:Bleemeo",
+      "auto_installed": false
+    },
+    {
+      "name": "libc-bin",
+      "version": "2.43-2ubuntu2.7",
+      "arch": "amd64",
+      "source_name": "glibc",
+      "source_version": "2.43-2ubuntu2.7",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libc6",
+      "version": "2.43-2ubuntu2.7",
+      "arch": "amd64",
+      "source_name": "glibc",
+      "source_version": "2.43-2ubuntu2.7",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libssl3t64",
+      "version": "3.5.5-1ubuntu3.7",
+      "arch": "amd64",
+      "source_name": "openssl",
+      "source_version": "3.5.5-1ubuntu3.7",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "libsystemd0",
+      "version": "259.9-0ubuntu0.1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "259.9-0ubuntu0.1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "linux-base",
+      "version": "4.15ubuntu5",
+      "arch": "all",
+      "source_name": "linux-base",
+      "source_version": "4.15ubuntu5",
+      "origin": "distribution",
+      "auto_installed": false
+    },
+    {
+      "name": "linux-image-7.0.0-28-generic",
+      "version": "7.0.0-28.28",
+      "arch": "amd64",
+      "source_name": "linux-signed",
+      "source_version": "7.0.0-28.28",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "linux-image-7.0.0-44-generic",
+      "version": "7.0.0-44.44",
+      "arch": "amd64",
+      "source_name": "linux-signed",
+      "source_version": "7.0.0-44.44",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "linux-image-generic",
+      "version": "7.0.0-44.44",
+      "arch": "amd64",
+      "source_name": "linux-meta",
+      "source_version": "7.0.0-44.44",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "openssl",
+      "version": "3.5.5-1ubuntu3.7",
+      "arch": "amd64",
+      "source_name": "openssl",
+      "source_version": "3.5.5-1ubuntu3.7",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "systemd",
+      "version": "259.9-0ubuntu0.1",
+      "arch": "amd64",
+      "source_name": "systemd",
+      "source_version": "259.9-0ubuntu0.1",
+      "origin": "distribution",
+      "auto_installed": true
+    },
+    {
+      "name": "update-notifier-common",
+      "version": "3.207.2",
+      "arch": "all",
+      "source_name": "update-notifier",
+      "source_version": "3.207.2",
+      "origin": "distribution",
+      "auto_installed": false
+    }
+  ]
+}
