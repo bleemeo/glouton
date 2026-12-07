@@ -18,6 +18,8 @@ RUN cp -p /glouton.$TARGETARCH /glouton
 FROM alpine:3.22
 
 LABEL maintainer="Bleemeo Docker Maintainers <packaging-team@bleemeo.com>"
+# Links the image to its repository on GitHub's registry (ghcr.io).
+LABEL org.opencontainers.image.source="https://github.com/bleemeo/glouton"
 
 RUN apk update && \
     apk add --no-cache ca-certificates
