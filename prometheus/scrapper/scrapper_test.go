@@ -18,8 +18,12 @@ package scrapper
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -543,5 +547,66 @@ func Benchmark_parserReader(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestReadAllBodySize(t *testing.T) {
+	t.Parallel()
+
+	chunk := bytes.Repeat([]byte("# padding\n"), 1024)
+
+	tests := []struct {
+		name    string
+		size    int // -1 sends without end.
+		wantErr error
+	}{
+		{name: "at limit", size: maxBodySize},
+		{name: "over limit", size: maxBodySize + 1, wantErr: errBodyTooLarge},
+		{name: "endless", size: -1, wantErr: errBodyTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for sent := 0; tt.size < 0 || sent < tt.size; {
+					n := len(chunk)
+					if tt.size >= 0 {
+						n = min(n, tt.size-sent)
+					}
+
+					if _, err := w.Write(chunk[:n]); err != nil || r.Context().Err() != nil {
+						return
+					}
+
+					sent += n
+				}
+			}))
+			defer srv.Close()
+
+			u, err := url.Parse(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), defaultGatherTimeout)
+			defer cancel()
+
+			body, err := New(u, nil).readAll(ctx)
+
+			var readErr error
+			if targetErr, ok := errors.AsType[TargetError](err); ok {
+				readErr = targetErr.ReadErr
+			}
+
+			if !errors.Is(readErr, tt.wantErr) {
+				t.Fatalf("readAll() error = %v, want %v", err, tt.wantErr)
+			}
+
+			if tt.wantErr == nil && len(body) != tt.size {
+				t.Errorf("readAll() read %d bytes, want %d", len(body), tt.size)
+			}
+		})
 	}
 }

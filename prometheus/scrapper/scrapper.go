@@ -38,9 +38,16 @@ import (
 	"github.com/prometheus/prometheus/model/textparse"
 )
 
-const defaultGatherTimeout = 10 * time.Second
+const (
+	defaultGatherTimeout = 10 * time.Second
+	// maxBodySize is the size of the largest response read from an exporter.
+	maxBodySize = 64 << 20
+)
 
-var errParseError = errors.New("text format parsing error: ")
+var (
+	errParseError   = errors.New("text format parsing error: ")
+	errBodyTooLarge = errors.New("response body too large")
+)
 
 type TargetError struct {
 	// First 32kb of response
@@ -175,14 +182,20 @@ func (t *Target) readAll(ctx context.Context) ([]byte, error) {
 		}
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
 	if err != nil {
-		err = TargetError{
+		return body, TargetError{
 			ReadErr: err,
 		}
 	}
 
-	return body, err
+	if len(body) > maxBodySize {
+		return nil, TargetError{
+			ReadErr: fmt.Errorf("%w: more than %d bytes", errBodyTooLarge, maxBodySize),
+		}
+	}
+
+	return body, nil
 }
 
 func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.MetricFamily, error) {
