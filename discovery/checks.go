@@ -448,6 +448,8 @@ func (d *Discovery) createProcessCheck(service Service, labels map[string]string
 	processCheck, err := check.NewProcess(service.Config.MatchProcess, labels, annotations, d.processFact, d.containerInfo)
 	if err != nil {
 		logger.V(0).Printf("Invalid custom service %s: %v", service.Name, err)
+
+		return
 	}
 
 	d.addCheck(processCheck, service)

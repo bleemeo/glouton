@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -260,6 +261,24 @@ func validateServices(services []config.Service, logProcessingCfg config.OpenTel
 			// StatsProtocol is not required, so we leave it empty to
 			// let the service decide on the default protocol to use.
 			srv.StatsProtocol = ""
+		}
+
+		// Only custom services are checked with match_process, and applyOverrideInPlace
+		// drops those whose regex doesn't compile.
+		if _, known := servicesDiscoveryInfo[ServiceName(srv.Type)]; !known && srv.CheckType == customCheckProcess && srv.MatchProcess != "" {
+			if _, err := regexp.Compile(srv.MatchProcess); err != nil {
+				if srv.Instance != "" {
+					warnings.Append(fmt.Errorf(
+						"%w: service '%s'/'%s' has an invalid match_process, the service is ignored: %w",
+						config.ErrInvalidValue, srv.Type, srv.Instance, err,
+					))
+				} else {
+					warnings.Append(fmt.Errorf(
+						"%w: service '%s' has an invalid match_process, the service is ignored: %w",
+						config.ErrInvalidValue, srv.Type, err,
+					))
+				}
+			}
 		}
 
 		// Check for duplicated overrides.
@@ -1015,7 +1034,7 @@ func applyOverrideInPlace(
 				}
 
 				if _, port := service.AddressPort(); port == 0 {
-					logger.V(0).Printf("Bad custom service definition for service %s, port %#v is invalid", service.Name)
+					logger.V(0).Printf("Bad custom service definition for service %s, port %#v is invalid", service.Name, service.Config.Port)
 
 					keyToDelete = append(keyToDelete, serviceKey)
 
@@ -1041,6 +1060,16 @@ func applyOverrideInPlace(
 				keyToDelete = append(keyToDelete, serviceKey)
 
 				continue
+			}
+
+			if service.Config.CheckType == customCheckProcess {
+				if _, err := regexp.Compile(service.Config.MatchProcess); err != nil {
+					logger.V(0).Printf("Bad custom service definition for service %s, match_process is not a valid regex: %v", service.Name, err)
+
+					keyToDelete = append(keyToDelete, serviceKey)
+
+					continue
+				}
 			}
 
 			if service.Config.CheckType != customCheckNagios && service.Config.CheckType != customCheckProcess && service.Config.Port == 0 {
