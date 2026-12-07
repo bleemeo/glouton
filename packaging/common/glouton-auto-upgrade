@@ -3,6 +3,8 @@
 
 set -e
 
+export PATH="$PATH:/usr/sbin:/sbin"
+
 # All our supported system have os-release file.
 if [ -e /usr/lib/os-release ]; then
     . /usr/lib/os-release
@@ -22,8 +24,8 @@ AUTO_UPGRADE_FILE=/var/lib/glouton/auto_upgrade
 
 trap "rm -f $AUTO_UPGRADE_FILE || true" EXIT
 
-touch $AUTO_UPGRADE_FILE
-chown glouton:glouton $AUTO_UPGRADE_FILE
+# Created by glouton, which owns /var/lib/glouton.
+chroot --userspec=glouton:glouton --groups=glouton / touch $AUTO_UPGRADE_FILE || true
 
 case "$os_name" in
     ubuntu|debian)

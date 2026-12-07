@@ -1,6 +1,7 @@
 #!/bin/sh
 
-# creates file not wolrd-readable
-umask 0006
-netstat -lnp > /var/lib/glouton/netstat.out
-chown glouton:glouton /var/lib/glouton/netstat.out
+export PATH="$PATH:/usr/sbin:/sbin"
+
+# netstat runs as root to see every process; the file is written as glouton,
+# the owner of /var/lib/glouton. chroot to / only changes the user and groups.
+netstat -lnp | chroot --userspec=glouton:glouton --groups=glouton / sh -c 'umask 0007; cat > /var/lib/glouton/netstat.out'
