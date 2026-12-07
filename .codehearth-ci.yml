@@ -366,7 +366,7 @@ chocolatey:
   variables:
     # The suites of agent-deb; the frozen ones (trusty, ... oracular) are
     # left as they are on packages.bleemeo.com.
-    APT_SUITES: "xenial bionic focal jammy noble plucky questing resolute jessie stretch buster bullseye bookworm trixie"
+    APT_SUITES: "xenial bionic focal jammy noble plucky questing resolute stonking jessie stretch buster bullseye bookworm trixie forky"
   before_script:
     - !reference [.glouton-version, script]
     - export CHART_VERSION="1.0.$(echo "$GLOUTON_VERSION" | tr -d .)"
