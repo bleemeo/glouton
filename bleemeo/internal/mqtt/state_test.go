@@ -17,9 +17,14 @@
 package mqtt
 
 import (
+	"bytes"
+	"compress/zlib"
+	"encoding/json"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+
+	paho "github.com/eclipse/paho.mqtt.golang"
 )
 
 func doesBlock(fn func()) bool {
@@ -75,4 +80,69 @@ func TestOnNotificationIsLockFree(t *testing.T) {
 			t.Fatal("OnNotification blocked while rs.l was held: it must not take the lock")
 		}
 	})
+}
+
+type fakePahoClient struct {
+	paho.Client
+
+	topics       []string
+	payloads     [][]byte
+	disconnected bool
+}
+
+func (c *fakePahoClient) IsConnectionOpen() bool {
+	return !c.disconnected
+}
+
+func (c *fakePahoClient) Publish(topic string, _ byte, _ bool, payload any) paho.Token {
+	c.topics = append(c.topics, topic)
+	c.payloads = append(c.payloads, payload.([]byte)) //nolint:forcetypeassert
+
+	return nil
+}
+
+func (c *fakePahoClient) Disconnect(uint) {
+	c.disconnected = true
+}
+
+// TestCloseDisconnectsKeptClient ensures Close publishes the disconnect cause
+// on the paho client kept between reloads, then disconnects it.
+func TestCloseDisconnectsKeptClient(t *testing.T) {
+	t.Parallel()
+
+	rs := NewReloadState(ReloadStateOptions{AgentID: "agent-id"})
+	cli := &fakePahoClient{}
+
+	rs.ClientState().SetClient(cli)
+	rs.Close()
+
+	if len(cli.topics) != 1 || cli.topics[0] != "v1/agent/agent-id/disconnect" {
+		t.Fatalf("published topics = %v, want [v1/agent/agent-id/disconnect]", cli.topics)
+	}
+
+	reader, err := zlib.NewReader(bytes.NewReader(cli.payloads[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got disconnectCause
+
+	if err := json.NewDecoder(reader).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Cause != "Clean shutdown" {
+		t.Errorf("cause = %q, want %q", got.Cause, "Clean shutdown")
+	}
+
+	if !cli.disconnected {
+		t.Error("the kept client wasn't disconnected")
+	}
+}
+
+// TestCloseWithoutClient ensures Close works before any MQTT run ended.
+func TestCloseWithoutClient(t *testing.T) {
+	t.Parallel()
+
+	NewReloadState(ReloadStateOptions{}).Close()
 }

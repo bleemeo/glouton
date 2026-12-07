@@ -226,11 +226,12 @@ func stopInputAsync(input telegraf.Input, wg *sync.WaitGroup) <-chan struct{} {
 }
 
 // RunGather run one gather and send metric through the accumulator.
+// It returns the errors added to the accumulator since the previous RunGather.
 func (c *Collector) RunGather(ctx context.Context, t0 time.Time) error {
 	c.runOnce(ctx, t0)
 
-	if errAcc, isErrAcc := c.acc.(inputs.ErrorAccumulator); isErrAcc {
-		return errors.Join(errAcc.Errors()...)
+	if errAcc, isErrAcc := c.acc.(inputs.ErrorTakingAccumulator); isErrAcc {
+		return errors.Join(errAcc.TakeErrors()...)
 	}
 
 	return nil

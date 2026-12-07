@@ -48,8 +48,14 @@ type ErrorAccumulator interface {
 	Errors() []error
 }
 
+// ErrorTakingAccumulator is an accumulator whose errors can be taken: TakeErrors
+// returns the errors added since its last call and removes them.
+type ErrorTakingAccumulator interface {
+	TakeErrors() []error
+}
+
 // Accumulator implement telegraf.Accumulator (+AddFieldsWithAnnotations) and emit the metric points.
-// Gathering errors can be added and retrieved concurrently, using AddError() and Errors().
+// Gathering errors can be added and retrieved concurrently, using AddError(), Errors() and TakeErrors().
 type Accumulator struct {
 	Pusher  types.PointPusher
 	Context context.Context //nolint:containedctx
@@ -107,8 +113,12 @@ func (a *Accumulator) WithTracking(maxTracked int) telegraf.TrackingAccumulator 
 	return nil
 }
 
-// AddError add an error to the Accumulator.
+// AddError add an error to the Accumulator. A nil error is ignored.
 func (a *Accumulator) AddError(err error) {
+	if err == nil {
+		return
+	}
+
 	a.l.Lock()
 	defer a.l.Unlock()
 
@@ -120,6 +130,17 @@ func (a *Accumulator) Errors() []error {
 	defer a.l.Unlock()
 
 	return slices.Clone(a.errs)
+}
+
+// TakeErrors returns the errors added since the last call to TakeErrors, and removes them.
+func (a *Accumulator) TakeErrors() []error {
+	a.l.Lock()
+	defer a.l.Unlock()
+
+	errs := a.errs
+	a.errs = nil
+
+	return errs
 }
 
 // AddFieldsWithAnnotations have extra fields for the annotations attached to the measurement and fields

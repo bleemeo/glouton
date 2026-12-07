@@ -18,6 +18,7 @@ package client
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
 	"sync"
@@ -26,6 +27,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/bleemeo/glouton/types"
+
 	paho "github.com/eclipse/paho.mqtt.golang"
 )
 
@@ -33,6 +36,106 @@ var (
 	errNoToken         = errors.New("unable to get OAuth token")
 	errConnectionReset = errors.New("connection reset by peer")
 )
+
+type fakePahoClient struct {
+	paho.Client
+
+	open         bool
+	topics       []string
+	payloads     [][]byte
+	disconnected bool
+}
+
+func (c *fakePahoClient) IsConnectionOpen() bool {
+	return c.open && !c.disconnected
+}
+
+func (c *fakePahoClient) Publish(topic string, _ byte, _ bool, payload any) paho.Token {
+	c.topics = append(c.topics, topic)
+	c.payloads = append(c.payloads, payload.([]byte)) //nolint:forcetypeassert
+
+	return nil
+}
+
+func (c *fakePahoClient) Disconnect(uint) {
+	c.disconnected = true
+}
+
+func TestPublishAsJSONAndDisconnect(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil client", func(t *testing.T) {
+		t.Parallel()
+
+		if err := PublishAsJSONAndDisconnect(nil, "topic", "payload", time.Second); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("connection not open", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &fakePahoClient{}
+
+		if err := PublishAsJSONAndDisconnect(cli, "topic", "payload", time.Second); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(cli.topics) != 0 || cli.disconnected {
+			t.Errorf("published on %v, disconnected=%v: want nothing done", cli.topics, cli.disconnected)
+		}
+	})
+
+	t.Run("publish then disconnect", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &fakePahoClient{open: true}
+
+		if err := PublishAsJSONAndDisconnect(cli, "topic", map[string]string{"key": "value"}, time.Second); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(cli.topics) != 1 || cli.topics[0] != "topic" {
+			t.Fatalf("published topics = %v, want [topic]", cli.topics)
+		}
+
+		var got map[string]string
+
+		if err := decode(cli.payloads[0], &got); err != nil {
+			t.Fatal(err)
+		}
+
+		if got["key"] != "value" {
+			t.Errorf("payload = %v, want map[key:value]", got)
+		}
+
+		if !cli.disconnected {
+			t.Error("the client wasn't disconnected")
+		}
+	})
+
+	t.Run("payload too large", func(t *testing.T) {
+		t.Parallel()
+
+		cli := &fakePahoClient{open: true}
+		// Random bytes don't compress, so the encoded payload stays above the limit.
+		payload := make([]byte, 2*types.MaxMQTTPayloadSize)
+		_, _ = rand.Read(payload)
+
+		err := PublishAsJSONAndDisconnect(cli, "topic", payload, time.Second)
+		if !errors.Is(err, ErrPayloadTooLarge) {
+			t.Fatalf("err = %v, want %v", err, ErrPayloadTooLarge)
+		}
+
+		if len(cli.topics) != 0 {
+			t.Errorf("published on %v, want nothing published", cli.topics)
+		}
+
+		if !cli.disconnected {
+			t.Error("the client wasn't disconnected after the error")
+		}
+	})
+}
 
 // TestConnectionStatusRecordsAttempts checks that ConnectionStatus tells when the client
 // last tried to connect, why it failed, and when it will try again, including while
