@@ -423,7 +423,7 @@ func (api *API) Run(ctx context.Context) error {
 			"Warning: the API is not listening on loopback and has no authentication: "+
 				"anyone able to reach %s can read this machine's facts, its configuration, "+
 				"its logs and its whole diagnostic archive. Restrict the access to it. "+
-				"web.listener.allowed_hosts only limits what web browsers may do, it is not "+
+				"web.listener.allowed_hosts only checks the name the client used, it is not "+
 				"a protection against a direct client.",
 			api.BindAddress,
 		)

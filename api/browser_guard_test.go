@@ -17,7 +17,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -43,39 +42,28 @@ func TestDenyBrowserRequest(t *testing.T) {
 		secFetch   string
 		mode       string
 		dest       string
-		localAddr  net.Addr
 		wantDenied bool
 	}{
 		{
-			name:      "scraper without Sec-Fetch", // e.g. curl, Prometheus scraper, ...
-			host:      "glouton.default.svc.cluster.local:8015",
-			secFetch:  "",
-			localAddr: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 5), Port: 8015},
+			name: "scraper using an IP address", // e.g. curl, Prometheus scraper, ...
+			host: "10.0.0.5:8015",
 		},
 		{
-			name:      "local scraper",
-			host:      "localhost:8015",
-			secFetch:  "",
-			localAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8015},
+			name: "local scraper",
+			host: "localhost:8015",
 		},
 		{
-			name:      "local scraper using the IP address",
-			host:      "127.0.0.1:8015",
-			secFetch:  "",
-			localAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8015},
+			name: "scraper using a configured name",
+			host: "glouton.example.com:8015",
+		},
+		{
+			name:       "scraper using a name not configured",
+			host:       "glouton.default.svc.cluster.local:8015",
+			wantDenied: true,
 		},
 		{
 			name:       "DNS rebinding from a plain HTTP page",
 			host:       "evil.example:8015",
-			secFetch:   "",
-			localAddr:  &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8015},
-			wantDenied: true,
-		},
-		{
-			name:       "DNS rebinding from a plain HTTP page over IPv6",
-			host:       "evil.example:8015",
-			secFetch:   "",
-			localAddr:  &net.TCPAddr{IP: net.IPv6loopback, Port: 8015},
 			wantDenied: true,
 		},
 		{
@@ -162,12 +150,7 @@ func TestDenyBrowserRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := t.Context()
-			if tc.localAddr != nil {
-				ctx = context.WithValue(ctx, http.LocalAddrContextKey, tc.localAddr)
-			}
-
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/data/config", nil)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/data/config", nil)
 			req.Host = tc.host
 
 			if tc.secFetch != "" {
@@ -265,9 +248,9 @@ func TestRouterSameOrigin(t *testing.T) {
 	}
 }
 
-// TestRouterLoopbackHosts checks the Host of the requests without Sec-Fetch-Site
-// received on loopback, with the default configuration.
-func TestRouterLoopbackHosts(t *testing.T) {
+// TestRouterHosts checks the Host of the requests without Sec-Fetch-Site, with
+// the default configuration.
+func TestRouterHosts(t *testing.T) {
 	t.Parallel()
 
 	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -283,14 +266,13 @@ func TestRouterLoopbackHosts(t *testing.T) {
 	}{
 		{host: "localhost:8015", wantStatus: http.StatusOK},
 		{host: "127.0.0.1:8015", wantStatus: http.StatusOK},
-		{host: "host.docker.internal:8015", wantStatus: http.StatusOK},
+		{host: "192.168.0.1:8015", wantStatus: http.StatusOK},
+		{host: "host.docker.internal:8015", wantStatus: http.StatusForbidden},
 		{host: "evil.example:8015", wantStatus: http.StatusForbidden},
 	}
 
 	for _, tc := range cases {
-		ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8015})
-
-		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/metrics", nil)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil)
 		req.Host = tc.host
 
 		rec := httptest.NewRecorder()

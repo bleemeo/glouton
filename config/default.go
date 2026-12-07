@@ -453,7 +453,7 @@ func DefaultConfig() Config { //nolint:maintidx
 			Listener: Listener{
 				Address:      DefaultLoopback,
 				Port:         8015,
-				AllowedHosts: []string{"localhost", "host.docker.internal"},
+				AllowedHosts: []string{"localhost"},
 			},
 			LocalUI: LocalUI{
 				Enable: true,
