@@ -37,7 +37,14 @@ if command -v flock > /dev/null 2>&1 && [ -d /run ]; then
     flock -w 300 9 || exit 0
 fi
 
-[ -e "$STATE_DIR/inventory-privileged.wanted" ] || exit 0
+# Without the request, an output left behind goes too: one a run published just as Glouton
+# withdrew the request. Removed as glouton, as it is written.
+if [ ! -e "$STATE_DIR/inventory-privileged.wanted" ]; then
+    if [ -e "$STATE_DIR/inventory-privileged.out" ]; then
+        chroot --userspec=glouton:glouton --groups=glouton / rm -f "$STATE_DIR/inventory-privileged.out"
+    fi
+    exit 0
+fi
 
 # limited COMMAND [ARGUMENTS...] runs a command at a low priority, stopped after 60 seconds.
 limited() {
@@ -71,31 +78,15 @@ run_source() {
 # command, with --cacheonly so that it does not refresh the repositories over the network;
 # dnf4 has it as a plugin when dnf-utils is installed, and as the needs-restarting command.
 needs_restarting_services() {
-    # dnf without the command (dnf4 without its plugin) is the command not installed, not
-    # its failure.
+    # dnf with the command answers, failure included: the needs-restarting command is the same
+    # plugin without --cacheonly, which would refresh the repositories when dnf's cache is
+    # empty. It is for dnf without the command (yum's needs-restarting), and gives exit 127
+    # when it is not installed either.
     if command -v dnf > /dev/null 2>&1 && limited dnf -q needs-restarting --help > /dev/null 2>&1; then
-        dnf_section=$(run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s)
+        run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s
     else
-        dnf_section="==== source needs-restarting-services exit 127"
+        run_source needs-restarting-services needs-restarting -s
     fi
-
-    case "$dnf_section" in
-        "==== source needs-restarting-services exit 0"*)
-            printf '%s\n' "$dnf_section"
-            return
-            ;;
-    esac
-
-    # Without the command, dnf's answer is the one worth reporting.
-    section=$(run_source needs-restarting-services needs-restarting -s)
-    case "$section" in
-        "==== source needs-restarting-services exit 127"*)
-            printf '%s\n' "$dnf_section"
-            ;;
-        *)
-            printf '%s\n' "$section"
-            ;;
-    esac
 }
 
 collect() {

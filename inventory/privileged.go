@@ -418,8 +418,9 @@ func (c *collector) applyCanonicalLivepatch(doc *Document, output privilegedOutp
 
 	if err := section.err(); err != nil {
 		// The client answers an error when the machine is not enabled: pro tells it disabled
-		// on an attached machine, and an unattached one has no Livepatch.
-		if proState == "disabled" || (pro != nil && !pro.Attached) {
+		// on an attached machine, or n/a where Livepatch is not available (the kernel or the
+		// release), and an unattached one has no Livepatch.
+		if proState == "disabled" || proState == "n/a" || (pro != nil && !pro.Attached) {
 			doc.Kernel.Livepatch = &Livepatch{Enabled: false, Source: "canonical-livepatch"}
 		} else {
 			c.fail(doc, "livepatch", err)

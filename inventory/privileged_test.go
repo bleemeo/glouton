@@ -284,6 +284,26 @@ func TestPrivilegedLivepatchUnattached(t *testing.T) {
 	}
 }
 
+// TestPrivilegedLivepatchNotAvailable checks that the client's error on an attached machine
+// Livepatch is not available on (pro tells it n/a) tells Livepatch disabled.
+func TestPrivilegedLivepatchNotAvailable(t *testing.T) {
+	t.Parallel()
+
+	doc := writePrivileged(t,
+		"==== source pro-status exit 0",
+		`{"attached": true, "result": "success", "services": [{"name": "livepatch", "status": "n/a"}]}`,
+		"==== source livepatch exit 1",
+	)
+
+	if len(doc.Collector.Errors) != 0 {
+		t.Errorf("errors = %v", doc.Collector.Errors)
+	}
+
+	if diff := cmp.Diff(&Livepatch{Enabled: false, Source: "canonical-livepatch"}, doc.Kernel.Livepatch); diff != "" {
+		t.Errorf("livepatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestPrivilegedLivepatchStates(t *testing.T) {
 	t.Parallel()
 
