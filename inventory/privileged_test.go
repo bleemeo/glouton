@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ import (
 func privilegedDocument(t *testing.T, fixture string, now time.Time) Document {
 	t.Helper()
 
-	stateDirectory := t.TempDir()
+	privilegedDirectory := t.TempDir()
 
 	if fixture != "" {
 		content, err := os.ReadFile(filepath.Join("testdata/privileged", fixture))
@@ -41,12 +42,12 @@ func privilegedDocument(t *testing.T, fixture string, now time.Time) Document {
 		}
 
 		//nolint:gosec // A fixture of this package, into the test's own directory.
-		if err := os.WriteFile(filepath.Join(stateDirectory, PrivilegedOutputFile), content, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(privilegedDirectory, PrivilegedOutputFile), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	return mergePrivileged(t, Options{StateDirectory: stateDirectory, Now: func() time.Time { return now }})
+	return mergePrivileged(t, Options{PrivilegedDirectory: privilegedDirectory, Now: func() time.Time { return now }})
 }
 
 func mergePrivileged(t *testing.T, options Options) Document {
@@ -174,15 +175,15 @@ func TestPrivilegedUnusable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			stateDirectory := t.TempDir()
+			privilegedDirectory := t.TempDir()
 
 			if tc.content != "" {
-				if err := os.WriteFile(filepath.Join(stateDirectory, PrivilegedOutputFile), []byte(tc.content), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(privilegedDirectory, PrivilegedOutputFile), []byte(tc.content), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			c := &collector{options: Options{StateDirectory: stateDirectory, Now: func() time.Time { return tc.now }}}
+			c := &collector{options: Options{PrivilegedDirectory: privilegedDirectory, Now: func() time.Time { return tc.now }}}
 			if _, err := c.readPrivileged(); !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
@@ -202,7 +203,7 @@ func TestPrivilegedUnusable(t *testing.T) {
 func TestPrivilegedInContainer(t *testing.T) {
 	t.Parallel()
 
-	doc := mergePrivileged(t, Options{StateDirectory: t.TempDir(), InContainer: true, Now: fixtureDate})
+	doc := mergePrivileged(t, Options{PrivilegedDirectory: t.TempDir(), InContainer: true, Now: fixtureDate})
 
 	want := []CollectorError{{Source: sourcePrivileged, Message: "not run: Glouton runs in a container"}}
 	if diff := cmp.Diff(want, doc.Collector.Errors); diff != "" {
@@ -226,12 +227,12 @@ func TestPrivilegedFailedSources(t *testing.T) {
 		"",
 	}, "\n")
 
-	stateDirectory := t.TempDir()
-	if err := os.WriteFile(filepath.Join(stateDirectory, PrivilegedOutputFile), []byte(content), 0o600); err != nil {
+	privilegedDirectory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(privilegedDirectory, PrivilegedOutputFile), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	doc := mergePrivileged(t, Options{StateDirectory: stateDirectory, Now: fixtureDate})
+	doc := mergePrivileged(t, Options{PrivilegedDirectory: privilegedDirectory, Now: fixtureDate})
 
 	want := []CollectorError{{Source: "needrestart", Message: "stopped after 60 seconds"}}
 	if diff := cmp.Diff(want, doc.Collector.Errors); diff != "" {
@@ -247,14 +248,80 @@ func TestPrivilegedFailedSources(t *testing.T) {
 	}
 }
 
+// writePrivileged writes an output made of the given sections, generated at the fixture's
+// date, and merges it.
+func writePrivileged(t *testing.T, sections ...string) Document {
+	t.Helper()
+
+	lines := slices.Concat([]string{privilegedHeader, "generated_at 2026-12-08T09:00:00Z"}, sections, []string{privilegedEnd, ""})
+
+	privilegedDirectory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(privilegedDirectory, PrivilegedOutputFile), []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return mergePrivileged(t, Options{PrivilegedDirectory: privilegedDirectory, Now: fixtureDate})
+}
+
+// TestPrivilegedLivepatchUnattached checks that the client's error on a machine not attached
+// to Ubuntu Pro, where pro gives livepatch no status, tells Livepatch disabled.
+func TestPrivilegedLivepatchUnattached(t *testing.T) {
+	t.Parallel()
+
+	doc := writePrivileged(t,
+		"==== source pro-status exit 0",
+		`{"attached": false, "result": "success", "services": [{"name": "livepatch", "available": "yes"}]}`,
+		"==== source livepatch exit 1",
+	)
+
+	if len(doc.Collector.Errors) != 0 {
+		t.Errorf("errors = %v", doc.Collector.Errors)
+	}
+
+	if diff := cmp.Diff(&Livepatch{Enabled: false, Source: "canonical-livepatch"}, doc.Kernel.Livepatch); diff != "" {
+		t.Errorf("livepatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestPrivilegedLivepatchStates(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		livepatch string
+		want      string
+	}{
+		{name: "patchState", livepatch: `{"checkState": "checked", "patchState": "nothing-to-apply"}`, want: "none"},
+		{name: "older client's state", livepatch: `{"checkState": "checked", "state": "applied"}`, want: "applied"},
+		{name: "failed check", livepatch: `{"checkState": "check-failed", "patchState": "applied"}`, want: "error"},
+		{name: "failed apply", livepatch: `{"checkState": "checked", "patchState": "apply-failed"}`, want: "error"},
+		{name: "applying", livepatch: `{"checkState": "checked", "patchState": "applying"}`, want: ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := writePrivileged(t,
+				"==== source livepatch exit 0",
+				`{"status": [{"kernel": "7.0.0-42.42-generic", "running": true, "livepatch": `+tc.livepatch+`}]}`,
+			)
+
+			if diff := cmp.Diff(&Livepatch{Enabled: true, State: tc.want, Source: "canonical-livepatch"}, doc.Kernel.Livepatch); diff != "" {
+				t.Errorf("livepatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestRequestPrivileged(t *testing.T) {
 	t.Parallel()
 
-	stateDirectory := t.TempDir()
-	request := filepath.Join(stateDirectory, PrivilegedRequestFile)
-	output := filepath.Join(stateDirectory, PrivilegedOutputFile)
+	privilegedDirectory := t.TempDir()
+	request := filepath.Join(privilegedDirectory, PrivilegedRequestFile)
+	output := filepath.Join(privilegedDirectory, PrivilegedOutputFile)
 
-	RequestPrivileged(stateDirectory, true)
+	RequestPrivileged(privilegedDirectory, true)
 
 	if _, err := os.Stat(request); err != nil {
 		t.Fatalf("the request is not there: %v", err)
@@ -265,13 +332,13 @@ func TestRequestPrivileged(t *testing.T) {
 	}
 
 	// Asked again: nothing changes.
-	RequestPrivileged(stateDirectory, true)
+	RequestPrivileged(privilegedDirectory, true)
 
 	if _, err := os.Stat(output); err != nil {
 		t.Fatalf("the output went: %v", err)
 	}
 
-	RequestPrivileged(stateDirectory, false)
+	RequestPrivileged(privilegedDirectory, false)
 
 	for _, name := range []string{request, output} {
 		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
@@ -280,14 +347,14 @@ func TestRequestPrivileged(t *testing.T) {
 	}
 
 	// Nothing to remove is no error.
-	RequestPrivileged(stateDirectory, false)
+	RequestPrivileged(privilegedDirectory, false)
 }
 
 func TestPrivilegedSignatureIgnoresTheDate(t *testing.T) {
 	t.Parallel()
 
-	stateDirectory := t.TempDir()
-	output := filepath.Join(stateDirectory, PrivilegedOutputFile)
+	privilegedDirectory := t.TempDir()
+	output := filepath.Join(privilegedDirectory, PrivilegedOutputFile)
 
 	write := func(content string) string {
 		t.Helper()
@@ -296,7 +363,7 @@ func TestPrivilegedSignatureIgnoresTheDate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		return privilegedSignature(stateDirectory)
+		return privilegedSignature(privilegedDirectory, fixtureDate())
 	}
 
 	first := write(privilegedHeader + "\ngenerated_at 2026-12-08T09:00:00Z\n==== source needrestart exit 0\n" + privilegedEnd + "\n")
@@ -309,5 +376,10 @@ func TestPrivilegedSignatureIgnoresTheDate(t *testing.T) {
 
 	if changed == later {
 		t.Error("a new service to restart does not change the signature")
+	}
+
+	// The same content, once too old to be used, is a change: the collection drops it.
+	if stale := privilegedSignature(privilegedDirectory, fixtureDate().Add(3*time.Hour+time.Minute)); stale == changed {
+		t.Error("the output getting stale does not change the signature")
 	}
 }

@@ -986,11 +986,11 @@ func (c *Connector) AgentID() string {
 }
 
 // InventoryEnabled tells whether the account allows sending the software inventory, as the
-// last configuration read from Bleemeo says.
-func (c *Connector) InventoryEnabled() bool {
+// last configuration read from Bleemeo says. known is false while there is none yet.
+func (c *Connector) InventoryEnabled() (enabled bool, known bool) {
 	cfg, ok := c.cache.CurrentAccountConfig()
 
-	return ok && cfg.SendInventory
+	return ok && cfg.SendInventory, ok
 }
 
 func (c *Connector) AgentIsClusterLeader() bool {

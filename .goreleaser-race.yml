@@ -92,6 +92,10 @@ nfpms:
         dst: /lib/systemd/system/glouton-auto-upgrade.service
       - src: packaging/common/glouton-auto-upgrade.timer
         dst: /lib/systemd/system/glouton-auto-upgrade.timer
+      - src: packaging/common/glouton-inventory-privileged.service
+        dst: /lib/systemd/system/glouton-inventory-privileged.service
+      - src: packaging/common/glouton-inventory-privileged.timer
+        dst: /lib/systemd/system/glouton-inventory-privileged.timer
       - src: packaging/common/glouton-hook-package-modified
         dst: /usr/lib/glouton/glouton-hook-package-modified
       - src: packaging/common/glouton-auto-upgrade

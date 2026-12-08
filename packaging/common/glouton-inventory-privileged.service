@@ -1,0 +1,7 @@
+[Unit]
+Description=Glouton software inventory, the part that needs root
+Documentation=https://bleemeo.com
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glouton/glouton-inventory-privileged

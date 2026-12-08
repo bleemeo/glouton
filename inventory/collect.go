@@ -52,11 +52,12 @@ type Options struct {
 	// or empty otherwise.
 	HostRootPath string
 	InContainer  bool
-	// StateDirectory is Glouton's state directory, where the root job writes what needs root
-	// (see PrivilegedOutputFile); empty to collect without it.
-	StateDirectory string
-	Runner         Runner
-	GloutonVersion string
+	// PrivilegedDirectory is where Glouton and the root job exchange the request and the output
+	// (see PrivilegedOutputFile): PrivilegedDirectory on a host the package installed the job
+	// on, whatever agent.state_directory says; empty to collect without it.
+	PrivilegedDirectory string
+	Runner              Runner
+	GloutonVersion      string
 	// Services returns the services discovered on the host, outside containers; nil to
 	// collect without them.
 	Services func() []DiscoveredService

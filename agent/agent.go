@@ -1225,6 +1225,9 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 		if err != nil {
 			logger.Printf("unable to add bleemeo connector metrics: %v", err)
 		}
+	} else {
+		// The inventory goes to Bleemeo only: its root job has nothing to collect for.
+		a.stopPrivilegedInventory()
 	}
 
 	if a.receiverManager != nil {

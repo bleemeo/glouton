@@ -34,16 +34,23 @@ import (
 	"github.com/bleemeo/glouton/utils/gloutonexec"
 )
 
-// What needs root is collected by glouton-inventory-privileged, a root job the package's hook
-// and hourly cron run (inventory contract §6): it writes PrivilegedOutputFile in Glouton's
-// state directory, and Glouton merges it into the document. The job runs only while Glouton
+// What needs root is collected by glouton-inventory-privileged, a root job the package's hook,
+// systemd timer and hourly cron run (inventory contract §6): it writes PrivilegedOutputFile in
+// PrivilegedDirectory, and Glouton merges it into the document. The job runs only while Glouton
 // keeps PrivilegedRequestFile there, which it does only while the inventory is allowed.
 const (
 	PrivilegedOutputFile  = "inventory-privileged.out"
 	PrivilegedRequestFile = "inventory-privileged.wanted"
 
-	// privilegedMaxAge is the oldest output still used: the cron runs it every hour. Keep
-	// errPrivilegedStale in step.
+	// PrivilegedDirectory is the directory the job reads the request from and writes the output
+	// to. It is fixed, as the job's is: the package creates it, owned by glouton, whatever the
+	// configured agent.state_directory.
+	PrivilegedDirectory = "/var/lib/glouton"
+	// PrivilegedJob is the root job, as the package installs it.
+	PrivilegedJob = "/usr/lib/glouton/glouton-inventory-privileged"
+
+	// privilegedMaxAge is the oldest output still used: the timer (or cron) runs it every
+	// hour. Keep errPrivilegedStale in step.
 	privilegedMaxAge = 3 * time.Hour
 
 	// sourcePrivileged is the collector.errors source of the output as a whole.
@@ -176,7 +183,7 @@ func parsePrivileged(content string) (privilegedOutput, error) {
 
 // readPrivileged reads the root job's output, if recent enough to be used.
 func (c *collector) readPrivileged() (privilegedOutput, error) {
-	content, err := os.ReadFile(filepath.Join(c.options.StateDirectory, PrivilegedOutputFile))
+	content, err := os.ReadFile(filepath.Join(c.options.PrivilegedDirectory, PrivilegedOutputFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return privilegedOutput{}, errPrivilegedMissing
 	}
@@ -201,7 +208,7 @@ func (c *collector) readPrivileged() (privilegedOutput, error) {
 // state and the live kernel patching state. Glouton in a container has no root job: the
 // package that installs it is not on the host.
 func (c *collector) applyPrivileged(doc *Document) {
-	if c.options.StateDirectory == "" {
+	if c.options.PrivilegedDirectory == "" {
 		return
 	}
 
@@ -344,13 +351,17 @@ func (c *collector) applyUbuntuPro(doc *Document, output privilegedOutput) *proS
 }
 
 // livepatchStatus is the part of "canonical-livepatch status --format json" the inventory
-// uses: the state of the patches for each kernel, the running one flagged.
+// uses: the state of the patches for each kernel, the running one flagged. The client reports
+// the state of the patches as patchState and that of the last check as checkState; state is
+// what older clients named patchState.
 type livepatchStatus struct {
 	Status []struct {
 		Kernel    string `json:"kernel"`
 		Running   bool   `json:"running"`
 		Livepatch struct {
-			State string `json:"state"`
+			PatchState string `json:"patchState"`
+			CheckState string `json:"checkState"`
+			State      string `json:"state"`
 		} `json:"livepatch"`
 	} `json:"status"`
 }
@@ -396,8 +407,9 @@ func (c *collector) applyCanonicalLivepatch(doc *Document, output privilegedOutp
 	}
 
 	if err := section.err(); err != nil {
-		// The client answers an error when the machine is not enabled.
-		if proState == "disabled" {
+		// The client answers an error when the machine is not enabled: pro tells it disabled
+		// on an attached machine, and an unattached one has no Livepatch.
+		if proState == "disabled" || (pro != nil && !pro.Attached) {
 			doc.Kernel.Livepatch = &Livepatch{Enabled: false, Source: "canonical-livepatch"}
 		} else {
 			c.fail(doc, "livepatch", err)
@@ -418,7 +430,12 @@ func (c *collector) applyCanonicalLivepatch(doc *Document, output privilegedOutp
 
 	for _, kernel := range status.Status {
 		if kernel.Running {
-			livepatch.State = livepatchState(kernel.Livepatch.State)
+			patchState := kernel.Livepatch.PatchState
+			if patchState == "" {
+				patchState = kernel.Livepatch.State
+			}
+
+			livepatch.State = livepatchState(patchState, kernel.Livepatch.CheckState)
 
 			break
 		}
@@ -430,9 +447,14 @@ func (c *collector) applyCanonicalLivepatch(doc *Document, output privilegedOutp
 }
 
 // livepatchState maps a Canonical Livepatch state to the document's; empty, so omitted, for a
-// state that tells neither way (checking, applying, unknown).
-func livepatchState(state string) string {
-	switch strings.ToLower(state) {
+// state that tells neither way (checking, applying, unknown). A failed check is an error
+// whatever the patches' state.
+func livepatchState(patchState string, checkState string) string {
+	if strings.EqualFold(checkState, "check-failed") {
+		return "error"
+	}
+
+	switch strings.ToLower(patchState) {
 	case "applied":
 		return "applied"
 	case "nothing-to-apply":
@@ -480,38 +502,60 @@ func parseKpatchList(output string) *Livepatch {
 	}
 }
 
-// privilegedSignature sums up the root job's data, not its date: the hourly cron rewrites the
-// file, and only a change of what it tells is worth a collection.
-func privilegedSignature(stateDirectory string) string {
-	if stateDirectory == "" {
+// privilegedSignature sums up the root job's data, not its date: the hourly run rewrites the
+// file, and only a change of what it tells is worth a collection. Its date counts once only:
+// when it gets older than privilegedMaxAge at now, the data is no longer used, which is a
+// change too.
+func privilegedSignature(privilegedDirectory string, now time.Time) string {
+	if privilegedDirectory == "" {
 		return ""
 	}
 
-	content, err := os.ReadFile(filepath.Join(stateDirectory, PrivilegedOutputFile))
+	content, err := os.ReadFile(filepath.Join(privilegedDirectory, PrivilegedOutputFile))
 	if err != nil {
 		return ""
 	}
 
 	hash := fnv.New64a()
+	stale := false
 
 	for line := range strings.Lines(string(content)) {
-		if !strings.HasPrefix(line, "generated_at ") {
+		value, ok := strings.CutPrefix(line, "generated_at ")
+		if !ok {
 			_, _ = hash.Write([]byte(line))
+
+			continue
+		}
+
+		if at, err := time.Parse(time.RFC3339, strings.TrimSpace(value)); err == nil {
+			stale = now.Sub(at) > privilegedMaxAge
 		}
 	}
 
-	return fmt.Sprintf("%s:%x", PrivilegedOutputFile, hash.Sum64())
+	signature := fmt.Sprintf("%s:%x", PrivilegedOutputFile, hash.Sum64())
+	if stale {
+		signature += ":stale"
+	}
+
+	return signature
 }
 
-// RequestPrivileged keeps the request for the root job in the state directory while the
+// RequestPrivileged keeps the request for the root job in privilegedDirectory while the
 // inventory is allowed, and removes it, with the job's output, otherwise: the job then runs
-// none of its commands, and nothing collected stays on the host.
-func RequestPrivileged(stateDirectory string, allowed bool) {
-	if stateDirectory == "" {
+// none of its commands, and nothing collected stays on the host. Only call it with allowed
+// false when the inventory is known not to be allowed: removing the output on a doubt loses
+// it until the job's next run.
+func RequestPrivileged(privilegedDirectory string, allowed bool) {
+	if privilegedDirectory == "" {
 		return
 	}
 
-	request := filepath.Join(stateDirectory, PrivilegedRequestFile)
+	// No directory: the package, hence the job, is not installed.
+	if _, err := os.Stat(privilegedDirectory); err != nil {
+		return
+	}
+
+	request := filepath.Join(privilegedDirectory, PrivilegedRequestFile)
 
 	if allowed {
 		if _, err := os.Stat(request); errors.Is(err, fs.ErrNotExist) {
@@ -523,7 +567,7 @@ func RequestPrivileged(stateDirectory string, allowed bool) {
 		return
 	}
 
-	for _, name := range []string{request, filepath.Join(stateDirectory, PrivilegedOutputFile)} {
+	for _, name := range []string{request, filepath.Join(privilegedDirectory, PrivilegedOutputFile)} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			logger.V(1).Printf("Unable to remove %s: %v", name, err)
 		}

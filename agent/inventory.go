@@ -18,6 +18,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"runtime"
 	"time"
 
@@ -38,32 +39,56 @@ func (a *agent) setupInventory() bleemeoTypes.InventorySource {
 	if a.config.Inventory.Enable {
 		a.inventoryManager = inventory.NewManager(
 			inventory.Options{
-				HostRootPath:   a.hostRootPath,
-				InContainer:    a.config.Container.Type != "",
-				StateDirectory: a.config.Agent.StateDirectory,
-				Runner:         a.commandRunner,
-				GloutonVersion: version.Version,
-				Services:       a.inventoryServices,
-				Containers:     a.inventoryContainers,
+				HostRootPath:        a.hostRootPath,
+				InContainer:         a.config.Container.Type != "",
+				PrivilegedDirectory: privilegedInventoryDirectory(),
+				Runner:              a.commandRunner,
+				GloutonVersion:      version.Version,
+				Services:            a.inventoryServices,
+				Containers:          a.inventoryContainers,
 			},
 			a.inventoryAllowed,
 		)
-	} else if a.config.Container.Type == "" {
+	} else {
 		// The local opt-out: the root job stops, and what it collected goes.
-		inventory.RequestPrivileged(a.config.Agent.StateDirectory, false)
+		a.stopPrivilegedInventory()
 	}
 
 	return inventorySource{enabled: a.config.Inventory.Enable, manager: a.inventoryManager}
 }
 
+// stopPrivilegedInventory removes the request for the inventory's root job, and its output: for
+// the local opt-out, and when Bleemeo, the only receiver of the inventory, is disabled.
+func (a *agent) stopPrivilegedInventory() {
+	if runtime.GOOS != "linux" || a.config.Container.Type != "" {
+		return
+	}
+
+	inventory.RequestPrivileged(privilegedInventoryDirectory(), false)
+}
+
+// privilegedInventoryDirectory is where Glouton and the inventory's root job exchange their
+// files, empty when the package did not install the job: there is then nothing to merge.
+func privilegedInventoryDirectory() string {
+	if _, err := os.Stat(inventory.PrivilegedJob); err != nil {
+		return ""
+	}
+
+	return inventory.PrivilegedDirectory
+}
+
 // inventoryAllowed tells whether the account allows the inventory: its commands are not run
-// otherwise.
-func (a *agent) inventoryAllowed() bool {
+// otherwise. known is false while the account's configuration is not known yet.
+func (a *agent) inventoryAllowed() (allowed bool, known bool) {
 	a.l.Lock()
 	connector := a.bleemeoConnector
 	a.l.Unlock()
 
-	return connector != nil && connector.InventoryEnabled()
+	if connector == nil {
+		return false, false
+	}
+
+	return connector.InventoryEnabled()
 }
 
 // inventoryServices returns the active services discovered outside containers, whose

@@ -63,7 +63,8 @@ type Manager struct {
 	jitter  func() time.Duration
 	collect func(ctx context.Context) (Document, error)
 	// allowed tells whether the inventory may be collected at all: the account has the feature.
-	allowed func() bool
+	// known is false while the account's configuration is not known yet.
+	allowed func() (allowed bool, known bool)
 
 	wake chan struct{}
 
@@ -81,8 +82,8 @@ type Manager struct {
 
 // NewManager returns a manager, whose first collection is due after a random delay. Nothing is
 // collected while allowed returns false: the commands are not run for an account without the
-// feature.
-func NewManager(options Options, allowed func() bool) *Manager {
+// feature, nor before the account's configuration is known. A nil allowed allows it.
+func NewManager(options Options, allowed func() (allowed bool, known bool)) *Manager {
 	m := &Manager{
 		options: options,
 		allowed: allowed,
@@ -156,11 +157,19 @@ func (m *Manager) Run(ctx context.Context) error {
 // due tells whether a collection must run now, and schedules the next one when the watched
 // files changed or the manager was invalidated.
 func (m *Manager) due(now time.Time) bool {
-	allowed := m.allowed == nil || m.allowed()
-
-	if !m.options.InContainer {
-		RequestPrivileged(m.options.StateDirectory, allowed)
+	allowed, known := true, true
+	if m.allowed != nil {
+		allowed, known = m.allowed()
 	}
+
+	// While the account's configuration is unknown, as on a first start or a new registration,
+	// the request and the output are left as they are: removing them would lose the output of
+	// the job's last run until its next one.
+	if !m.options.InContainer && known {
+		RequestPrivileged(m.options.PrivilegedDirectory, allowed)
+	}
+
+	allowed = allowed && known
 
 	// What is due stays due until the account allows the collection.
 	if !allowed {
@@ -282,7 +291,7 @@ func (m *Manager) signature() string {
 	}
 
 	if !m.options.InContainer {
-		if part := privilegedSignature(m.options.StateDirectory); part != "" {
+		if part := privilegedSignature(m.options.PrivilegedDirectory, m.now()); part != "" {
 			parts = append(parts, part)
 		}
 	}

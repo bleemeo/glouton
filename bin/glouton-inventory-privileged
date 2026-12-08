@@ -6,13 +6,15 @@
 # inventory Glouton reads itself, unprivileged.
 #
 # Called after each package transaction by glouton-hook-package-modified, hourly by
-# /etc/cron.hourly/glouton, and by the package's post-installation script. It takes no
-# argument and reads no input: the commands it runs are fixed, and none of them changes the
-# host (needrestart runs in list-only mode).
+# glouton-inventory-privileged.timer (or /etc/cron.hourly/glouton where the timer does not
+# run), and by the package's post-installation script. It takes no argument and reads no
+# input: the commands it runs are fixed, and none of them changes the host (needrestart runs
+# in list-only mode). Runs started at the same time wait for each other.
 #
 # It does nothing unless Glouton asked for the inventory: Glouton creates
 # /var/lib/glouton/inventory-privileged.wanted when both the account and the local
 # configuration (inventory.enable) allow it, and removes it, with the output, otherwise.
+# The directory is fixed, on both sides, whatever Glouton's agent.state_directory.
 #
 # Output: /var/lib/glouton/inventory-privileged.out, one section per source, each opened by
 # a line "==== source <name> exit <code>" followed by the command's standard output. Exit 127
@@ -24,6 +26,14 @@
 export PATH="$PATH:/usr/sbin:/sbin:/snap/bin"
 
 STATE_DIR=/var/lib/glouton
+
+# One run at a time: the package's hook, the timer, the cron and the post-installation script
+# may start together. The lock is taken before looking for the request, which Glouton may
+# have withdrawn during the wait. It is in /run, which glouton cannot write to.
+if command -v flock > /dev/null 2>&1; then
+    exec 9> /run/glouton-inventory-privileged.lock
+    flock -w 300 9 || exit 0
+fi
 
 [ -e "$STATE_DIR/inventory-privileged.wanted" ] || exit 0
 
@@ -54,7 +64,14 @@ run_source() {
 # command, with --cacheonly so that it does not refresh the repositories over the network;
 # dnf4 has it as a plugin when dnf-utils is installed, and as the needs-restarting command.
 needs_restarting_services() {
-    dnf_section=$(run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s)
+    # dnf without the command (dnf4 without its plugin) is the command not installed, not
+    # its failure.
+    if command -v dnf > /dev/null 2>&1 && dnf -q needs-restarting --help > /dev/null 2>&1; then
+        dnf_section=$(run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s)
+    else
+        dnf_section="==== source needs-restarting-services exit 127"
+    fi
+
     case "$dnf_section" in
         "==== source needs-restarting-services exit 0"*)
             printf '%s\n' "$dnf_section"
@@ -92,4 +109,14 @@ collect() {
     printf '==== end\n'
 }
 
-collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c "umask 0027; cat > $STATE_DIR/inventory-privileged.out.tmp && mv -f $STATE_DIR/inventory-privileged.out.tmp $STATE_DIR/inventory-privileged.out"
+# Written to a file of its own, then renamed: a reader never sees a partial output, and a run
+# never writes into another's.
+# shellcheck disable=SC2016 # Expanded by the inner shell, from its arguments.
+collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c '
+    tmp=$(mktemp "$1/inventory-privileged.out.XXXXXX") || exit 1
+    if cat > "$tmp" && chmod 0640 "$tmp" && mv -f "$tmp" "$1/inventory-privileged.out"; then
+        exit 0
+    fi
+    rm -f "$tmp"
+    exit 1
+' sh "$STATE_DIR"

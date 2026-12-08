@@ -259,7 +259,7 @@ func TestManagerKeepsTheDocumentThatToldThePendingUpdates(t *testing.T) {
 func TestManagerRunStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 
-	m := NewManager(Options{HostRootPath: t.TempDir()}, func() bool { return true })
+	m := NewManager(Options{HostRootPath: t.TempDir()}, func() (bool, bool) { return true, true })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error)
@@ -285,7 +285,7 @@ func TestManagerWaitsForTheAccount(t *testing.T) {
 	cm := newClockedManager(t, debHost(t))
 	start := cm.now
 	allowed := false
-	cm.allowed = func() bool { return allowed }
+	cm.allowed = func() (bool, bool) { return allowed, true }
 
 	if cm.at(t, start, time.Hour) {
 		t.Error("collected for an account without the feature")
@@ -295,6 +295,48 @@ func TestManagerWaitsForTheAccount(t *testing.T) {
 
 	if !cm.at(t, start, time.Hour+time.Minute) {
 		t.Error("the collection due is not run once the account allows it")
+	}
+}
+
+// TestManagerKeepsThePrivilegedFilesWhileTheAccountIsUnknown checks that the root job's request
+// and output are removed only once the account is known not to allow the inventory.
+func TestManagerKeepsThePrivilegedFilesWhileTheAccountIsUnknown(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	cm.options.PrivilegedDirectory = t.TempDir()
+	start := cm.now
+
+	request := filepath.Join(cm.options.PrivilegedDirectory, PrivilegedRequestFile)
+	output := filepath.Join(cm.options.PrivilegedDirectory, PrivilegedOutputFile)
+
+	for _, name := range []string{request, output} {
+		if err := os.WriteFile(name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	allowed, known := false, false
+	cm.allowed = func() (bool, bool) { return allowed, known }
+
+	if cm.at(t, start, time.Hour) {
+		t.Error("collected before the account's configuration is known")
+	}
+
+	for _, name := range []string{request, output} {
+		if _, err := os.Stat(name); err != nil {
+			t.Errorf("%s went while the account is unknown: %v", name, err)
+		}
+	}
+
+	known = true
+
+	cm.at(t, start, time.Hour+time.Minute)
+
+	for _, name := range []string{request, output} {
+		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there for an account without the feature: %v", name, err)
+		}
 	}
 }
 

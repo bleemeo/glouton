@@ -2,6 +2,8 @@
 Description=Glouton
 Documentation=https://bleemeo.com
 After=network.target
+# Runs the root part of the software inventory hourly; stopped with Glouton.
+Wants=glouton-inventory-privileged.timer
 
 [Service]
 ExecStartPre=!-/usr/sbin/glouton-netstat
