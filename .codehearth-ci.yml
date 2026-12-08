@@ -264,8 +264,9 @@ docker-image:
     platforms: [linux/amd64, linux/arm64/v8, linux/arm/v7]
     tags:
       - $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG
-      # What publish:docker copies to Docker Hub: the branch's tag moves
-      # with the next push, this one names this build alone.
+      # What the publish:docker-* jobs copy to the registries: the
+      # branch's tag moves with the next push, this one names this build
+      # alone.
       - $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
     push: true
     cache: true
@@ -492,32 +493,42 @@ publish:helm:
     - helm package charts/glouton -d dist
     - publish agent-charts "dist/glouton-$CHART_VERSION.tgz" "distribution=proposed"
 
-# The jobs that put the image where it is pulled from, signed in to each
-# registry. DOCKER_TARGETS is every place the image goes:
-#   - agent-images, our registry of the released images, beside the
-#     project's default one that every branch builds into; it takes
-#     glouton's pushes from protected refs only;
-#   - Docker Hub, under both names machines pull, glouton and the older
-#     bleemeo-agent;
-#   - GitHub's registry, beside the open-source repository.
+# The jobs that put the image where it is pulled from. Every one signs in
+# to the forge's registry, which holds the image docker-image built, and
+# to its own destination only: a job never holds another registry's
+# token. The destinations:
+#   - FORGE_IMAGES: agent-images, our registry of the released images,
+#     beside the project's default one that every branch builds into; it
+#     takes glouton's pushes from protected refs only;
+#   - HUB_IMAGES: Docker Hub, under both names machines pull, glouton and
+#     the older bleemeo-agent;
+#   - GHCR_IMAGES: GitHub's registry, beside the open-source repository.
 .docker-release:
   extends: .release
   image: docker.io/library/alpine:3.22
+  variables:
+    FORGE_IMAGES: $CI_REGISTRY/$CI_PROJECT_NAMESPACE/agent-images/glouton
+    HUB_IMAGES: docker.io/bleemeo/glouton docker.io/bleemeo/bleemeo-agent
+    GHCR_IMAGES: ghcr.io/bleemeo/glouton
   before_script:
     - !reference [.release, before_script]
     - apk add --no-cache curl skopeo
     - echo "$CI_REGISTRY_PASSWORD" | skopeo login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+.docker-hub-login:
+  script:
     - echo "$DOCKERHUB_TOKEN" | skopeo login -u "$DOCKERHUB_USER" --password-stdin docker.io
+
+.ghcr-login:
+  script:
     - echo "$GHCR_TOKEN" | skopeo login -u "$GHCR_USER" --password-stdin ghcr.io
-    - >-
-      export DOCKER_TARGETS="$CI_REGISTRY/$CI_PROJECT_NAMESPACE/agent-images/glouton
-      docker.io/bleemeo/glouton docker.io/bleemeo/bleemeo-agent
-      ghcr.io/bleemeo/glouton"
 
 # The image, every architecture as built, under the version and :proposed
-# everywhere. A copy keeps the digest, so the three registries serve the
-# same image. Before publish:files, whose k8s.yaml names the version's tag.
-publish:docker:
+# in DOCKER_TARGETS. A copy keeps the digest, so the three registries
+# serve the same image. One job per registry, so that a red job names
+# the registry that refused, and retrying it copies to that one alone.
+# All three before publish:files, whose k8s.yaml names the version's tag.
+.docker-publish:
   extends: .docker-release
   needs:
     - docker-image
@@ -529,8 +540,30 @@ publish:docker:
     - >-
       for target in $DOCKER_TARGETS; do
       for tag in "$GLOUTON_VERSION" proposed; do
+      echo "copy $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA -> $target:$tag";
       skopeo copy --all "docker://$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "docker://$target:$tag" || exit 1;
       done; done
+
+publish:docker-forge:
+  extends: .docker-publish
+  variables:
+    DOCKER_TARGETS: $FORGE_IMAGES
+
+publish:docker-hub:
+  extends: .docker-publish
+  variables:
+    DOCKER_TARGETS: $HUB_IMAGES
+  before_script:
+    - !reference [.docker-release, before_script]
+    - !reference [.docker-hub-login, script]
+
+publish:docker-ghcr:
+  extends: .docker-publish
+  variables:
+    DOCKER_TARGETS: $GHCR_IMAGES
+  before_script:
+    - !reference [.docker-release, before_script]
+    - !reference [.ghcr-login, script]
 
 # The binaries, the installers and the manifest, all under the name
 # glouton: the mirror lays them out as packages.bleemeo.com has them and
@@ -552,7 +585,9 @@ publish:files:
     - { job: "publish:deb", artifacts: false }
     - { job: "publish:rpm", artifacts: false }
     - { job: "publish:helm", artifacts: false }
-    - { job: "publish:docker", artifacts: false }
+    - { job: "publish:docker-forge", artifacts: false }
+    - { job: "publish:docker-hub", artifacts: false }
+    - { job: "publish:docker-ghcr", artifacts: false }
   script:
     - apk add --no-cache curl
     - >-
@@ -586,6 +621,14 @@ release:cut:
   resource_group: release
   needs:
     - { job: "publish:files", artifacts: false }
+  # One job, unlike publishing: the cut is a single button whose order
+  # matters (agent-files last), so it signs in everywhere.
+  variables:
+    DOCKER_TARGETS: $FORGE_IMAGES $HUB_IMAGES $GHCR_IMAGES
+  before_script:
+    - !reference [.docker-release, before_script]
+    - !reference [.docker-hub-login, script]
+    - !reference [.ghcr-login, script]
   script:
     - promote agent-deb '*-proposed' '*' "$GLOUTON_VERSION"
     - promote agent-rpm '*-proposed' '*' "$GLOUTON_VERSION"
@@ -594,6 +637,7 @@ release:cut:
     # leaves the registry it is in.
     - >-
       for target in $DOCKER_TARGETS; do
+      echo "copy $target:$GLOUTON_VERSION -> $target:latest";
       skopeo copy --all "docker://$target:$GLOUTON_VERSION" "docker://$target:latest" || exit 1;
       done
     - promote agent-files proposed stable "$GLOUTON_VERSION"
