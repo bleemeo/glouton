@@ -610,3 +610,58 @@ func TestReadAllBodySize(t *testing.T) {
 		})
 	}
 }
+
+func TestParserReaderMaxEntries(t *testing.T) {
+	t.Parallel()
+
+	series := func(count int) []byte {
+		var buf bytes.Buffer
+
+		for i := range count {
+			fmt.Fprintf(&buf, "a{b=\"%d\"} 1\n", i)
+		}
+
+		return buf.Bytes()
+	}
+
+	families := func(count int) []byte {
+		var buf bytes.Buffer
+
+		for i := range count {
+			fmt.Fprintf(&buf, "# TYPE a%d gauge\n", i)
+		}
+
+		return buf.Bytes()
+	}
+
+	// Keeps the series whose label b is even.
+	evenOnly := func(lbls labels.Labels) bool {
+		b, err := strconv.Atoi(lbls.Get("b"))
+
+		return err == nil && b%2 == 0
+	}
+
+	tests := []struct {
+		name    string
+		data    []byte
+		filter  func(lbls labels.Labels) bool
+		wantErr error
+	}{
+		// One family holds every series.
+		{name: "at limit", data: series(maxEntries - 1)},
+		{name: "over limit", data: series(maxEntries), wantErr: errTooManySeries},
+		{name: "families without series", data: families(maxEntries + 1), wantErr: errTooManySeries},
+		{name: "filtered out series do not count", data: series(2 * (maxEntries - 1)), filter: evenOnly},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := parserReader(tt.data, tt.filter)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("parserReader() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}

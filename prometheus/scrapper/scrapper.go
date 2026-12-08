@@ -42,11 +42,17 @@ const (
 	defaultGatherTimeout = 10 * time.Second
 	// maxBodySize is the size of the largest response read from an exporter.
 	maxBodySize = 64 << 20
+	// maxEntries is the number of series and metric families kept from one response.
+	// maxBodySize does not bound what parsing makes of the response: each kept series costs
+	// a few hundred bytes, many times the size of its line, and the response of a container
+	// is filtered by the container's own allow list. Above it, the scrape fails.
+	maxEntries = 10_000
 )
 
 var (
-	errParseError   = errors.New("text format parsing error: ")
-	errBodyTooLarge = errors.New("response body too large")
+	errParseError    = errors.New("text format parsing error: ")
+	errBodyTooLarge  = errors.New("response body too large")
+	errTooManySeries = errors.New("too many series")
 )
 
 type TargetError struct {
@@ -211,6 +217,7 @@ func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.Met
 
 	result := make([]*dto.MetricFamily, 0)
 	nameToIdx := make(map[string]int)
+	entries := 0
 
 	for {
 		et, err = p.Next()
@@ -261,6 +268,19 @@ func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.Met
 		}
 
 		idx, entryExists := nameToIdx[metricName]
+
+		if !entryExists {
+			entries++
+		}
+
+		if et == textparse.EntrySeries {
+			entries++
+		}
+
+		if entries > maxEntries {
+			return nil, fmt.Errorf("%w: more than %d series and metric families", errTooManySeries, maxEntries)
+		}
+
 		if !entryExists {
 			idx = len(result)
 			nameToIdx[metricName] = idx
