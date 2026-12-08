@@ -4,4 +4,8 @@ Documentation=https://bleemeo.com
 
 [Service]
 Type=oneshot
+# Started by the package manager's hook during a transaction: what it reads is worth reading
+# once the transaction and its other hooks are done. A start while waiting joins this run.
+ExecStartPre=/bin/sleep 60
 ExecStart=/usr/lib/glouton/glouton-inventory-privileged
+TimeoutStartSec=15min

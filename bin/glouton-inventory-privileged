@@ -5,11 +5,12 @@
 # libraries, the Ubuntu Pro state and the live kernel patching state. Everything else of the
 # inventory Glouton reads itself, unprivileged.
 #
-# Called after each package transaction by glouton-hook-package-modified, hourly by
-# glouton-inventory-privileged.timer (or /etc/cron.hourly/glouton where the timer does not
-# run), and by the package's post-installation script. It takes no argument and reads no
-# input: the commands it runs are fixed, and none of them changes the host (needrestart runs
-# in list-only mode). Runs started at the same time wait for each other.
+# Run by glouton-inventory-privileged.service: hourly by its timer, and after each package
+# transaction, started in the background by glouton-hook-package-modified so that the package
+# manager does not wait for it. Where systemd does not run, /etc/cron.hourly/glouton and the
+# hook run it directly. It takes no argument and reads no input: the commands it runs are
+# fixed, and none of them changes the host (needrestart runs in list-only mode). Runs started
+# at the same time wait for each other.
 #
 # It does nothing unless Glouton asked for the inventory: Glouton creates
 # /var/lib/glouton/inventory-privileged.wanted when both the account and the local
@@ -27,8 +28,8 @@ export PATH="$PATH:/usr/sbin:/sbin:/snap/bin"
 
 STATE_DIR=/var/lib/glouton
 
-# One run at a time: the package's hook, the timer, the cron and the post-installation script
-# may start together. The lock is taken before looking for the request, which Glouton may
+# One run at a time: the service (from the timer or the package's hook) and the cron may start
+# together. The lock is taken before looking for the request, which Glouton may
 # have withdrawn during the wait. It is in /run, which glouton cannot write to.
 if command -v flock > /dev/null 2>&1; then
     exec 9> /run/glouton-inventory-privileged.lock
@@ -36,6 +37,15 @@ if command -v flock > /dev/null 2>&1; then
 fi
 
 [ -e "$STATE_DIR/inventory-privileged.wanted" ] || exit 0
+
+# limited COMMAND [ARGUMENTS...] runs a command at a low priority, stopped after 60 seconds.
+limited() {
+    if command -v timeout > /dev/null 2>&1; then
+        LC_ALL=C timeout 60 nice -n 10 "$@"
+    else
+        LC_ALL=C nice -n 10 "$@"
+    fi
+}
 
 # run_source NAME COMMAND [ARGUMENTS...] writes the section of one source.
 run_source() {
@@ -47,11 +57,7 @@ run_source() {
         return
     fi
 
-    if command -v timeout > /dev/null 2>&1; then
-        output=$(LC_ALL=C timeout 60 nice -n 10 "$@" 2> /dev/null)
-    else
-        output=$(LC_ALL=C nice -n 10 "$@" 2> /dev/null)
-    fi
+    output=$(limited "$@" 2> /dev/null)
     code=$?
 
     printf '==== source %s exit %d\n' "$name" "$code"
@@ -66,7 +72,7 @@ run_source() {
 needs_restarting_services() {
     # dnf without the command (dnf4 without its plugin) is the command not installed, not
     # its failure.
-    if command -v dnf > /dev/null 2>&1 && dnf -q needs-restarting --help > /dev/null 2>&1; then
+    if command -v dnf > /dev/null 2>&1 && limited dnf -q needs-restarting --help > /dev/null 2>&1; then
         dnf_section=$(run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s)
     else
         dnf_section="==== source needs-restarting-services exit 127"

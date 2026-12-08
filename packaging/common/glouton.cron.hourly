@@ -17,7 +17,10 @@ random_sleep()
 random_sleep
 
 glouton-netstat 2> /dev/null || true
-# glouton-inventory-privileged.timer runs it where it is active: the cron is the fallback.
-if ! systemctl is-active --quiet glouton-inventory-privileged.timer 2> /dev/null; then
+# Under systemd, glouton-inventory-privileged.timer runs it while Glouton runs: the cron is the
+# fallback until Glouton restarts after the upgrade that brought the timer, and runs nothing
+# for a stopped Glouton.
+if [ ! -d /run/systemd/system ] || { systemctl is-active --quiet glouton.service \
+        && ! systemctl is-active --quiet glouton-inventory-privileged.timer; }; then
     /usr/lib/glouton/glouton-inventory-privileged 2> /dev/null || true
 fi

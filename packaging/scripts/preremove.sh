@@ -7,6 +7,13 @@ case "$1" in
 esac
 
 case "$1" in
+    remove|0)
+        # The root part of the software inventory stops: its request goes, with its output.
+        rm -f /var/lib/glouton/inventory-privileged.wanted /var/lib/glouton/inventory-privileged.out
+        ;;
+esac
+
+case "$1" in
     upgrade)
         # On Debian, we stop in pre-remove.
 	test -e /lib/init/upstart-job && stop glouton

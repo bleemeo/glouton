@@ -167,6 +167,7 @@ func TestPrivilegedUnusable(t *testing.T) {
 	}{
 		{name: "missing", want: errPrivilegedMissing, now: fixtureDate()},
 		{name: "stale", content: string(attached), now: fixtureDate().Add(3 * time.Hour), want: errPrivilegedStale},
+		{name: "clock went back", content: string(attached), now: fixtureDate().Add(-2 * time.Hour), want: errPrivilegedAhead},
 		{name: "cut short", content: strings.TrimSuffix(string(attached), "==== end\n"), now: fixtureDate(), want: errPrivilegedIncomplete},
 		{name: "another format", content: "glouton-inventory-privileged 2\n" + string(attached), now: fixtureDate(), want: errPrivilegedMalformed},
 	}
@@ -377,6 +378,19 @@ func TestPrivilegedSignatureIgnoresTheDate(t *testing.T) {
 	if changed == later {
 		t.Error("a new service to restart does not change the signature")
 	}
+
+	// The client's answer changes with its last check, not what the document says.
+	livepatch := func(lastCheck string) string {
+		return write(privilegedHeader + "\ngenerated_at 2026-12-08T10:00:00Z\n==== source livepatch exit 0\n" +
+			`{"last-check": "` + lastCheck + `", "status": [{"running": true, "livepatch": {"checkState": "checked", "patchState": "applied"}}]}` +
+			"\n" + privilegedEnd + "\n")
+	}
+
+	if livepatch("2026-12-08T09:00:00Z") != livepatch("2026-12-08T10:00:00Z") {
+		t.Error("Livepatch's last check changes the signature")
+	}
+
+	changed = write(privilegedHeader + "\ngenerated_at 2026-12-08T10:00:00Z\n==== source needrestart exit 0\nNEEDRESTART-SVC: ssh.service\n" + privilegedEnd + "\n")
 
 	// The same content, once too old to be used, is a change: the collection drops it.
 	if stale := privilegedSignature(privilegedDirectory, fixtureDate().Add(3*time.Hour+time.Minute)); stale == changed {

@@ -52,6 +52,9 @@ const (
 	// privilegedMaxAge is the oldest output still used: the timer (or cron) runs it every
 	// hour. Keep errPrivilegedStale in step.
 	privilegedMaxAge = 3 * time.Hour
+	// privilegedMaxAhead is how far in the future an output may be dated: beyond, the clock went
+	// back since the job ran, and how old the output is cannot be told.
+	privilegedMaxAhead = 10 * time.Minute
 
 	// sourcePrivileged is the collector.errors source of the output as a whole.
 	sourcePrivileged = "inventory-privileged"
@@ -67,6 +70,7 @@ const (
 var (
 	errPrivilegedMissing    = errors.New("not written yet by glouton-inventory-privileged (it runs after each package transaction and hourly)")
 	errPrivilegedStale      = errors.New("older than 3 hours: glouton-inventory-privileged no longer runs")
+	errPrivilegedAhead      = errors.New("dated in the future: the clock went back since glouton-inventory-privileged ran")
 	errPrivilegedMalformed  = errors.New("not written by this version of glouton-inventory-privileged")
 	errPrivilegedIncomplete = errors.New("incomplete")
 	errProStatus            = errors.New("pro status did not succeed")
@@ -197,8 +201,13 @@ func (c *collector) readPrivileged() (privilegedOutput, error) {
 		return privilegedOutput{}, err
 	}
 
-	if c.options.Now().Sub(result.generatedAt) > privilegedMaxAge {
+	age := c.options.Now().Sub(result.generatedAt)
+
+	switch {
+	case age > privilegedMaxAge:
 		return privilegedOutput{}, errPrivilegedStale
+	case age < -privilegedMaxAhead:
+		return privilegedOutput{}, errPrivilegedAhead
 	}
 
 	return result, nil
@@ -502,42 +511,30 @@ func parseKpatchList(output string) *Livepatch {
 	}
 }
 
-// privilegedSignature sums up the root job's data, not its date: the hourly run rewrites the
-// file, and only a change of what it tells is worth a collection. Its date counts once only:
-// when it gets older than privilegedMaxAge at now, the data is no longer used, which is a
-// change too.
+// privilegedSignature sums up what the root job's output gives the document at now, not the
+// output itself: the hourly run rewrites the file with its date, and the client's answers carry
+// some that change every time (Livepatch's last check). Only a change of what the document
+// would say is worth a collection, an output getting stale or unusable included.
 func privilegedSignature(privilegedDirectory string, now time.Time) string {
 	if privilegedDirectory == "" {
 		return ""
 	}
 
-	content, err := os.ReadFile(filepath.Join(privilegedDirectory, PrivilegedOutputFile))
+	c := &collector{options: Options{PrivilegedDirectory: privilegedDirectory, Now: func() time.Time { return now }}}
+
+	var doc Document
+
+	c.applyPrivileged(&doc)
+
+	encoded, err := json.Marshal([]any{doc.ServicesToRestart, doc.OS.UbuntuPro, doc.Kernel.Livepatch, doc.Collector.Errors})
 	if err != nil {
 		return ""
 	}
 
 	hash := fnv.New64a()
-	stale := false
+	_, _ = hash.Write(encoded)
 
-	for line := range strings.Lines(string(content)) {
-		value, ok := strings.CutPrefix(line, "generated_at ")
-		if !ok {
-			_, _ = hash.Write([]byte(line))
-
-			continue
-		}
-
-		if at, err := time.Parse(time.RFC3339, strings.TrimSpace(value)); err == nil {
-			stale = now.Sub(at) > privilegedMaxAge
-		}
-	}
-
-	signature := fmt.Sprintf("%s:%x", PrivilegedOutputFile, hash.Sum64())
-	if stale {
-		signature += ":stale"
-	}
-
-	return signature
+	return fmt.Sprintf("%s:%x", PrivilegedOutputFile, hash.Sum64())
 }
 
 // RequestPrivileged keeps the request for the root job in privilegedDirectory while the

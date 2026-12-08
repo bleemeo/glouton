@@ -4,8 +4,14 @@
 set -e
 
 glouton-netstat 2> /dev/null || true
-# Before the reload: the reload makes Glouton collect the inventory again.
-/usr/lib/glouton/glouton-inventory-privileged 2> /dev/null || true
+# The root part of the software inventory, in the background: the package manager waits for
+# this hook, and the job is better run once the transaction and the other hooks are done (the
+# service waits a minute first). Glouton collects again when the job's output changes.
+if [ -d /run/systemd/system ]; then
+    systemctl start --no-block glouton-inventory-privileged.service 2> /dev/null || true
+else
+    (sleep 60; /usr/lib/glouton/glouton-inventory-privileged) > /dev/null 2>&1 < /dev/null &
+fi
 
 if systemctl is-active --quiet glouton 2>/dev/null; then
     systemctl reload glouton
