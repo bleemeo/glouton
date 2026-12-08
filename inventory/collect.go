@@ -60,6 +60,9 @@ type Options struct {
 	// Services returns the services discovered on the host, outside containers; nil to
 	// collect without them.
 	Services func() []DiscoveredService
+	// Containers returns the host's containers, for the images they use; nil to collect
+	// without them.
+	Containers ContainersFunc
 	// Now and KernelRelease default to the clock and the running kernel; tests replace them.
 	Now           func() time.Time
 	KernelRelease func() (string, error)
@@ -128,6 +131,7 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 
 	c.applyPrivileged(&doc)
 	c.collectServices(ctx, &doc)
+	c.collectContainerImages(ctx, &doc)
 
 	doc.Normalize()
 

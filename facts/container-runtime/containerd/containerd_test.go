@@ -1427,3 +1427,28 @@ func TestContainerdDiagnosticArchiveNetNamespace(t *testing.T) {
 		t.Errorf("containers in containerd.json = %v, want %v", got, want)
 	}
 }
+
+func TestRepoDigest(t *testing.T) {
+	t.Parallel()
+
+	const digest = "sha256:0123abcd"
+
+	cases := map[string]string{
+		"docker.io/library/nginx:1.27":       "docker.io/library/nginx@" + digest,
+		"registry.k8s.io/pause":              "registry.k8s.io/pause@" + digest,
+		"localhost:5000/team/app:v2":         "localhost:5000/team/app@" + digest,
+		"localhost:5000/team/app":            "localhost:5000/team/app@" + digest,
+		"ghcr.io/org/app:v1@sha256:0123abcd": "ghcr.io/org/app@" + digest,
+		"":                                   "",
+	}
+
+	for name, want := range cases {
+		if got := repoDigest(name, digest); got != want {
+			t.Errorf("repoDigest(%q) = %q, want %q", name, got, want)
+		}
+	}
+
+	if got := repoDigest("nginx:1.27", ""); got != "" {
+		t.Errorf("repoDigest without digest = %q", got)
+	}
+}

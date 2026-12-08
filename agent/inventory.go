@@ -17,9 +17,12 @@
 package agent
 
 import (
+	"context"
 	"runtime"
+	"time"
 
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
+	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/inventory"
 	"github.com/bleemeo/glouton/version"
 )
@@ -41,6 +44,7 @@ func (a *agent) setupInventory() bleemeoTypes.InventorySource {
 				Runner:         a.commandRunner,
 				GloutonVersion: version.Version,
 				Services:       a.inventoryServices,
+				Containers:     a.inventoryContainers,
 			},
 			a.inventoryAllowed,
 		)
@@ -85,6 +89,16 @@ func (a *agent) inventoryServices() []inventory.DiscoveredService {
 	}
 
 	return result
+}
+
+// inventoryContainers returns the host's containers, running or stopped, except those the
+// configuration ignores, from the runtime's cache.
+func (a *agent) inventoryContainers(ctx context.Context) ([]facts.Container, error) {
+	if a.containerRuntime == nil {
+		return nil, nil
+	}
+
+	return a.containerRuntime.Containers(ctx, time.Hour, false)
 }
 
 // inventorySource is the inventory as the Bleemeo connector reads it. With inventory.enable

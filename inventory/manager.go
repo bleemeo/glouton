@@ -252,7 +252,7 @@ func Encode(doc Document) ([]byte, error) {
 
 // signature sums up the files whose change means the inventory may have: the package
 // databases, the package manager's metadata and locks, the reboot flag (a stat each), what the
-// root job collected and the discovered services.
+// root job collected, the discovered services and the images the containers use.
 func (m *Manager) signature() string {
 	c := &collector{options: m.options}
 
@@ -291,6 +291,10 @@ func (m *Manager) signature() string {
 		if part := servicesSignature(m.options.Services()); part != "" {
 			parts = append(parts, part)
 		}
+	}
+
+	if part := imagesSignature(context.Background(), m.options.Containers); part != "" {
+		parts = append(parts, part)
 	}
 
 	return strings.Join(parts, "\n")

@@ -1214,6 +1214,42 @@ func (c dockerContainer) ImageTags(ctx context.Context) ([]string, error) {
 	return tags, nil
 }
 
+// ImageDetails inspects the container's image: its repo digests, platform, build date and labels.
+func (c dockerContainer) ImageDetails(ctx context.Context) (facts.ImageDetails, error) {
+	c.d.l.Lock()
+	cl, err := c.d.getClient(ctx)
+	c.d.l.Unlock()
+
+	if err != nil {
+		return facts.ImageDetails{}, err
+	}
+
+	img, err := cl.ImageInspect(ctx, c.ImageID())
+	if err != nil {
+		return facts.ImageDetails{}, err
+	}
+
+	details := facts.ImageDetails{RepoDigests: img.RepoDigests}
+
+	if img.Os != "" && img.Architecture != "" {
+		details.Platform = img.Os + "/" + img.Architecture
+
+		if img.Variant != "" {
+			details.Platform += "/" + img.Variant
+		}
+	}
+
+	if created, err := time.Parse(time.RFC3339Nano, img.Created); err == nil && !created.IsZero() {
+		details.CreatedAt = created
+	}
+
+	if img.Config != nil {
+		details.Labels = img.Config.Labels
+	}
+
+	return details, nil
+}
+
 func (c dockerContainer) Labels() map[string]string {
 	if c.inspect.Config == nil {
 		return nil

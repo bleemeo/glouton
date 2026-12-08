@@ -1521,6 +1521,40 @@ func (c containerObject) ImageTags(_ context.Context) ([]string, error) {
 	return []string{nameSplit[1]}, nil
 }
 
+// ImageDetails gives the digest containerd pulled the image by, as a repo digest: containerd's
+// image ID is the digest of the manifest (or index) it pulled, the one the registry serves. An
+// image imported rather than pulled has one too, which no registry knows. The platform, build
+// date and labels would need a read of the image's configuration from the content store: not
+// given.
+func (c containerObject) ImageDetails(_ context.Context) (facts.ImageDetails, error) {
+	var details facts.ImageDetails
+
+	if digest := repoDigest(c.ImageName(), c.imageID); digest != "" {
+		details.RepoDigests = []string{digest}
+	}
+
+	return details, nil
+}
+
+// repoDigest returns "repository@digest" for an image name with or without a tag or digest.
+func repoDigest(name, digest string) string {
+	if !strings.HasPrefix(digest, "sha256:") {
+		return ""
+	}
+
+	repository, _, _ := strings.Cut(name, "@")
+
+	if i := strings.LastIndex(repository, ":"); i > strings.LastIndex(repository, "/") {
+		repository = repository[:i]
+	}
+
+	if repository == "" {
+		return ""
+	}
+
+	return repository + "@" + digest
+}
+
 func (c containerObject) Labels() map[string]string {
 	return c.info.Labels
 }

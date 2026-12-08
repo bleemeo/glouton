@@ -38,6 +38,25 @@ const (
 	labelFalse                 = "false"
 )
 
+// ImageDetails describes a container's image as its runtime knows it, for the software
+// inventory: registry references and metadata, never the image's contents.
+type ImageDetails struct {
+	// RepoDigests are the image's digests in the registries it was pulled from, as
+	// "name@sha256:…"; empty for an image built locally.
+	RepoDigests []string
+	// Platform is "os/arch[/variant]", empty when unknown.
+	Platform string
+	// CreatedAt is when the image was built, zero when unknown.
+	CreatedAt time.Time
+	// Labels are the image's labels.
+	Labels map[string]string
+}
+
+// ImageDetailer is implemented by the containers whose runtime can describe their image.
+type ImageDetailer interface {
+	ImageDetails(ctx context.Context) (ImageDetails, error)
+}
+
 // Container is an interface that defines all the information retrievable of a container.
 type Container interface {
 	Annotations() map[string]string
