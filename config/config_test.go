@@ -1910,6 +1910,12 @@ func TestCensorSecretItem(t *testing.T) {
 			want:  "http://proxy.example.com:3128",
 		},
 		{
+			name:  "blackbox basic_auth",
+			key:   "blackbox.modules.mymod.http.basic_auth",
+			value: map[string]any{"username": "user", "password": "s3cr3t"},
+			want:  CensoredValue,
+		},
+		{
 			name:  "empty secret is not censored",
 			key:   "blackbox.modules.mymod.http.bearer_token",
 			value: "",
@@ -1958,6 +1964,12 @@ func TestCensorURLSecrets(t *testing.T) {
 			name:  "userinfo and query secret combined",
 			value: "http://user:pass@host:1234/p?api_key=xyz",
 			want:  "http://user:" + CensoredValue + "@host:1234/p?api_key=" + CensoredValue,
+		},
+		{
+			name:  "query secrets named like the container environment's",
+			value: "https://hooks.example.com/send?pwd=s3cr3t&auth=s3cr3t&pass=s3cr3t&credential=s3cr3t&to=ops",
+			want: "https://hooks.example.com/send?pwd=" + CensoredValue + "&auth=" + CensoredValue +
+				"&pass=" + CensoredValue + "&credential=" + CensoredValue + "&to=ops",
 		},
 		{
 			name:  "no secret query parameter is preserved",

@@ -41,6 +41,8 @@ func TestObfuscateEnv(t *testing.T) {
 		"REDIS_URL=redis://:S3cr3t@redis:6379/0",
 		"JDBC_URL=jdbc:postgresql://db/app?user=app&password=S3cr3t",
 		"SERVICE_URL=https://user@example.com/path",
+		"NOTIFY_URL=https://hooks.example.com/send?pwd=S3cr3t&to=ops",
+		"WEBHOOK_URL=https://hooks.example.com/send?auth=S3cr3t",
 	}
 
 	want := []string{
@@ -59,6 +61,8 @@ func TestObfuscateEnv(t *testing.T) {
 		"REDIS_URL=redis://:*****@redis:6379/0",
 		"JDBC_URL=jdbc:postgresql://db/app?user=app&password=*****",
 		"SERVICE_URL=https://user@example.com/path",
+		"NOTIFY_URL=https://hooks.example.com/send?pwd=*****&to=ops",
+		"WEBHOOK_URL=https://hooks.example.com/send?auth=*****",
 	}
 
 	ObfuscateEnv(env)

@@ -1440,7 +1440,7 @@ func migrateServices(config map[string]any) prometheus.MultiError {
 	return warnings
 }
 
-// Dump returns a copy of the whole configuration with secrets retracted (any key containing "key", "secret", "password" or "passwd").
+// Dump returns a copy of the whole configuration with secrets retracted (any key IsSecret matches).
 func Dump(config Config) map[string]any {
 	k := koanf.New(delimiter)
 	_ = k.Load(structs.Provider(config, Tag), nil)
@@ -1460,7 +1460,7 @@ func dumpMap(root map[string]any) map[string]any {
 
 // CensorSecretItem returns the item value with secrets and passwords redacted for safe external use.
 func CensorSecretItem(key string, value any) any {
-	if isSecret(key) {
+	if IsSecret(key) {
 		// Don't censor unset secrets.
 		if valueStr, ok := value.(string); ok && valueStr == "" {
 			return ""
@@ -1475,16 +1475,19 @@ func CensorSecretItem(key string, value any) any {
 	case []any:
 		return dumpList(value)
 	case string:
-		// Redact credentials embedded in URL values (e.g. proxy_url=http://user:pass@host) not caught by isSecret.
+		// Redact credentials embedded in URL values (e.g. proxy_url=http://user:pass@host) not caught by IsSecret.
 		return CensorURLCredentials(value)
 	default:
 		return value
 	}
 }
 
-// isSecret returns whether the given config key corresponds to a secret.
-func isSecret(key string) bool {
-	for _, name := range []string{"key", "secret", keyPassword, "passwd", "token", "credentials"} {
+// IsSecret returns whether the given key corresponds to a secret: whether it contains "key", "secret", "pass"
+// (password, passwd), "pwd", "token", "credential" or "auth". It is shared by the config dump, URL query
+// parameters and the container environment, so that a secret censored in one is censored in the others.
+// The match is case-sensitive: lowercase key first when its case doesn't matter.
+func IsSecret(key string) bool {
+	for _, name := range []string{"key", "secret", "pass", "pwd", "token", "credential", "auth"} {
 		if strings.Contains(key, name) {
 			return true
 		}
@@ -1517,7 +1520,7 @@ func CensorURLCredentials(value string) string {
 	return censored[:at] + ":" + CensoredValue + censored[at:]
 }
 
-// CensorURLSecrets redacts an URL's userinfo credentials and secret-looking query parameters (see CensorURLCredentials, isSecret).
+// CensorURLSecrets redacts an URL's userinfo credentials and secret-looking query parameters (see CensorURLCredentials, IsSecret).
 // Meant for diagnostic output; metric labels keep the original URL to preserve metric identity.
 func CensorURLSecrets(value string) string {
 	return CensorURLCredentials(censorURLQuerySecrets(value))
@@ -1545,7 +1548,7 @@ func censorURLQuerySecrets(value string) string {
 			decodedName = name
 		}
 
-		if isSecret(strings.ToLower(decodedName)) {
+		if IsSecret(strings.ToLower(decodedName)) {
 			params[i] = name + "=" + CensoredValue
 			changed = true
 		}
