@@ -1,0 +1,4 @@
+postgresql-16: /usr/lib/postgresql/16/bin/postgres
+docker-ce: /usr/bin/dockerd
+telnet:amd64: /bin/telnet
+diversion by dpkg from: /usr/bin/dockerd

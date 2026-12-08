@@ -40,6 +40,7 @@ func (a *agent) setupInventory() bleemeoTypes.InventorySource {
 				StateDirectory: a.config.Agent.StateDirectory,
 				Runner:         a.commandRunner,
 				GloutonVersion: version.Version,
+				Services:       a.inventoryServices,
 			},
 			a.inventoryAllowed,
 		)
@@ -59,6 +60,31 @@ func (a *agent) inventoryAllowed() bool {
 	a.l.Unlock()
 
 	return connector != nil && connector.InventoryEnabled()
+}
+
+// inventoryServices returns the active services discovered outside containers, whose
+// executable a host package may own.
+func (a *agent) inventoryServices() []inventory.DiscoveredService {
+	if a.discovery == nil {
+		return nil
+	}
+
+	services, _ := a.discovery.GetLatestDiscovery()
+	result := make([]inventory.DiscoveredService, 0, len(services))
+
+	for _, service := range services {
+		if !service.Active || service.ContainerID != "" || service.ExePath == "" {
+			continue
+		}
+
+		result = append(result, inventory.DiscoveredService{
+			Name:     service.Name,
+			Instance: service.Instance,
+			ExePath:  service.ExePath,
+		})
+	}
+
+	return result
 }
 
 // inventorySource is the inventory as the Bleemeo connector reads it. With inventory.enable

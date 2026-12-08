@@ -57,6 +57,9 @@ type Options struct {
 	StateDirectory string
 	Runner         Runner
 	GloutonVersion string
+	// Services returns the services discovered on the host, outside containers; nil to
+	// collect without them.
+	Services func() []DiscoveredService
 	// Now and KernelRelease default to the clock and the running kernel; tests replace them.
 	Now           func() time.Time
 	KernelRelease func() (string, error)
@@ -124,6 +127,7 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 	}
 
 	c.applyPrivileged(&doc)
+	c.collectServices(ctx, &doc)
 
 	doc.Normalize()
 
