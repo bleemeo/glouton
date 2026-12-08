@@ -371,8 +371,62 @@ func TestParseDpkgSearch(t *testing.T) {
 		"/usr/share/doc/libc6": {{name: "libc6", arch: "amd64"}, {name: "libc6", arch: "i386"}},
 		"/usr/sbin/sshd":       {{name: "openssh-server"}},
 	}
-	if diff := cmp.Diff(want, parseDpkgSearch(output), cmp.AllowUnexported(owner{})); diff != "" {
+
+	owners, rejected := parseDpkgSearch(output)
+	if diff := cmp.Diff(want, owners, cmp.AllowUnexported(owner{})); diff != "" {
 		t.Errorf("parseDpkgSearch (-want +got):\n%s", diff)
+	}
+
+	if diff := cmp.Diff(map[string]bool{"/not/a/package": true}, rejected); diff != "" {
+		t.Errorf("rejected (-want +got):\n%s", diff)
+	}
+}
+
+func TestDebOwnersRejectedLine(t *testing.T) {
+	t.Parallel()
+
+	// dpkg answered a line whose package names cannot be read: unknown, not owned by none.
+	command := "dpkg-query --search /usr/sbin/odd /sbin/odd /opt/none"
+	c := &collector{options: Options{Runner: fakeRunner{
+		outputs:   map[string]string{command: "dpkg-search-rejected.txt"},
+		exitCodes: map[string]int{command: 1},
+	}}}
+
+	owners, err := c.debOwners(t.Context(), []string{"/usr/sbin/odd", "/opt/none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if diff := cmp.Diff(map[string]*owner{"/opt/none": nil}, owners, cmp.AllowUnexported(owner{})); diff != "" {
+		t.Errorf("debOwners (-want +got):\n%s", diff)
+	}
+}
+
+func TestExecutableOwner(t *testing.T) {
+	t.Parallel()
+
+	link := executable{path: "/usr/bin/x", resolved: "/usr/lib/b/x", exists: true}
+
+	cases := []struct {
+		name   string
+		owners map[string]*owner
+		want   *owner
+		ok     bool
+	}{
+		{"target owned", map[string]*owner{"/usr/bin/x": nil, "/usr/lib/b/x": {name: "b"}}, &owner{name: "b"}, true},
+		{"link owned", map[string]*owner{"/usr/bin/x": {name: "a"}, "/usr/lib/b/x": nil}, &owner{name: "a"}, true},
+		{"both by one package", map[string]*owner{"/usr/bin/x": {name: "b"}, "/usr/lib/b/x": {name: "b"}}, &owner{name: "b"}, true},
+		// A link owned by one package to a file of another: which one cannot be told.
+		{"two packages", map[string]*owner{"/usr/bin/x": {name: "a"}, "/usr/lib/b/x": {name: "b"}}, nil, false},
+		{"none", map[string]*owner{"/usr/bin/x": nil, "/usr/lib/b/x": nil}, nil, true},
+		{"target unknown", map[string]*owner{"/usr/bin/x": nil}, nil, false},
+	}
+
+	for _, tc := range cases {
+		got, ok := link.owner(tc.owners)
+		if ok != tc.ok || cmp.Diff(tc.want, got, cmp.AllowUnexported(owner{})) != "" {
+			t.Errorf("%s: owner = %+v, %v, want %+v, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
 	}
 }
 
@@ -405,14 +459,20 @@ func TestUsableServicesInterpreters(t *testing.T) {
 		{Name: "web", ExePath: "/usr/bin/python3.12"},
 		{Name: "rabbitmq", ExePath: "/usr/lib/erlang/erts-15.2/bin/beam.smp"},
 		{Name: "front", ExePath: "/usr/bin/node"},
+		{Name: "bot", ExePath: "/usr/local/bin/bun"},
 		// Not interpreters: services of their own.
 		{Name: "phpfpm", ExePath: "/usr/sbin/php-fpm8.3"},
 		{Name: "nginx", ExePath: "/usr/sbin/nginx"},
+		// A runtime the service's package ships: it tells the package.
+		{Name: "elasticsearch", ExePath: "/usr/share/elasticsearch/jdk/bin/java"},
+		{Name: "gitlab", ExePath: "/opt/gitlab/embedded/bin/ruby"},
 	}
 
 	want := []DiscoveredService{
 		{Name: "phpfpm", ExePath: "/usr/sbin/php-fpm8.3"},
 		{Name: "nginx", ExePath: "/usr/sbin/nginx"},
+		{Name: "elasticsearch", ExePath: "/usr/share/elasticsearch/jdk/bin/java"},
+		{Name: "gitlab", ExePath: "/opt/gitlab/embedded/bin/ruby"},
 	}
 	if diff := cmp.Diff(want, usableServices(services)); diff != "" {
 		t.Errorf("usableServices (-want +got):\n%s", diff)
@@ -448,15 +508,24 @@ func TestServicesSignature(t *testing.T) {
 	b := []DiscoveredService{{Name: "b", ExePath: "/usr/bin/b"}, {Name: "a", ExePath: "/usr/bin/a"}}
 	moved := []DiscoveredService{{Name: "a", ExePath: "/opt/a"}, {Name: "b", ExePath: "/usr/bin/b"}}
 
-	if servicesSignature(a) != servicesSignature(b) {
+	itself := func(path string) string { return path }
+
+	if servicesSignature(a, itself) != servicesSignature(b, itself) {
 		t.Error("the order of the services changes the signature")
 	}
 
-	if servicesSignature(a) == servicesSignature(moved) {
+	if servicesSignature(a, itself) == servicesSignature(moved, itself) {
 		t.Error("a moved executable does not change the signature")
 	}
 
-	if servicesSignature(nil) != "" {
+	// update-alternatives switched the link: the owner may have changed.
+	switched := func(path string) string { return "/etc/alternatives" + path }
+
+	if servicesSignature(a, itself) == servicesSignature(a, switched) {
+		t.Error("an executable leading to another file does not change the signature")
+	}
+
+	if servicesSignature(nil, itself) != "" {
 		t.Error("no service has a signature")
 	}
 }
@@ -465,7 +534,8 @@ func TestSignatureServices(t *testing.T) {
 	t.Parallel()
 
 	services := func() []DiscoveredService { return []DiscoveredService{{Name: "a", ExePath: "/usr/bin/a"}} }
-	part := servicesSignature(services())
+	// /usr/bin/a is not on the test hosts: nothing to resolve.
+	part := servicesSignature(services(), func(string) string { return "" })
 
 	cases := []struct {
 		name    string

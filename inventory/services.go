@@ -160,13 +160,26 @@ func (e executable) paths() []string {
 
 // owner is the package owning the executable, nil when no package does; ok is false when that
 // cannot be told.
+//
+// When the path is a link owned by one package to a file owned by another, which of them is
+// the service's cannot be told: unknown.
 func (e executable) owner(owners map[string]*owner) (found *owner, ok bool) {
 	paths := e.paths()
 
 	for _, path := range paths {
-		if found := owners[path]; found != nil {
-			return found, true
+		candidate := owners[path]
+
+		switch {
+		case candidate == nil:
+		case found == nil:
+			found = candidate
+		case found.name != candidate.name:
+			return nil, false
 		}
+	}
+
+	if found != nil {
+		return found, true
 	}
 
 	if !e.exists {
@@ -230,10 +243,25 @@ const deletedSuffix = " (deleted)"
 
 // interpreterRE matches the executables that run an application rather than being it: the
 // package owning them says nothing of the service (a Java application is not openjdk's).
-var interpreterRE = regexp.MustCompile(`^(java|node|nodejs|erl|beam(\.smp)?|dotnet|mono|(python|ruby|perl|php)[0-9.]*|sh|bash|dash)$`)
+var interpreterRE = regexp.MustCompile(
+	`^(java|node|nodejs|deno|bun|erl|beam(\.smp)?|dotnet|mono|pwsh|` +
+		`(python|pypy|ruby|perl|php|lua|tclsh)[0-9.]*|sh|bash|dash|zsh|ksh)$`,
+)
+
+// sharedInterpreter tells an executable that is an interpreter shared by the host's
+// applications. Under /opt and /usr/share, a package ships the runtime of its own application,
+// which it owns (Elasticsearch's /usr/share/elasticsearch/jdk, GitLab's /opt/gitlab/embedded):
+// such an interpreter tells the service's package.
+func sharedInterpreter(path string) bool {
+	if !interpreterRE.MatchString(filepath.Base(path)) {
+		return false
+	}
+
+	return !strings.HasPrefix(path, "/opt/") && !strings.HasPrefix(path, "/usr/share/")
+}
 
 // usableServices keeps the services with an executable path a package database can be asked
-// about, once per name and instance, and not run by an interpreter. The executable of a
+// about, once per name and instance, and not run by a shared interpreter. The executable of a
 // service an upgrade replaced is the file now at its path.
 func usableServices(services []DiscoveredService) []DiscoveredService {
 	seen := make(map[[2]string]bool, len(services))
@@ -243,7 +271,7 @@ func usableServices(services []DiscoveredService) []DiscoveredService {
 		key := [2]string{service.Name, service.Instance}
 		service.ExePath = strings.TrimSuffix(service.ExePath, deletedSuffix)
 
-		if service.Name == "" || !literalPath(service.ExePath) || interpreterRE.MatchString(filepath.Base(service.ExePath)) || seen[key] {
+		if service.Name == "" || !literalPath(service.ExePath) || sharedInterpreter(service.ExePath) || seen[key] {
 			continue
 		}
 
@@ -329,13 +357,20 @@ func (c *collector) debOwners(ctx context.Context, paths []string) (map[string]*
 		return nil, fmt.Errorf("dpkg-query --search: %w", err)
 	}
 
-	found := parseDpkgSearch(string(output))
+	found, rejected := parseDpkgSearch(string(output))
 	owners := make(map[string]*owner, len(paths))
 
 	for _, path := range paths {
+		alias := usrMergeAlias(path)
+
+		// dpkg answered a line this parser could not read: the owner is unknown, not none.
+		if rejected[path] || (alias != "" && rejected[alias]) {
+			continue
+		}
+
 		candidates := found[path]
-		if len(candidates) == 0 {
-			candidates = found[usrMergeAlias(path)]
+		if len(candidates) == 0 && alias != "" {
+			candidates = found[alias]
 		}
 
 		if len(candidates) == 0 {
@@ -372,10 +407,11 @@ func sameOwner(candidates []owner) *owner {
 }
 
 // parseDpkgSearch reads dpkg -S: "package[:arch][, package…]: path" per line. Diversion lines
-// ("diversion by dash from: /bin/sh", "local diversion to: /usr/sbin/x.distrib") are skipped:
-// a package name never has a space.
-func parseDpkgSearch(output string) map[string][]owner {
-	result := make(map[string][]owner)
+// ("diversion by dash from: /bin/sh", "local diversion to: /usr/sbin/x.distrib") are skipped.
+// A line naming a path whose package names cannot be read marks the path rejected.
+func parseDpkgSearch(output string) (owners map[string][]owner, rejected map[string]bool) {
+	owners = make(map[string][]owner)
+	rejected = make(map[string]bool)
 
 	for line := range strings.Lines(output) {
 		line = strings.TrimRight(line, "\n")
@@ -389,25 +425,29 @@ func parseDpkgSearch(output string) map[string][]owner {
 			continue
 		}
 
-		var owners []owner
+		var found []owner
 
 		for pkg := range strings.SplitSeq(packages, ", ") {
 			name, arch, _ := strings.Cut(pkg, ":")
 			if !validPackageName(name) || strings.ContainsAny(arch, " :") {
-				owners = nil
+				found = nil
 
 				break
 			}
 
-			owners = append(owners, owner{name: name, arch: arch})
+			found = append(found, owner{name: name, arch: arch})
 		}
 
-		if owners != nil {
-			result[path] = append(result[path], owners...)
+		if found == nil {
+			rejected[path] = true
+
+			continue
 		}
+
+		owners[path] = append(owners[path], found...)
 	}
 
-	return result
+	return owners, rejected
 }
 
 // validPackageName tells a Debian package name: lowercase letters, digits and "+-.", starting
@@ -531,8 +571,9 @@ func parseRPMFiles(output string, paths []string) map[string]*owner {
 }
 
 // servicesSignature sums up the discovered services: a new service, or one whose executable
-// moved, is worth a collection.
-func servicesSignature(services []DiscoveredService) string {
+// moved or now leads to another file (update-alternatives switched it), is worth a collection.
+// resolve follows the links of an executable's path.
+func servicesSignature(services []DiscoveredService, resolve func(path string) string) string {
 	usable := usableServices(services)
 	if len(usable) == 0 {
 		return ""
@@ -542,7 +583,7 @@ func servicesSignature(services []DiscoveredService) string {
 
 	keys := make([]string, 0, len(usable))
 	for _, service := range usable {
-		keys = append(keys, service.Name+"\x00"+service.Instance+"\x00"+service.ExePath)
+		keys = append(keys, service.Name+"\x00"+service.Instance+"\x00"+service.ExePath+"\x00"+resolve(service.ExePath))
 	}
 
 	slices.Sort(keys)

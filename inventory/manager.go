@@ -323,7 +323,9 @@ func (m *Manager) signature() string {
 
 	// Where no owner can be told, a service changes nothing in the document.
 	if m.options.Services != nil && c.ownersKnowable() {
-		if part := servicesSignature(m.options.Services()); part != "" {
+		resolve := func(path string) string { return c.resolveExecutable(path).resolved }
+
+		if part := servicesSignature(m.options.Services(), resolve); part != "" {
 			parts = append(parts, part)
 		}
 	}
