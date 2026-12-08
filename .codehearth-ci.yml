@@ -611,4 +611,3 @@ release:chocolatey:
     - chocolatey
   script:
     - for f in dist/glouton.*.nupkg; do choco push "$f" --key "$CHOCOLATEY_API_KEY" --source https://push.chocolatey.org/; done
-  expire_in: 1 day
