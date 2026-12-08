@@ -236,9 +236,9 @@ func (a *Accumulator) convertToFloatFields(currentContext GatherContext, fields 
 		}
 
 		if !flatTagDone {
-			// Measurement is part of the key so that distinct counters sharing the same
-			// tag set don't clobber each other's derivative state.
-			flatTag = currentContext.Measurement + "\x00" + a.flattenTag(currentContext.Tags)
+			// Measurement and original measurement are part of the key so that distinct
+			// counters sharing the same tag set don't clobber each other's derivative state.
+			flatTag = currentContext.OriginalMeasurement + "\x00" + currentContext.Measurement + "\x00" + a.flattenTag(currentContext.Tags)
 			flatTagDone = true
 		}
 

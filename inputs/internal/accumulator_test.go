@@ -509,6 +509,56 @@ func TestDeriveSameFieldDifferentMeasurement(t *testing.T) {
 	}
 }
 
+// TestDeriveRenamedToSameMeasurement renames every measurement to the same one, as the StatsD input.
+func TestDeriveRenamedToSameMeasurement(t *testing.T) {
+	results := map[string]float64{}
+	finalFunc := func(_ string, fields map[string]any, _ map[string]string, _ types.MetricAnnotations, _ ...time.Time) {
+		for name, value := range fields {
+			if got, ok := value.(float64); ok {
+				results[name] = got
+			}
+		}
+	}
+
+	acc := Accumulator{
+		RenameGlobal: func(gatherContext GatherContext) (GatherContext, bool) {
+			gatherContext.Measurement = "statsd"
+			gatherContext.Tags = nil
+
+			return gatherContext, false
+		},
+		DifferentiatedMetrics: []string{tagValueStr},
+		TransformMetrics: func(currentContext GatherContext, fields map[string]float64, _ map[string]any) map[string]float64 {
+			value, ok := fields[tagValueStr]
+			if !ok {
+				return nil
+			}
+
+			return map[string]float64{currentContext.OriginalMeasurement: value}
+		},
+	}
+
+	t0 := time.Now()
+	t1 := t0.Add(10 * time.Second)
+
+	acc.PrepareGather()
+	acc.processMetrics(finalFunc, fieldRequests, map[string]any{tagValueStr: int64(1000)}, nil, t0)
+	acc.processMetrics(finalFunc, "errors", map[string]any{tagValueStr: int64(5)}, nil, t0)
+
+	acc.PrepareGather()
+	acc.processMetrics(finalFunc, fieldRequests, map[string]any{tagValueStr: int64(1100)}, nil, t1)
+	acc.processMetrics(finalFunc, "errors", map[string]any{tagValueStr: int64(15)}, nil, t1)
+
+	want := map[string]float64{
+		fieldRequests: 10,
+		"errors":      1,
+	}
+
+	if diff := cmp.Diff(want, results); diff != "" {
+		t.Errorf("results mismatch (-want +got)\n%s", diff)
+	}
+}
+
 func TestMeasurementMap(t *testing.T) {
 	called := 0
 	finalFunc := func(measurement string, fields map[string]any, _ map[string]string, _ types.MetricAnnotations, _ ...time.Time) {
