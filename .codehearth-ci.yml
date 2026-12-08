@@ -419,6 +419,20 @@ release:check:
       [ -f "$RPM_SIGNING_KEY" ] || {
       echo "RPM_SIGNING_KEY must be a variable of type file, holding the armored private key.";
       exit 1; }
+    # skopeo login accepts a GitHub token that may not push: GHCR only
+    # checks its scopes at the first upload, after the forge and Docker
+    # Hub already have the image. A classic token says its scopes in
+    # X-OAuth-Scopes; a fine-grained one says none, and GHCR refuses it.
+    - apk add --no-cache curl
+    - >-
+      headers="$(curl -fsSI -H "Authorization: token $GHCR_TOKEN" https://api.github.com/user)" || {
+      echo "GHCR_TOKEN is refused by GitHub (expired or revoked?).";
+      exit 1; };
+      scopes="$(printf '%s\n' "$headers" | tr -d '\r' | sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes: *//p')";
+      case ", $scopes," in
+      *", write:packages,"*) echo "GHCR_TOKEN scopes: $scopes" ;;
+      *) echo "GHCR_TOKEN lacks write:packages (scopes: ${scopes:-none}). It must be a classic personal access token with write:packages."; exit 1 ;;
+      esac
     - echo "Release $GLOUTON_VERSION (chart $CHART_VERSION) may be published."
 
 # The Debian and Ubuntu packages, into every -proposed suite at once.
