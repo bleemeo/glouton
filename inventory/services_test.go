@@ -17,10 +17,15 @@
 package inventory
 
 import (
+	"errors"
 	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/bleemeo/glouton/utils/gloutonexec"
 	"github.com/google/go-cmp/cmp"
 )
 
@@ -32,33 +37,65 @@ func debServices() []DiscoveredService {
 		{Name: "telnet", ExePath: "/usr/bin/telnet"},
 		// No package owns it.
 		{Name: "custom", Instance: "app", ExePath: "/opt/app/bin/app"},
-		// Left out: no executable, a pattern dpkg would expand, the same service twice.
+		// A link (update-alternatives) to the file dpkg recorded.
+		{Name: "foo", ExePath: "/usr/bin/foo"},
+		// Locally diverted: the diversion lines are not owners.
+		{Name: "bar", ExePath: "/usr/sbin/bar"},
+		// Not found by dpkg, and not on the host to tell that no package owns it: unknown.
+		{Name: "ghost", ExePath: "/opt/ghost/bin/ghost"},
+		// Left out: no executable, a pattern dpkg would expand, a path dpkg's answer cannot be
+		// read back from, the same service twice.
 		{Name: "nginx"},
 		{Name: "weird", ExePath: "/usr/bin/x*"},
+		{Name: "colon", ExePath: "/opt/a: b/bin/x"},
 		{Name: "docker", ExePath: "/usr/bin/dockerd"},
 	}
 }
 
-const cmdDpkgSearch = "dpkg-query --search /usr/lib/postgresql/16/bin/postgres /lib/postgresql/16/bin/postgres /usr/bin/dockerd /bin/dockerd /usr/bin/telnet /bin/telnet /opt/app/bin/app"
+const cmdDpkgSearch = "dpkg-query --search /usr/lib/postgresql/16/bin/postgres /lib/postgresql/16/bin/postgres " +
+	"/usr/bin/dockerd /bin/dockerd /usr/bin/telnet /bin/telnet /opt/app/bin/app " +
+	"/usr/bin/foo /bin/foo /usr/lib/foo/bin/foo /lib/foo/bin/foo /usr/sbin/bar /sbin/bar /opt/ghost/bin/ghost"
 
-func collectDebServices(t *testing.T, runner fakeRunner) Document {
+// servicesHost is a deb host with the services' executables.
+func servicesHost(t *testing.T) string {
 	t.Helper()
 
-	doc, err := Collect(t.Context(), Options{
-		HostRootPath:   debHost(t),
+	root := debHost(t)
+
+	for _, path := range []string{"usr/lib/postgresql/16/bin/postgres", "usr/bin/dockerd", "usr/bin/telnet", "opt/app/bin/app", "usr/lib/foo/bin/foo", "usr/sbin/bar"} {
+		writeFile(t, filepath.Join(root, path))
+	}
+
+	if err := os.Symlink("/usr/lib/foo/bin/foo", filepath.Join(root, "usr/bin/foo")); err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func writeFile(t *testing.T, path string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, nil, 0o755); err != nil { //nolint:gosec // An executable.
+		t.Fatal(err)
+	}
+}
+
+func collectDebServices(t *testing.T, runner fakeRunner) (Document, error) {
+	t.Helper()
+
+	return Collect(t.Context(), Options{
+		HostRootPath:   servicesHost(t),
 		Runner:         runner,
 		GloutonVersion: "26.12.01.000000",
 		Services:       debServices,
 		Now:            func() time.Time { return time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC) },
 		KernelRelease:  func() (string, error) { return "7.0.0-42-generic", nil },
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	validate(t, doc)
-
-	return doc
 }
 
 func TestCollectDebServices(t *testing.T) {
@@ -68,12 +105,19 @@ func TestCollectDebServices(t *testing.T) {
 	outputs[cmdDpkgSearch] = "dpkg-search.txt"
 
 	// Exit status 1: some paths are owned by no package.
-	doc := collectDebServices(t, fakeRunner{outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 1}})
+	doc, err := collectDebServices(t, fakeRunner{outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validate(t, doc)
 
 	want := []Service{
+		{Name: "bar", ExePath: "/usr/sbin/bar", Package: new("bar")},
 		{Name: "custom", Instance: "app", ExePath: "/opt/app/bin/app", Package: nil},
 		// The architecture comes from the installed packages when dpkg does not tell it.
 		{Name: "docker", ExePath: "/usr/bin/dockerd", Package: new("docker-ce"), PackageArch: new("amd64")},
+		{Name: "foo", ExePath: "/usr/bin/foo", Package: new("foo")},
 		{Name: "postgresql", ExePath: "/usr/lib/postgresql/16/bin/postgres", Package: new("postgresql-16"), PackageArch: new("amd64")},
 		{Name: "telnet", ExePath: "/usr/bin/telnet", Package: new("telnet"), PackageArch: new("amd64")},
 	}
@@ -92,20 +136,18 @@ func TestCollectDebServicesFailure(t *testing.T) {
 	outputs := debOutputs()
 	outputs[cmdDpkgSearch] = "empty.txt"
 
-	// A failure that is not "no path found": no service is sent, rather than all of them
-	// without a package.
-	doc := collectDebServices(t, fakeRunner{outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 2}})
-
-	if doc.Services != nil {
-		t.Errorf("services = %+v", doc.Services)
+	// A failure that is not "no path found" (a timeout, a locked database): the collection
+	// fails, rather than sending no service, which the API would read as all of them gone.
+	_, err := collectDebServices(t, fakeRunner{outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 2}})
+	if err == nil {
+		t.Fatal("no error")
 	}
 
-	if len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != sourceOwnerPackages {
-		t.Errorf("errors = %v", doc.Collector.Errors)
+	// dpkg that cannot run at all on this host: no service is sent, and the reason told.
+	doc, err := collectDebServices(t, fakeRunner{outputs: debOutputs()})
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Glouton in a container cannot run dpkg: the same, and the reason told.
-	doc = collectDebServices(t, fakeRunner{outputs: debOutputs()})
 
 	if doc.Services != nil || len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != sourceOwnerPackages {
 		t.Errorf("services = %+v, errors = %v", doc.Services, doc.Collector.Errors)
@@ -116,9 +158,7 @@ func rpmQueryFile(path string) string {
 	return "rpm --query --file --queryformat %{NAME}\\t%{ARCH}\\n " + path
 }
 
-func TestCollectRPMServices(t *testing.T) {
-	t.Parallel()
-
+func rpmServicesRunner() fakeRunner {
 	runner := rpmRunner()
 	runner.outputs = maps.Clone(runner.outputs)
 	runner.exitCodes = maps.Clone(runner.exitCodes)
@@ -129,20 +169,41 @@ func TestCollectRPMServices(t *testing.T) {
 	// Removed by an upgrade, the service not restarted yet: rpm tells nothing on its output.
 	runner.outputs[rpmQueryFile("/usr/sbin/gone")] = "empty.txt"
 	runner.exitCodes[rpmQueryFile("/usr/sbin/gone")] = 1
+	// Owned by both architectures of a multilib package.
+	runner.outputs[rpmQueryFile("/usr/libexec/libfoo/helper")] = "rpm-qf-multilib.txt"
 
-	doc, err := Collect(t.Context(), Options{
-		HostRootPath: rpmHost(t),
+	return runner
+}
+
+func collectRPMServices(t *testing.T, runner fakeRunner) (Document, error) {
+	t.Helper()
+
+	root := rpmHost(t)
+
+	for _, path := range []string{"usr/bin/openssl", "opt/custom/bin/agent", "usr/libexec/libfoo/helper"} {
+		writeFile(t, filepath.Join(root, path))
+	}
+
+	return Collect(t.Context(), Options{
+		HostRootPath: root,
 		Runner:       runner,
 		Services: func() []DiscoveredService {
 			return []DiscoveredService{
 				{Name: "openssl", ExePath: "/usr/bin/openssl"},
 				{Name: "agent", ExePath: "/opt/custom/bin/agent"},
 				{Name: "gone", ExePath: "/usr/sbin/gone"},
+				{Name: "helper", ExePath: "/usr/libexec/libfoo/helper"},
 			}
 		},
 		Now:           func() time.Time { return time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC) },
 		KernelRelease: func() (string, error) { return "5.14.0-570.el9.x86_64", nil },
 	})
+}
+
+func TestCollectRPMServices(t *testing.T) {
+	t.Parallel()
+
+	doc, err := collectRPMServices(t, rpmServicesRunner())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,10 +212,22 @@ func TestCollectRPMServices(t *testing.T) {
 
 	want := []Service{
 		{Name: "agent", ExePath: "/opt/custom/bin/agent", Package: nil},
+		{Name: "helper", ExePath: "/usr/libexec/libfoo/helper", Package: new("libfoo")},
 		{Name: "openssl", ExePath: "/usr/bin/openssl", Package: new("openssl"), PackageArch: new("x86_64")},
 	}
 	if diff := cmp.Diff(want, doc.Services); diff != "" {
 		t.Errorf("services (-want +got):\n%s", diff)
+	}
+}
+
+func TestCollectRPMServicesTimeout(t *testing.T) {
+	t.Parallel()
+
+	runner := rpmServicesRunner()
+	runner.errs = map[string]error{rpmQueryFile("/opt/custom/bin/agent"): gloutonexec.ErrTimeout}
+
+	if _, err := collectRPMServices(t, runner); !errors.Is(err, gloutonexec.ErrTimeout) {
+		t.Errorf("err = %v, want a timeout", err)
 	}
 }
 
@@ -164,7 +237,9 @@ func TestCollectServicesWithoutPackageManager(t *testing.T) {
 	c := &collector{options: Options{Services: debServices}}
 	doc := Document{PackageManager: PackageManager{Family: FamilyNone}}
 
-	c.collectServices(t.Context(), &doc)
+	if err := c.collectServices(t.Context(), &doc); err != nil {
+		t.Fatal(err)
+	}
 
 	if doc.Services != nil || len(doc.Collector.Errors) != 0 {
 		t.Errorf("services = %+v, errors = %v", doc.Services, doc.Collector.Errors)
@@ -197,8 +272,11 @@ func TestParseDpkgSearch(t *testing.T) {
 
 	output := "diversion by dash from: /bin/sh\n" +
 		"diversion by dash to: /bin/sh.distrib\n" +
+		"local diversion from: /usr/sbin/foo\n" +
+		"local diversion to: /usr/sbin/foo.distrib\n" +
 		"libc6:amd64, libc6:i386: /usr/share/doc/libc6\n" +
-		"openssh-server: /usr/sbin/sshd\n"
+		"openssh-server: /usr/sbin/sshd\n" +
+		"some text: /not/a/package\n"
 
 	want := map[string][]owner{
 		"/usr/share/doc/libc6": {{name: "libc6", arch: "amd64"}, {name: "libc6", arch: "i386"}},
@@ -206,6 +284,49 @@ func TestParseDpkgSearch(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, parseDpkgSearch(output), cmp.AllowUnexported(owner{})); diff != "" {
 		t.Errorf("parseDpkgSearch (-want +got):\n%s", diff)
+	}
+}
+
+func TestSameOwner(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		candidates []owner
+		want       *owner
+	}{
+		{[]owner{{name: "a", arch: "amd64"}}, &owner{name: "a", arch: "amd64"}},
+		// Multi-arch: the same package, its architecture untold.
+		{[]owner{{name: "a", arch: "amd64"}, {name: "a", arch: "i386"}}, &owner{name: "a"}},
+		// Several packages: none.
+		{[]owner{{name: "a"}, {name: "b"}}, nil},
+	}
+
+	for _, tc := range cases {
+		if diff := cmp.Diff(tc.want, sameOwner(tc.candidates), cmp.AllowUnexported(owner{})); diff != "" {
+			t.Errorf("sameOwner(%v) (-want +got):\n%s", tc.candidates, diff)
+		}
+	}
+}
+
+func TestLiteralPath(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]bool{
+		"/usr/bin/foo":    true,
+		"/opt/my app/x":   true,
+		"bin/foo":         false,
+		"/usr/bin/x*":     false,
+		"/opt/a: b/bin/x": false,
+		"/opt/a, b/bin/x": false,
+		"/opt/a\nb/bin/x": false,
+		"/opt/a[1]/bin/x": false,
+		"/opt/a\\b/bin/x": false,
+	}
+
+	for path, want := range cases {
+		if got := literalPath(path); got != want {
+			t.Errorf("literalPath(%q) = %v, want %v", path, got, want)
+		}
 	}
 }
 
@@ -226,5 +347,33 @@ func TestServicesSignature(t *testing.T) {
 
 	if servicesSignature(nil) != "" {
 		t.Error("no service has a signature")
+	}
+}
+
+func TestSignatureServices(t *testing.T) {
+	t.Parallel()
+
+	services := func() []DiscoveredService { return []DiscoveredService{{Name: "a", ExePath: "/usr/bin/a"}} }
+	part := servicesSignature(services())
+
+	cases := []struct {
+		name    string
+		options Options
+		want    bool
+	}{
+		{"deb host", Options{HostRootPath: debHost(t), Services: services}, true},
+		{"rpm host", Options{HostRootPath: rpmHost(t), Services: services}, true},
+		// dpkg and rpm are not run from Glouton's container.
+		{"in a container", Options{HostRootPath: debHost(t), InContainer: true, Services: services}, false},
+		// No package manager: no owner to tell.
+		{"no package manager", Options{HostRootPath: t.TempDir(), Services: services}, false},
+	}
+
+	for _, tc := range cases {
+		m := NewManager(tc.options, nil)
+
+		if got := strings.Contains(m.signature(), part); got != tc.want {
+			t.Errorf("%s: services in the signature = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

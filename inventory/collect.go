@@ -78,9 +78,9 @@ type collector struct {
 //
 // An error is returned when the document would be wrong rather than partial: when the OS
 // cannot be told, when the installed packages cannot be listed, or when a command listing the
-// pending updates or their advisories ran and failed. The API reads a document without a
-// package, or without a pending update, as packages removed and updates applied: the caller
-// keeps its previous document instead.
+// pending updates, their advisories or the packages owning the services ran and failed. The
+// API reads a document without a package, a pending update or a service as packages removed,
+// updates applied and services gone: the caller keeps its previous document instead.
 func Collect(ctx context.Context, options Options) (Document, error) {
 	if options.InContainer && (options.HostRootPath == "" || options.HostRootPath == "/") {
 		return Document{}, ErrNoHostRoot
@@ -131,7 +131,11 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 	}
 
 	c.applyPrivileged(&doc)
-	c.collectServices(ctx, &doc)
+
+	if err := c.collectServices(ctx, &doc); err != nil {
+		return Document{}, err
+	}
+
 	c.collectContainerImages(ctx, &doc)
 
 	doc.Normalize()
@@ -202,6 +206,12 @@ func (c *collector) exists(path string) bool {
 	_, err := os.Stat(c.hostPath(path))
 
 	return err == nil
+}
+
+// ownersKnowable tells a host where the packages owning the services can be asked about:
+// Glouton on the host (dpkg and rpm are not run from its container) with dpkg or rpm.
+func (c *collector) ownersKnowable() bool {
+	return !c.options.InContainer && (c.exists(dpkgStatusPath) || c.isRPMHost())
 }
 
 // unavailable tells a command that could not run at all on this host: Glouton runs in a

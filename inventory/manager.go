@@ -271,7 +271,8 @@ func Encode(doc Document) ([]byte, error) {
 
 // signature sums up the files whose change means the inventory may have: the package
 // databases, the package manager's metadata and locks, the reboot flag (a stat each), what the
-// root job collected, the discovered services and the images the containers use.
+// root job collected, the discovered services where the packages owning them can be told, and
+// the images the containers use.
 func (m *Manager) signature() string {
 	c := &collector{options: m.options}
 
@@ -306,7 +307,8 @@ func (m *Manager) signature() string {
 		}
 	}
 
-	if m.options.Services != nil {
+	// Where no owner can be told, a service changes nothing in the document.
+	if m.options.Services != nil && c.ownersKnowable() {
 		if part := servicesSignature(m.options.Services()); part != "" {
 			parts = append(parts, part)
 		}

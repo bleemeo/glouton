@@ -21,8 +21,12 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	securejoin "github.com/cyphar/filepath-securejoin"
 )
 
 // sourceOwnerPackages is the collector.errors source of the services' owner packages.
@@ -45,20 +49,31 @@ type owner struct {
 // collectServices fills the services and the package owning their executable, with dpkg -S on
 // deb and rpm -qf on rpm. A service whose owner cannot be told is left out rather than sent
 // without a package, which would mean that no package owns it.
-func (c *collector) collectServices(ctx context.Context, doc *Document) {
+//
+// An error is returned when the package database was asked and failed (a timeout, a locked
+// database): the document would then have no service, which the API reads as all of them
+// gone, so the caller keeps its previous document. A database that cannot be asked at all on
+// this host is only listed in collector.errors.
+func (c *collector) collectServices(ctx context.Context, doc *Document) error {
 	if c.options.Services == nil || doc.PackageManager.Family == FamilyNone {
-		return
+		return nil
 	}
 
 	services := usableServices(c.options.Services())
 	if len(services) == 0 {
-		return
+		return nil
 	}
 
-	paths := make([]string, 0, len(services))
+	exes := make([]executable, 0, len(services))
+	paths := make([]string, 0, 2*len(services))
+
 	for _, service := range services {
-		paths = append(paths, service.ExePath)
+		exe := c.resolveExecutable(service.ExePath)
+		exes = append(exes, exe)
+		paths = append(paths, exe.paths()...)
 	}
+
+	paths = uniquePaths(paths)
 
 	var (
 		owners map[string]*owner
@@ -73,15 +88,19 @@ func (c *collector) collectServices(ctx context.Context, doc *Document) {
 	}
 
 	if err != nil {
+		if !unavailable(err) {
+			return fmt.Errorf("find the packages owning the services: %w", err)
+		}
+
 		c.fail(doc, sourceOwnerPackages, err)
 
-		return
+		return nil
 	}
 
 	archs := uniqueArchs(doc.Packages)
 
-	for _, service := range services {
-		found, ok := owners[service.ExePath]
+	for i, service := range services {
+		found, ok := exes[i].owner(owners)
 		if !ok {
 			continue
 		}
@@ -103,6 +122,93 @@ func (c *collector) collectServices(ctx context.Context, doc *Document) {
 
 		doc.Services = append(doc.Services, entry)
 	}
+
+	return nil
+}
+
+// executable is the path of a service's executable and the file it leads to once its links are
+// followed: discovery takes the path from the command line when it cannot read the process's
+// exe link, and a package database records the file under one name only.
+type executable struct {
+	path     string
+	resolved string
+	// exists is a resolved path that names an existing file: a path no package owns is told
+	// only then, otherwise it is unknown.
+	exists bool
+}
+
+func (e executable) paths() []string {
+	if e.resolved == "" || e.resolved == e.path {
+		return []string{e.path}
+	}
+
+	return []string{e.path, e.resolved}
+}
+
+// owner is the package owning the executable, nil when no package does; ok is false when that
+// cannot be told.
+func (e executable) owner(owners map[string]*owner) (found *owner, ok bool) {
+	paths := e.paths()
+
+	for _, path := range paths {
+		if found := owners[path]; found != nil {
+			return found, true
+		}
+	}
+
+	if !e.exists {
+		return nil, false
+	}
+
+	for _, path := range paths {
+		if _, ok := owners[path]; !ok {
+			return nil, false
+		}
+	}
+
+	return nil, true
+}
+
+// resolveExecutable follows the links of path, inside the host's root.
+func (c *collector) resolveExecutable(path string) executable {
+	exe := executable{path: path}
+
+	root := filepath.Clean(c.hostPath("/"))
+
+	joined, err := securejoin.SecureJoin(root, path)
+	if err != nil {
+		return exe
+	}
+
+	info, err := os.Stat(joined)
+	if err != nil || info.IsDir() {
+		return exe
+	}
+
+	resolved := "/" + strings.TrimPrefix(strings.TrimPrefix(joined, root), "/")
+	if !literalPath(resolved) {
+		return exe
+	}
+
+	exe.resolved = resolved
+	exe.exists = true
+
+	return exe
+}
+
+func uniquePaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	result := paths[:0]
+
+	for _, path := range paths {
+		if !seen[path] {
+			seen[path] = true
+
+			result = append(result, path)
+		}
+	}
+
+	return result
 }
 
 // usableServices keeps the services with an executable path a package database can be asked
@@ -114,8 +220,7 @@ func usableServices(services []DiscoveredService) []DiscoveredService {
 	for _, service := range services {
 		key := [2]string{service.Name, service.Instance}
 
-		// dpkg -S reads its arguments as patterns: a path must be literal.
-		if service.Name == "" || !strings.HasPrefix(service.ExePath, "/") || strings.ContainsAny(service.ExePath, "*?[\\\n") || seen[key] {
+		if service.Name == "" || !literalPath(service.ExePath) || seen[key] {
 			continue
 		}
 
@@ -125,6 +230,16 @@ func usableServices(services []DiscoveredService) []DiscoveredService {
 	}
 
 	return result
+}
+
+// literalPath tells an absolute path a package database can be asked about and whose answer
+// can be read back: dpkg -S reads its arguments as patterns, and writes "package: path" lines,
+// "package, package: path" when several packages own it.
+func literalPath(path string) bool {
+	return strings.HasPrefix(path, "/") &&
+		!strings.ContainsAny(path, "*?[\\\n") &&
+		!strings.Contains(path, ": ") &&
+		!strings.Contains(path, ", ")
 }
 
 // uniqueArchs maps the name of each installed package to its architecture, when only one
@@ -200,28 +315,49 @@ func (c *collector) debOwners(ctx context.Context, paths []string) (map[string]*
 			candidates = found[usrMergeAlias(path)]
 		}
 
-		switch len(candidates) {
-		case 0:
+		if len(candidates) == 0 {
 			owners[path] = nil
-		case 1:
-			owners[path] = &candidates[0]
-		default:
-			// Several packages own the same file: none of them can be told the one.
+
+			continue
+		}
+
+		if found := sameOwner(candidates); found != nil {
+			owners[path] = found
 		}
 	}
 
 	return owners, nil
 }
 
-// parseDpkgSearch reads dpkg -S: "package[:arch][, package…]: path" per line, and diversion
-// lines, which are skipped.
+// sameOwner is the package owning a file, nil when several packages do: none of them can be
+// told the one. The architectures of a multi-arch package (libfoo:amd64 and libfoo:i386
+// sharing a file) are the same package, its architecture left untold.
+func sameOwner(candidates []owner) *owner {
+	found := candidates[0]
+
+	for _, candidate := range candidates[1:] {
+		if candidate.name != found.name {
+			return nil
+		}
+
+		if candidate.arch != found.arch {
+			found.arch = ""
+		}
+	}
+
+	return &found
+}
+
+// parseDpkgSearch reads dpkg -S: "package[:arch][, package…]: path" per line. Diversion lines
+// ("diversion by dash from: /bin/sh", "local diversion to: /usr/sbin/x.distrib") are skipped:
+// a package name never has a space.
 func parseDpkgSearch(output string) map[string][]owner {
 	result := make(map[string][]owner)
 
 	for line := range strings.Lines(output) {
 		line = strings.TrimRight(line, "\n")
 
-		if strings.HasPrefix(line, "diversion by ") {
+		if strings.HasPrefix(line, "diversion by ") || strings.HasPrefix(line, "local diversion ") {
 			continue
 		}
 
@@ -230,15 +366,44 @@ func parseDpkgSearch(output string) map[string][]owner {
 			continue
 		}
 
+		var owners []owner
+
 		for pkg := range strings.SplitSeq(packages, ", ") {
-			name, arch, _ := strings.Cut(strings.TrimSpace(pkg), ":")
-			if name != "" {
-				result[path] = append(result[path], owner{name: name, arch: arch})
+			name, arch, _ := strings.Cut(pkg, ":")
+			if !validPackageName(name) || strings.ContainsAny(arch, " :") {
+				owners = nil
+
+				break
 			}
+
+			owners = append(owners, owner{name: name, arch: arch})
+		}
+
+		if owners != nil {
+			result[path] = append(result[path], owners...)
 		}
 	}
 
 	return result
+}
+
+// validPackageName tells a Debian package name: lowercase letters, digits and "+-.", starting
+// with a letter or a digit.
+func validPackageName(name string) bool {
+	if name == "" {
+		return false
+	}
+
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+		case i > 0 && (r == '+' || r == '-' || r == '.'):
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 // rpmOwners asks rpm which package owns each path, one call each: rpm answers without the
@@ -249,31 +414,47 @@ func (c *collector) rpmOwners(ctx context.Context, paths []string) (map[string]*
 	for _, path := range paths {
 		output, err := c.run(ctx, "rpm", "--query", "--file", "--queryformat", `%{NAME}\t%{ARCH}\n`, path)
 
+		var exitErr interface{ ExitCode() int }
+
 		switch {
 		case err == nil:
-			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-			if len(lines) != 1 {
-				// Several packages own the same file: none of them can be told the one.
-				continue
+			if found := parseRPMOwner(string(output)); found != nil {
+				owners[path] = found
 			}
-
-			name, arch, ok := strings.Cut(lines[0], "\t")
-			if !ok || name == "" {
-				continue
-			}
-
-			owners[path] = &owner{name: name, arch: arch}
 		case strings.Contains(string(output), "is not owned by any package"):
 			owners[path] = nil
 		case unavailable(err):
 			return nil, err
-		default:
+		case errors.As(err, &exitErr):
 			// The file is gone (a service upgraded and not restarted yet), or rpm failed on
 			// it: unknown.
+		default:
+			// rpm did not finish (a timeout): neither would the next path.
+			return nil, fmt.Errorf("rpm --query --file: %w", err)
 		}
 	}
 
 	return owners, nil
+}
+
+// parseRPMOwner reads the "NAME\tARCH" lines of rpm -qf: see sameOwner.
+func parseRPMOwner(output string) *owner {
+	var candidates []owner
+
+	for line := range strings.Lines(strings.TrimSpace(output)) {
+		name, arch, ok := strings.Cut(strings.TrimRight(line, "\n"), "\t")
+		if !ok || name == "" {
+			return nil
+		}
+
+		candidates = append(candidates, owner{name: name, arch: arch})
+	}
+
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	return sameOwner(candidates)
 }
 
 // servicesSignature sums up the discovered services: a new service, or one whose executable
