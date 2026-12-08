@@ -27,6 +27,7 @@ import (
 	"github.com/bleemeo/glouton/types"
 
 	"github.com/influxdata/telegraf"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -360,5 +361,67 @@ func TestMongoDBURL(t *testing.T) {
 		if got, ok := mongoDBURL(service); ok {
 			t.Errorf("%s: mongoDBURL() = %q, want missing information", name, got)
 		}
+	}
+}
+
+// TestPostgreSQLConnString checks pgx, which the PostgreSQL and PgBouncer inputs use, gets back
+// every value of the connection string as is.
+func TestPostgreSQLConnString(t *testing.T) {
+	cases := []struct {
+		name     string
+		user     string
+		password string
+		dbname   string
+		// want is the expected connection string, empty to only check what pgx parses.
+		want string
+	}{
+		{
+			name:     "plain values are not quoted",
+			user:     "postgres",
+			password: "secret",
+			dbname:   "postgres",
+			want:     "host=10.0.0.1 port=5432 user=postgres password=secret dbname=postgres sslmode=disable",
+		},
+		{name: "password with a space", user: "postgres", password: "my secret", dbname: "postgres"},
+		{name: "password with a backslash", user: "postgres", password: `a\b`, dbname: "postgres"},
+		{name: "password with a quote", user: "postgres", password: "a'b", dbname: "postgres"},
+		{name: "password with a tab", user: "postgres", password: "a\tb", dbname: "postgres"},
+		{name: "user with a space", user: "my user", password: "secret", dbname: "postgres"},
+		{name: "PgBouncer without password", user: "stats", password: "", dbname: "pgbouncer"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			connString := postgreSQLConnString("10.0.0.1", 5432, tc.user, tc.password, tc.dbname)
+
+			if tc.want != "" && connString != tc.want {
+				t.Errorf("postgreSQLConnString() = %q, want %q", connString, tc.want)
+			}
+
+			cfg, err := pgx.ParseConfig(connString)
+			if err != nil {
+				t.Fatalf("pgx.ParseConfig(%q) failed: %v", connString, err)
+			}
+
+			if cfg.Host != "10.0.0.1" || cfg.Port != 5432 {
+				t.Errorf("address = %s:%d, want 10.0.0.1:5432", cfg.Host, cfg.Port)
+			}
+
+			if cfg.User != tc.user {
+				t.Errorf("user = %q, want %q", cfg.User, tc.user)
+			}
+
+			if cfg.Password != tc.password {
+				t.Errorf("password = %q, want %q", cfg.Password, tc.password)
+			}
+
+			if cfg.Database != tc.dbname {
+				t.Errorf("database = %q, want %q", cfg.Database, tc.dbname)
+			}
+
+			if cfg.TLSConfig != nil {
+				t.Error("TLS is enabled, want sslmode=disable")
+			}
+		})
 	}
 }

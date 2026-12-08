@@ -230,6 +230,8 @@ func TestKnownLogFormats(t *testing.T) { //nolint: maintidx
 				`[2025-04-04 12:09:35,863] INFO [ReplicaFetcherManager on broker 1] Removed fetcher for partitions Set(test-topic-0) (kafka.server.ReplicaFetcherManager)`,
 				`[2025-04-04 12:09:35,883] INFO [LogLoader partition=test-topic-0, dir=/tmp/kraft-combined-logs] Loading producer state till offset 0 (org.apache.kafka.storage.internals.log.UnifiedLog)`,
 				`[2025-04-04 13:33:13,847] WARN [GroupCoordinator id=1 topic=__consumer_offsets partition=22] Group console-consumer-54101 with generation 2 is now empty. (org.apache.kafka.coordinator.group.GroupMetadataManager)`,
+				`[2025-04-04 13:40:02,128] ERROR Exiting Kafka due to fatal exception (kafka.Kafka$)`,
+				`[2025-04-04 13:40:02,130] FATAL [BrokerServer id=1] Fatal error during broker startup. Prepare to shutdown (kafka.server.BrokerServer)`,
 			},
 			expectedRecords: []logRecord{
 				{
@@ -257,6 +259,22 @@ func TestKnownLogFormats(t *testing.T) { //nolint: maintidx
 						testAttrMsgSystem:                    testDBKafka,
 					},
 					Severity: 13,
+				},
+				{
+					Timestamp: time.Date(2025, 4, 4, 13, 40, 2, 128000000, time.Local),
+					Body:      `[2025-04-04 13:40:02,128] ERROR Exiting Kafka due to fatal exception (kafka.Kafka$)`,
+					Attributes: map[string]any{
+						testAttrMsgSystem: testDBKafka,
+					},
+					Severity: 17,
+				},
+				{
+					Timestamp: time.Date(2025, 4, 4, 13, 40, 2, 130000000, time.Local),
+					Body:      `[2025-04-04 13:40:02,130] FATAL [BrokerServer id=1] Fatal error during broker startup. Prepare to shutdown (kafka.server.BrokerServer)`,
+					Attributes: map[string]any{
+						testAttrMsgSystem: testDBKafka,
+					},
+					Severity: 21,
 				},
 			},
 		},

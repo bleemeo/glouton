@@ -190,6 +190,21 @@ func (p *PromQL) init() {
 	p.parser = parser.NewParser(parser.Options{})
 }
 
+// acquireQuerySlot waits up to queryQueueWait for one of the maxConcurrentQueries
+// evaluation slots, and returns the function that releases it. It returns a
+// too_many_requests error when no slot frees up in time or ctx is done.
+func (p *PromQL) acquireQuerySlot(ctx context.Context) (release func(), apiErr *apiError) {
+	ctx, cancel := context.WithTimeout(ctx, queryQueueWait)
+	defer cancel()
+
+	select {
+	case p.sem <- struct{}{}:
+		return func() { <-p.sem }, nil
+	case <-ctx.Done():
+		return nil, &apiError{errorTooManyRequests, errServerBusy}
+	}
+}
+
 type apiFuncResult struct {
 	data      any
 	err       *apiError
@@ -328,22 +343,13 @@ func (p *PromQL) query(r *http.Request, st storage.Queryable) (result apiFuncRes
 		defer cancel()
 	}
 
-	// Gate concurrent evaluations to avoid memory exhaustion. Wait up to
-	// queryQueueWait for a slot (so the local UI's parallel queries succeed)
-	// before rejecting with 429. Done before NewRangeQuery so the wait does not
-	// eat into the engine's own query timeout.
-	acqCtx, cancelAcq := context.WithTimeout(ctx, queryQueueWait)
-
-	select {
-	case p.sem <- struct{}{}:
-		cancelAcq()
-
-		defer func() { <-p.sem }()
-	case <-acqCtx.Done():
-		cancelAcq()
-
-		return apiFuncResult{nil, &apiError{errorTooManyRequests, errServerBusy}, nil, nil}
+	// The wait for a slot comes before the query is created, so it doesn't count in the engine's timeout.
+	release, apiErr := p.acquireQuerySlot(ctx)
+	if apiErr != nil {
+		return apiFuncResult{nil, apiErr, nil, nil}
 	}
+
+	defer release()
 
 	qry, err := p.queryEngine.NewInstantQuery(ctx, st, nil, r.FormValue("query"), ts)
 	if err != nil {
@@ -421,6 +427,14 @@ func (p *PromQL) queryRange(r *http.Request, st storage.Queryable) (result apiFu
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
+
+	// The wait for a slot comes before the query is created, so it doesn't count in the engine's timeout.
+	release, apiErr := p.acquireQuerySlot(ctx)
+	if apiErr != nil {
+		return apiFuncResult{nil, apiErr, nil, nil}
+	}
+
+	defer release()
 
 	qry, err := p.queryEngine.NewRangeQuery(ctx, st, nil, r.FormValue("query"), start, end, step)
 	if err != nil {

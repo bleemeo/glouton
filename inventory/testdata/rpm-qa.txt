@@ -1,0 +1,7 @@
+rpm	(none)	4.16.1.3	37.el9	x86_64	rpm-4.16.1.3-37.el9.src.rpm	1761900000
+openssl-libs	1	3.2.2	6.el9_6	x86_64	openssl-3.2.2-6.el9_6.src.rpm	1761900000
+openssl	1	3.2.2	6.el9_6	x86_64	openssl-3.2.2-6.el9_6.src.rpm	1761900000
+custom-tool	(none)	1.0	1	noarch	custom-tool-1.0-1.src.rpm	1762000000
+kernel-core	(none)	5.14.0	570.el9	x86_64	kernel-5.14.0-570.el9.src.rpm	1761900000
+kernel-core	(none)	5.14.0	570.22.1.el9_6	x86_64	kernel-5.14.0-570.22.1.el9_6.src.rpm	1762500000
+gpg-pubkey	(none)	350d275d	6279464b	(none)	(none)	1761900000

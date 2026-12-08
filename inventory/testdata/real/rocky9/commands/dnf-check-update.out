@@ -1,0 +1,10 @@
+
+curl-minimal.aarch64                 7.76.1-44.el9_9.1                    baseos
+expat.aarch64                        2.5.0-9.el9_9.8                      baseos
+libcurl-minimal.aarch64              7.76.1-44.el9_9.1                    baseos
+systemd.aarch64                      252-79.el9_9.1.rocky.0.1             baseos
+systemd-libs.aarch64                 252-79.el9_9.1.rocky.0.1             baseos
+systemd-pam.aarch64                  252-79.el9_9.1.rocky.0.1             baseos
+systemd-rpm-macros.noarch            252-79.el9_9.1.rocky.0.1             baseos
+systemd-udev.aarch64                 252-79.el9_9.1.rocky.0.1             baseos
+vim-minimal.aarch64                  2:8.2.2637-44.el9_9                  baseos

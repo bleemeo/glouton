@@ -1,0 +1,10 @@
+Name                   Type     Severity                               Package              Issued
+FEDORA-2026-5b05307c5f security Important         dnf5-5.2.18.0-7.fc43.aarch64 2026-11-16 00:51:31
+FEDORA-2026-5b05307c5f security Important dnf5-plugins-5.2.18.0-7.fc43.aarch64 2026-11-16 00:51:31
+FEDORA-2026-5b05307c5f security Important      libdnf5-5.2.18.0-7.fc43.aarch64 2026-11-16 00:51:31
+FEDORA-2026-5b05307c5f security Important  libdnf5-cli-5.2.18.0-7.fc43.aarch64 2026-11-16 00:51:31
+FEDORA-2026-5d641a851f security Moderate         tpm2-tss-4.1.6-1.fc43.aarch64 2026-11-27 01:16:22
+FEDORA-2026-5d641a851f security Moderate    tpm2-tss-fapi-4.1.6-1.fc43.aarch64 2026-11-27 01:16:22
+FEDORA-2026-b630871014 security Moderate      zchunk-libs-1.5.5-1.fc43.aarch64 2026-11-11 01:23:57
+FEDORA-2026-d15b983466 security Moderate     libmodulemd-2.15.4-1.fc43.aarch64 2026-11-24 01:46:56
+FEDORA-2026-fc7eaee44a security Important    sqlite-libs-3.50.2-4.fc43.aarch64 2026-11-24 01:46:56

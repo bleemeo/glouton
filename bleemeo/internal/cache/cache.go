@@ -66,6 +66,9 @@ type data struct {
 	RegistrationStatusSent bleemeoTypes.RegistrationStatusSent
 	// ConfigStatusSent was added without a cacheVersion bump, as RegistrationStatusSent.
 	ConfigStatusSent bleemeoTypes.ConfigStatusSent
+	// InventorySent was added without a cacheVersion bump, as RegistrationStatusSent: an older
+	// cache has none, and the inventory is sent once more.
+	InventorySent bleemeoTypes.InventorySent
 }
 
 // SetAccountID update the AccountID.
@@ -104,6 +107,23 @@ func (c *Cache) ConfigStatusSent() bleemeoTypes.ConfigStatusSent {
 	defer c.l.Unlock()
 
 	return c.data.ConfigStatusSent
+}
+
+// InventorySent returns what Glouton remembers of the inventory it sent.
+func (c *Cache) InventorySent() bleemeoTypes.InventorySent {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	return c.data.InventorySent
+}
+
+// SetInventorySent records what Glouton remembers of the inventory it sent.
+func (c *Cache) SetInventorySent(sent bleemeoTypes.InventorySent) {
+	c.l.Lock()
+	defer c.l.Unlock()
+
+	c.data.InventorySent = sent
+	c.dirty = true
 }
 
 // SetConfigStatusSent records what was last sent of the config status.
@@ -395,6 +415,8 @@ func buildGloutonAccountConfig(configs []bleemeoTypes.Config, agentTypes []bleem
 			result.SendRegistrationStatus = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeGloutonSendConfigStatus:
 			result.SendConfigStatus = configBool(cfg.Value)
+		case bleemeoTypes.ConfigTypeGloutonSendInventory:
+			result.SendInventory = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeSuspended:
 			result.Suspended = configBool(cfg.Value)
 		case bleemeoTypes.ConfigTypeAgentMetricsResolution:

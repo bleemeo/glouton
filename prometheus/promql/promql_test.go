@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/bleemeo/glouton/store"
@@ -424,6 +425,62 @@ func TestQueryTimeoutExceeded(t *testing.T) {
 
 	if envelope.Error == "" {
 		t.Error("error message is empty")
+	}
+}
+
+// TestConcurrentQueriesLimit checks that both query endpoints wait for one of the
+// maxConcurrentQueries slots, answer 429 when none frees up in time, and run once
+// one is free.
+func TestConcurrentQueriesLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		target string
+	}{
+		{name: "query", target: fmt.Sprintf("/api/v1/query?query=cpu_used&time=%d", testTime.Unix())},
+		{
+			name:   "query_range",
+			target: fmt.Sprintf("/api/v1/query_range?query=cpu_used&start=%d&end=%d&step=10", testTime.Unix(), testTime.Unix()),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				promQL := PromQL{}
+
+				router := chi.NewRouter()
+				router.Mount("/api/v1", promQL.Register(newTestStore(t, testTime)))
+
+				for range maxConcurrentQueries {
+					promQL.sem <- struct{}{}
+				}
+
+				start := time.Now()
+				code, body := doGet(t, router, tt.target)
+
+				if code != http.StatusTooManyRequests {
+					t.Errorf("with all the slots taken, status code = %d, want %d (body: %s)", code, http.StatusTooManyRequests, body)
+				}
+
+				if waited := time.Since(start); waited != queryQueueWait {
+					t.Errorf("the request waited %v for a slot, want %v", waited, queryQueueWait)
+				}
+
+				<-promQL.sem
+
+				if code, body := doGet(t, router, tt.target); code != http.StatusOK {
+					t.Errorf("with a free slot, status code = %d, want %d (body: %s)", code, http.StatusOK, body)
+				}
+
+				if len(promQL.sem) != maxConcurrentQueries-1 {
+					t.Errorf("%d slots are taken after the query, want %d: the query didn't release its slot", len(promQL.sem), maxConcurrentQueries-1)
+				}
+			})
+		})
 	}
 }
 

@@ -21,7 +21,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/bleemeo/glouton/config"
 	"github.com/bleemeo/glouton/facts"
+	"github.com/bleemeo/glouton/prometheus/registry"
 )
 
 // TestNTPServiceDiscoveryInfo checks the assumptions the NTP check dispatch is built on:
@@ -119,4 +121,63 @@ func TestGetCheckNowDuringReconfigure(t *testing.T) {
 	})
 
 	wg.Wait()
+}
+
+// TestProcessCheckWithInvalidRegex checks that a process check is only registered when its
+// regex compiles. Registering the check of an invalid regex would make the registry run a nil
+// check, and the panic stops the whole agent.
+func TestProcessCheckWithInvalidRegex(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		matchProcess string
+		wantCheck    bool
+	}{
+		{
+			name:         "valid regex",
+			matchProcess: "/usr/bin/myapp --serve",
+			wantCheck:    true,
+		},
+		{
+			name:         "invalid regex",
+			matchProcess: "[invalid",
+			wantCheck:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts registry.RegistrationOption
+
+			d := &Discovery{ //nolint:exhaustruct
+				metricRegistry: recordingRegistry{opts: &opts},
+				activeCheck:    make(map[NameInstance]CheckDetails),
+			}
+
+			service := Service{ //nolint:exhaustruct
+				Name:        testMyApplication,
+				ServiceType: CustomService,
+				Active:      true,
+				Config: config.Service{ //nolint:exhaustruct
+					Type:         testMyApplication,
+					CheckType:    customCheckProcess,
+					MatchProcess: tt.matchProcess,
+				},
+			}
+
+			d.createCheck(service)
+
+			_, gotCheck := d.activeCheck[NameInstance{Name: testMyApplication, Instance: ""}]
+			if gotCheck != tt.wantCheck {
+				t.Errorf("check created = %v, want %v", gotCheck, tt.wantCheck)
+			}
+
+			if registered := opts.Description != ""; registered != tt.wantCheck {
+				t.Errorf("check registered = %v (description %q), want %v", registered, opts.Description, tt.wantCheck)
+			}
+		})
+	}
 }

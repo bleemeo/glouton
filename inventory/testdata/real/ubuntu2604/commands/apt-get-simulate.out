@@ -1,0 +1,16 @@
+NOTE: This is only a simulation!
+      apt-get needs root privileges for real execution.
+      Keep also in mind that locking is deactivated,
+      so don't depend on the relevance to the real current situation!
+Inst docker-ce-cli [5:29.8.1-1~ubuntu.24.04~noble] (5:29.10.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Inst containerd.io [2.3.5-1~ubuntu.24.04~noble] (2.4.2-4~ubuntu.24.04~noble Docker CE:noble [amd64])
+Inst docker-ce [5:29.8.1-1~ubuntu.24.04~noble] (5:29.10.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Inst docker-buildx-plugin [0.37.1-1~ubuntu.24.04~noble] (0.39.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Inst docker-ce-rootless-extras [5:29.8.1-1~ubuntu.24.04~noble] (5:29.10.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Inst docker-compose-plugin [5.5.1-1~ubuntu.24.04~noble] (5.8.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Conf docker-ce-cli (5:29.10.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Conf containerd.io (2.4.2-4~ubuntu.24.04~noble Docker CE:noble [amd64])
+Conf docker-ce (5:29.10.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Conf docker-buildx-plugin (0.39.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Conf docker-ce-rootless-extras (5:29.10.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])
+Conf docker-compose-plugin (5.8.1-1~ubuntu.24.04~noble Docker CE:noble [amd64])

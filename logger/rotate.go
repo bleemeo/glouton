@@ -99,7 +99,7 @@ func (r *rotatingLogs) Write(p []byte) (n int, err error) {
 
 func (cfg *config) useFile(filename string) error {
 	ext := filepath.Ext(filename)
-	basename := strings.TrimRight(filepath.Base(filename), ext)
+	basename := strings.TrimSuffix(filepath.Base(filename), ext)
 
 	writer := &rotatingLogs{
 		location:  filepath.Dir(filename),

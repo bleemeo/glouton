@@ -1,0 +1,4 @@
+Origin: apt.postgresql.org
+Label: PostgreSQL for Debian/Ubuntu repository
+Suite: resolute-pgdg
+Codename: resolute-pgdg

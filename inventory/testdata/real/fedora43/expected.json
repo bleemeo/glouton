@@ -1,0 +1,2429 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-11-28T06:00:00Z",
+  "content_hash": "sha256:555bd3f8ba4f3d997db102a947d99068e05cccf223c339032f543a879c307f34",
+  "collector": {
+    "glouton_version": "test",
+    "in_container": false,
+    "errors": []
+  },
+  "os": {
+    "id": "fedora",
+    "version_id": "43",
+    "pretty_name": "Fedora Linux 43 (Container Image)",
+    "arch": "aarch64"
+  },
+  "kernel": {
+    "running": "7.3.6-100.fc43.aarch64",
+    "installed": [
+      "7.3.6-100.fc43.aarch64"
+    ],
+    "running_is_latest": true
+  },
+  "reboot": {
+    "required": true,
+    "since": null,
+    "required_by": [
+      "add-determinism",
+      "amd-gpu-firmware",
+      "amd-ucode-firmware",
+      "atheros-firmware",
+      "brcmfmac-firmware",
+      "build-reproducibility-srpm-macros",
+      "cirrus-audio-firmware",
+      "dbus",
+      "dbus-broker",
+      "intel-audio-firmware",
+      "intel-gpu-firmware",
+      "intel-npu-firmware",
+      "kernel-core",
+      "kernel-modules-core",
+      "linux-firmware",
+      "linux-firmware-whence",
+      "mt7xxx-firmware",
+      "nvidia-gpu-firmware",
+      "nxpwireless-firmware",
+      "qcom-wwan-firmware",
+      "realtek-firmware",
+      "systemd",
+      "tiwilink-firmware"
+    ],
+    "source": "needs-restarting"
+  },
+  "package_manager": {
+    "family": "rpm",
+    "version_format": "rpm",
+    "metadata_refreshed_at": "2026-11-28T06:00:00Z"
+  },
+  "packages": [
+    {
+      "name": "add-determinism",
+      "version": "0.6.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "rust-add-determinism",
+      "source_version": "0.6.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "alternatives",
+      "version": "1.33-3.fc43",
+      "arch": "aarch64",
+      "source_name": "chkconfig",
+      "source_version": "1.33-3.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "amd-gpu-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "amd-ucode-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "ansible-srpm-macros",
+      "version": "1-18.1.fc43",
+      "arch": "noarch",
+      "source_name": "ansible-packaging",
+      "source_version": "1-18.1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "atheros-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "audit-libs",
+      "version": "4.2.1-1.fc43",
+      "arch": "aarch64",
+      "source_name": "audit",
+      "source_version": "4.2.1-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "authselect",
+      "version": "1.6.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "authselect",
+      "source_version": "1.6.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "authselect-libs",
+      "version": "1.6.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "authselect",
+      "source_version": "1.6.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "bash",
+      "version": "5.3.0-2.fc43",
+      "arch": "aarch64",
+      "source_name": "bash",
+      "source_version": "5.3.0-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "binutils",
+      "version": "2.45.1-5.fc43",
+      "arch": "aarch64",
+      "source_name": "binutils",
+      "source_version": "2.45.1-5.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "brcmfmac-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "build-reproducibility-srpm-macros",
+      "version": "0.6.0-3.fc43",
+      "arch": "noarch",
+      "source_name": "rust-add-determinism",
+      "source_version": "0.6.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "bzip2",
+      "version": "1.0.8-21.fc43",
+      "arch": "aarch64",
+      "source_name": "bzip2",
+      "source_version": "1.0.8-21.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "bzip2-libs",
+      "version": "1.0.8-21.fc43",
+      "arch": "aarch64",
+      "source_name": "bzip2",
+      "source_version": "1.0.8-21.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "ca-certificates",
+      "version": "2026.2.92_v9.0.319-2.fc43",
+      "arch": "noarch",
+      "source_name": "ca-certificates",
+      "source_version": "2026.2.92_v9.0.319-2.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "cirrus-audio-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "cmake-srpm-macros",
+      "version": "3.31.11-1.fc43",
+      "arch": "noarch",
+      "source_name": "cmake",
+      "source_version": "3.31.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "coreutils",
+      "version": "9.7-10.fc43",
+      "arch": "aarch64",
+      "source_name": "coreutils",
+      "source_version": "9.7-10.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "coreutils-common",
+      "version": "9.7-10.fc43",
+      "arch": "aarch64",
+      "source_name": "coreutils",
+      "source_version": "9.7-10.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "cpio",
+      "version": "2.15-6.fc43",
+      "arch": "aarch64",
+      "source_name": "cpio",
+      "source_version": "2.15-6.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "cracklib",
+      "version": "2.10.3-1.fc43",
+      "arch": "aarch64",
+      "source_name": "cracklib",
+      "source_version": "2.10.3-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "crypto-policies",
+      "version": "20251125-1.git63291f8.fc43",
+      "arch": "noarch",
+      "source_name": "crypto-policies",
+      "source_version": "20251125-1.git63291f8.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "cryptsetup-libs",
+      "version": "2.8.7-1.fc43",
+      "arch": "aarch64",
+      "source_name": "cryptsetup",
+      "source_version": "2.8.7-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "curl",
+      "version": "8.15.0-12.fc43",
+      "arch": "aarch64",
+      "source_name": "curl",
+      "source_version": "8.15.0-12.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "cyrus-sasl-lib",
+      "version": "2.1.28-33.fc43",
+      "arch": "aarch64",
+      "source_name": "cyrus-sasl",
+      "source_version": "2.1.28-33.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "dbus",
+      "version": "1.16.2-1.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "dbus",
+      "source_version": "1.16.2-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "dbus-broker",
+      "version": "37-2.fc43",
+      "arch": "aarch64",
+      "source_name": "dbus-broker",
+      "source_version": "37-2.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "dbus-common",
+      "version": "1.16.2-1.fc43",
+      "epoch": 1,
+      "arch": "noarch",
+      "source_name": "dbus",
+      "source_version": "1.16.2-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "debugedit",
+      "version": "5.2-3.fc43",
+      "arch": "aarch64",
+      "source_name": "debugedit",
+      "source_version": "5.2-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "device-mapper",
+      "version": "1.02.208-2.fc43",
+      "arch": "aarch64",
+      "source_name": "lvm2",
+      "source_version": "2.03.34-2.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "device-mapper-libs",
+      "version": "1.02.208-2.fc43",
+      "arch": "aarch64",
+      "source_name": "lvm2",
+      "source_version": "2.03.34-2.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "diffutils",
+      "version": "3.12-3.fc43",
+      "arch": "aarch64",
+      "source_name": "diffutils",
+      "source_version": "3.12-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "dnf5",
+      "version": "5.2.18.0-5.fc43",
+      "arch": "aarch64",
+      "source_name": "dnf5",
+      "source_version": "5.2.18.0-5.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "5.2.18.0-7.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-5b05307c5f",
+          "severity": "Important"
+        }
+      ]
+    },
+    {
+      "name": "dnf5-plugins",
+      "version": "5.2.18.0-5.fc43",
+      "arch": "aarch64",
+      "source_name": "dnf5",
+      "source_version": "5.2.18.0-5.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "5.2.18.0-7.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-5b05307c5f",
+          "severity": "Important"
+        }
+      ]
+    },
+    {
+      "name": "dracut",
+      "version": "107-8.fc43",
+      "arch": "aarch64",
+      "source_name": "dracut",
+      "source_version": "107-8.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "dwz",
+      "version": "0.16-2.fc43",
+      "arch": "aarch64",
+      "source_name": "dwz",
+      "source_version": "0.16-2.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "ed",
+      "version": "1.22.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "ed",
+      "source_version": "1.22.2-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "efi-srpm-macros",
+      "version": "6-4.fc43",
+      "arch": "noarch",
+      "source_name": "efi-rpm-macros",
+      "source_version": "6-4.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "elfutils",
+      "version": "0.197-1.fc43",
+      "arch": "aarch64",
+      "source_name": "elfutils",
+      "source_version": "0.197-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "elfutils-debuginfod-client",
+      "version": "0.197-1.fc43",
+      "arch": "aarch64",
+      "source_name": "elfutils",
+      "source_version": "0.197-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "elfutils-default-yama-scope",
+      "version": "0.196-1.fc43",
+      "arch": "noarch",
+      "source_name": "elfutils",
+      "source_version": "0.196-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "0.197-1.fc43",
+      "pending_origin": "updates"
+    },
+    {
+      "name": "elfutils-libelf",
+      "version": "0.197-1.fc43",
+      "arch": "aarch64",
+      "source_name": "elfutils",
+      "source_version": "0.197-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "elfutils-libs",
+      "version": "0.197-1.fc43",
+      "arch": "aarch64",
+      "source_name": "elfutils",
+      "source_version": "0.197-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "expat",
+      "version": "2.9.0-1.fc43",
+      "arch": "aarch64",
+      "source_name": "expat",
+      "source_version": "2.9.0-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "fedora-gpg-keys",
+      "version": "43-2",
+      "arch": "noarch",
+      "source_name": "fedora-repos",
+      "source_version": "43-2",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "fedora-release-common",
+      "version": "43-27",
+      "arch": "noarch",
+      "source_name": "fedora-release",
+      "source_version": "43-27",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "fedora-release-container",
+      "version": "43-27",
+      "arch": "noarch",
+      "source_name": "fedora-release",
+      "source_version": "43-27",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "fedora-release-identity-container",
+      "version": "43-27",
+      "arch": "noarch",
+      "source_name": "fedora-release",
+      "source_version": "43-27",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "fedora-repos",
+      "version": "43-2",
+      "arch": "noarch",
+      "source_name": "fedora-repos",
+      "source_version": "43-2",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "file",
+      "version": "5.46-9.fc43",
+      "arch": "aarch64",
+      "source_name": "file",
+      "source_version": "5.46-9.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "file-libs",
+      "version": "5.46-9.fc43",
+      "arch": "aarch64",
+      "source_name": "file",
+      "source_version": "5.46-9.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "filesystem",
+      "version": "3.18-50.fc43",
+      "arch": "aarch64",
+      "source_name": "filesystem",
+      "source_version": "3.18-50.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "filesystem-srpm-macros",
+      "version": "3.18-50.fc43",
+      "arch": "noarch",
+      "source_name": "filesystem",
+      "source_version": "3.18-50.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "findutils",
+      "version": "4.10.0-6.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "findutils",
+      "source_version": "4.10.0-6.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "fmt",
+      "version": "11.2.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "fmt",
+      "source_version": "11.2.0-3.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "fonts-srpm-macros",
+      "version": "2.0.5-23.fc43",
+      "epoch": 1,
+      "arch": "noarch",
+      "source_name": "fonts-rpm-macros",
+      "source_version": "2.0.5-23.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "forge-srpm-macros",
+      "version": "0.4.0-3.fc43",
+      "arch": "noarch",
+      "source_name": "forge-srpm-macros",
+      "source_version": "0.4.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "fpc-srpm-macros",
+      "version": "1.3-15.fc43",
+      "arch": "noarch",
+      "source_name": "fpc-srpm-macros",
+      "source_version": "1.3-15.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "gap-srpm-macros",
+      "version": "2-1.fc43",
+      "arch": "noarch",
+      "source_name": "gap-srpm-macros",
+      "source_version": "2-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "gawk",
+      "version": "5.3.2-2.fc43",
+      "arch": "aarch64",
+      "source_name": "gawk",
+      "source_version": "5.3.2-2.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "gdb-minimal",
+      "version": "18.1-1.fc43",
+      "arch": "aarch64",
+      "source_name": "gdb",
+      "source_version": "18.1-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "gdbm",
+      "version": "1.23-10.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "gdbm",
+      "source_version": "1.23-10.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "gdbm-libs",
+      "version": "1.23-10.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "gdbm",
+      "source_version": "1.23-10.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "ghc-srpm-macros",
+      "version": "1.9.2-3.fc43",
+      "arch": "noarch",
+      "source_name": "ghc-srpm-macros",
+      "source_version": "1.9.2-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "glib2",
+      "version": "2.86.5-1.fc43",
+      "arch": "aarch64",
+      "source_name": "glib2",
+      "source_version": "2.86.5-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "glibc",
+      "version": "2.42-17.fc43",
+      "arch": "aarch64",
+      "source_name": "glibc",
+      "source_version": "2.42-17.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "glibc-common",
+      "version": "2.42-17.fc43",
+      "arch": "aarch64",
+      "source_name": "glibc",
+      "source_version": "2.42-17.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "glibc-gconv-extra",
+      "version": "2.42-17.fc43",
+      "arch": "aarch64",
+      "source_name": "glibc",
+      "source_version": "2.42-17.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "glibc-minimal-langpack",
+      "version": "2.42-17.fc43",
+      "arch": "aarch64",
+      "source_name": "glibc",
+      "source_version": "2.42-17.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gmp",
+      "version": "6.3.0-4.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "gmp",
+      "source_version": "6.3.0-4.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "gnat-srpm-macros",
+      "version": "7-1.fc43",
+      "arch": "noarch",
+      "source_name": "gnat-srpm-macros",
+      "source_version": "7-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "gnome-srpm-macros",
+      "version": "1.0-1.fc43",
+      "arch": "noarch",
+      "source_name": "gnome-srpm-macros",
+      "source_version": "1.0-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "gnulib-l10n",
+      "version": "20241231-1.fc43",
+      "arch": "noarch",
+      "source_name": "gnulib-l10n",
+      "source_version": "20241231-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "gnupg2",
+      "version": "2.4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "gnupg2",
+      "source_version": "2.4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gnupg2-dirmngr",
+      "version": "2.4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "gnupg2",
+      "source_version": "2.4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gnupg2-gpg-agent",
+      "version": "2.4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "gnupg2",
+      "source_version": "2.4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gnupg2-gpgconf",
+      "version": "2.4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "gnupg2",
+      "source_version": "2.4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gnupg2-keyboxd",
+      "version": "2.4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "gnupg2",
+      "source_version": "2.4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gnupg2-verify",
+      "version": "2.4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "gnupg2",
+      "source_version": "2.4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "gnutls",
+      "version": "3.8.13-1.fc43",
+      "arch": "aarch64",
+      "source_name": "gnutls",
+      "source_version": "3.8.13-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "go-srpm-macros",
+      "version": "3.8.0-1.fc43",
+      "arch": "noarch",
+      "source_name": "go-rpm-macros",
+      "source_version": "3.8.0-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "gpgverify",
+      "version": "2.2-3.fc43",
+      "arch": "noarch",
+      "source_name": "gpgverify",
+      "source_version": "2.2-3.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "grep",
+      "version": "3.12-2.fc43",
+      "arch": "aarch64",
+      "source_name": "grep",
+      "source_version": "3.12-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "gzip",
+      "version": "1.13-4.fc43",
+      "arch": "aarch64",
+      "source_name": "gzip",
+      "source_version": "1.13-4.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "htop",
+      "version": "3.4.1-2.fc43",
+      "arch": "aarch64",
+      "source_name": "htop",
+      "source_version": "3.4.1-2.fc43",
+      "installed_at": "2026-11-28T12:35:55Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "hwloc-libs",
+      "version": "2.14.0-1.fc43",
+      "arch": "aarch64",
+      "source_name": "hwloc",
+      "source_version": "2.14.0-1.fc43",
+      "installed_at": "2026-11-28T12:35:55Z",
+      "origin": "updates"
+    },
+    {
+      "name": "ima-evm-utils-libs",
+      "version": "1.6.2-6.fc43",
+      "arch": "aarch64",
+      "source_name": "ima-evm-utils",
+      "source_version": "1.6.2-6.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "intel-audio-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "intel-gpu-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "intel-npu-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "jansson",
+      "version": "2.14-3.fc43",
+      "arch": "aarch64",
+      "source_name": "jansson",
+      "source_version": "2.14-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "java-srpm-macros",
+      "version": "1-7.fc43",
+      "arch": "noarch",
+      "source_name": "java-rpm-macros",
+      "source_version": "1-7.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "json-c",
+      "version": "0.18-7.fc43",
+      "arch": "aarch64",
+      "source_name": "json-c",
+      "source_version": "0.18-7.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "kbd",
+      "version": "2.8.0-4.fc43",
+      "arch": "aarch64",
+      "source_name": "kbd",
+      "source_version": "2.8.0-4.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "kbd-legacy",
+      "version": "2.8.0-4.fc43",
+      "arch": "noarch",
+      "source_name": "kbd",
+      "source_version": "2.8.0-4.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "kbd-misc",
+      "version": "2.8.0-4.fc43",
+      "arch": "noarch",
+      "source_name": "kbd",
+      "source_version": "2.8.0-4.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "kernel-core",
+      "version": "7.3.6-100.fc43",
+      "arch": "aarch64",
+      "source_name": "kernel",
+      "source_version": "7.3.6-100.fc43",
+      "installed_at": "2026-11-28T12:35:37Z",
+      "origin": "updates"
+    },
+    {
+      "name": "kernel-modules-core",
+      "version": "7.3.6-100.fc43",
+      "arch": "aarch64",
+      "source_name": "kernel",
+      "source_version": "7.3.6-100.fc43",
+      "installed_at": "2026-11-28T12:35:39Z",
+      "origin": "updates"
+    },
+    {
+      "name": "kernel-srpm-macros",
+      "version": "1.0-27.fc43",
+      "arch": "noarch",
+      "source_name": "kernel-srpm-macros",
+      "source_version": "1.0-27.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "keyutils-libs",
+      "version": "1.6.3-6.fc43",
+      "arch": "aarch64",
+      "source_name": "keyutils",
+      "source_version": "1.6.3-6.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "kmod",
+      "version": "34.2-2.fc43",
+      "arch": "aarch64",
+      "source_name": "kmod",
+      "source_version": "34.2-2.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "kmod-libs",
+      "version": "34.2-2.fc43",
+      "arch": "aarch64",
+      "source_name": "kmod",
+      "source_version": "34.2-2.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "kpartx",
+      "version": "0.11.1-2.fc43",
+      "arch": "aarch64",
+      "source_name": "device-mapper-multipath",
+      "source_version": "0.11.1-2.fc43",
+      "installed_at": "2026-11-28T12:35:39Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "krb5-libs",
+      "version": "1.22.2-4.fc43",
+      "arch": "aarch64",
+      "source_name": "krb5",
+      "source_version": "1.22.2-4.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libacl",
+      "version": "2.4.0-1.fc43",
+      "arch": "aarch64",
+      "source_name": "acl",
+      "source_version": "2.4.0-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libarchive",
+      "version": "3.8.4-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libarchive",
+      "source_version": "3.8.4-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libassuan",
+      "version": "2.5.7-4.fc43",
+      "arch": "aarch64",
+      "source_name": "libassuan",
+      "source_version": "2.5.7-4.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libattr",
+      "version": "2.6.0-1.fc43",
+      "arch": "aarch64",
+      "source_name": "attr",
+      "source_version": "2.6.0-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libblkid",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libbpf",
+      "version": "1.6.1-4.fc43",
+      "epoch": 2,
+      "arch": "aarch64",
+      "source_name": "libbpf",
+      "source_version": "1.6.1-4.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "libbrotli",
+      "version": "1.2.1-1.fc43",
+      "arch": "aarch64",
+      "source_name": "brotli",
+      "source_version": "1.2.1-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libcap",
+      "version": "2.76-4.fc43",
+      "arch": "aarch64",
+      "source_name": "libcap",
+      "source_version": "2.76-4.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libcap-ng",
+      "version": "0.9.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libcap-ng",
+      "source_version": "0.9.6-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libcbor",
+      "version": "0.12.0-6.fc43",
+      "arch": "aarch64",
+      "source_name": "libcbor",
+      "source_version": "0.12.0-6.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libcom_err",
+      "version": "1.47.3-2.fc43",
+      "arch": "aarch64",
+      "source_name": "e2fsprogs",
+      "source_version": "1.47.3-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libcurl",
+      "version": "8.15.0-12.fc43",
+      "arch": "aarch64",
+      "source_name": "curl",
+      "source_version": "8.15.0-12.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libdnf5",
+      "version": "5.2.18.0-5.fc43",
+      "arch": "aarch64",
+      "source_name": "dnf5",
+      "source_version": "5.2.18.0-5.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "5.2.18.0-7.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-5b05307c5f",
+          "severity": "Important"
+        }
+      ]
+    },
+    {
+      "name": "libdnf5-cli",
+      "version": "5.2.18.0-5.fc43",
+      "arch": "aarch64",
+      "source_name": "dnf5",
+      "source_version": "5.2.18.0-5.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "5.2.18.0-7.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-5b05307c5f",
+          "severity": "Important"
+        }
+      ]
+    },
+    {
+      "name": "libeconf",
+      "version": "0.7.9-2.fc43",
+      "arch": "aarch64",
+      "source_name": "libeconf",
+      "source_version": "0.7.9-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libevent",
+      "version": "2.1.13-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libevent",
+      "source_version": "2.1.13-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libfdisk",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "libffi",
+      "version": "3.5.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libffi",
+      "source_version": "3.5.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libfido2",
+      "version": "1.16.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "libfido2",
+      "source_version": "1.16.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libfsverity",
+      "version": "1.6-3.fc43",
+      "arch": "aarch64",
+      "source_name": "fsverity-utils",
+      "source_version": "1.6-3.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libgcc",
+      "version": "15.3.1-1.fc43",
+      "arch": "aarch64",
+      "source_name": "gcc",
+      "source_version": "15.3.1-1.fc43",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libgcrypt",
+      "version": "1.11.1-4.fc43",
+      "arch": "aarch64",
+      "source_name": "libgcrypt",
+      "source_version": "1.11.1-4.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libgomp",
+      "version": "15.3.1-1.fc43",
+      "arch": "aarch64",
+      "source_name": "gcc",
+      "source_version": "15.3.1-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libgpg-error",
+      "version": "1.55-2.fc43",
+      "arch": "aarch64",
+      "source_name": "libgpg-error",
+      "source_version": "1.55-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libidn2",
+      "version": "2.3.8-2.fc43",
+      "arch": "aarch64",
+      "source_name": "libidn2",
+      "source_version": "2.3.8-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libkcapi",
+      "version": "1.5.0-6.fc43",
+      "arch": "aarch64",
+      "source_name": "libkcapi",
+      "source_version": "1.5.0-6.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libkcapi-hasher",
+      "version": "1.5.0-6.fc43",
+      "arch": "aarch64",
+      "source_name": "libkcapi",
+      "source_version": "1.5.0-6.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libkcapi-hmaccalc",
+      "version": "1.5.0-6.fc43",
+      "arch": "aarch64",
+      "source_name": "libkcapi",
+      "source_version": "1.5.0-6.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libksba",
+      "version": "1.6.7-4.fc43",
+      "arch": "aarch64",
+      "source_name": "libksba",
+      "source_version": "1.6.7-4.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "liblastlog2",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "libmodulemd",
+      "version": "2.15.3-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libmodulemd",
+      "source_version": "2.15.3-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "2.15.4-1.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-d15b983466",
+          "severity": "Moderate"
+        }
+      ]
+    },
+    {
+      "name": "libmount",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libnghttp2",
+      "version": "1.66.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "nghttp2",
+      "source_version": "1.66.0-3.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libnsl2",
+      "version": "2.0.1-4.fc43",
+      "arch": "aarch64",
+      "source_name": "libnsl2",
+      "source_version": "2.0.1-4.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libpfm",
+      "version": "4.14.1-2.fc43",
+      "arch": "aarch64",
+      "source_name": "libpfm",
+      "source_version": "4.14.1-2.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "libpkgconf",
+      "version": "2.3.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "pkgconf",
+      "source_version": "2.3.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libpsl",
+      "version": "0.21.5-6.fc43",
+      "arch": "aarch64",
+      "source_name": "libpsl",
+      "source_version": "0.21.5-6.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libpwquality",
+      "version": "1.4.5-14.fc43",
+      "arch": "aarch64",
+      "source_name": "libpwquality",
+      "source_version": "1.4.5-14.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "librepo",
+      "version": "1.20.0-4.fc43",
+      "arch": "aarch64",
+      "source_name": "librepo",
+      "source_version": "1.20.0-4.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libseccomp",
+      "version": "2.6.1-2.fc43",
+      "arch": "aarch64",
+      "source_name": "libseccomp",
+      "source_version": "2.6.1-2.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "libselinux",
+      "version": "3.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "libselinux",
+      "source_version": "3.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libsemanage",
+      "version": "3.9-4.fc43",
+      "arch": "aarch64",
+      "source_name": "libsemanage",
+      "source_version": "3.9-4.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libsepol",
+      "version": "3.9-2.fc43",
+      "arch": "aarch64",
+      "source_name": "libsepol",
+      "source_version": "3.9-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libsmartcols",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libsolv",
+      "version": "0.7.40-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libsolv",
+      "source_version": "0.7.40-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "0.7.41-1.fc43",
+      "pending_origin": "updates"
+    },
+    {
+      "name": "libssh",
+      "version": "0.11.5-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libssh",
+      "source_version": "0.11.5-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libssh-config",
+      "version": "0.11.5-1.fc43",
+      "arch": "noarch",
+      "source_name": "libssh",
+      "source_version": "0.11.5-1.fc43",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libstdc++",
+      "version": "15.3.1-1.fc43",
+      "arch": "aarch64",
+      "source_name": "gcc",
+      "source_version": "15.3.1-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libtasn1",
+      "version": "4.21.0-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libtasn1",
+      "source_version": "4.21.0-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libtirpc",
+      "version": "1.3.7-1.rc1.fc43",
+      "arch": "aarch64",
+      "source_name": "libtirpc",
+      "source_version": "1.3.7-1.rc1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libtool-ltdl",
+      "version": "2.5.4-8.fc43",
+      "arch": "aarch64",
+      "source_name": "libtool",
+      "source_version": "2.5.4-8.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libunistring",
+      "version": "1.1-10.fc43",
+      "arch": "aarch64",
+      "source_name": "libunistring",
+      "source_version": "1.1-10.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libusb1",
+      "version": "1.0.30-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libusb1",
+      "source_version": "1.0.30-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libuuid",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libverto",
+      "version": "0.3.2-11.fc43",
+      "arch": "aarch64",
+      "source_name": "libverto",
+      "source_version": "0.3.2-11.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libxcrypt",
+      "version": "4.5.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libxcrypt",
+      "source_version": "4.5.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "libxkbcommon",
+      "version": "1.11.0-1.fc43",
+      "arch": "aarch64",
+      "source_name": "libxkbcommon",
+      "source_version": "1.11.0-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "libxml2",
+      "version": "2.12.10-5.fc43",
+      "arch": "aarch64",
+      "source_name": "libxml2",
+      "source_version": "2.12.10-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libyaml",
+      "version": "0.2.5-17.fc43",
+      "arch": "aarch64",
+      "source_name": "libyaml",
+      "source_version": "0.2.5-17.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "libzstd",
+      "version": "1.5.7-2.fc43",
+      "arch": "aarch64",
+      "source_name": "zstd",
+      "source_version": "1.5.7-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "linux-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "linux-firmware-whence",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "local-tool",
+      "version": "1.0-1",
+      "arch": "noarch",
+      "source_name": "local-tool",
+      "source_version": "1.0-1",
+      "installed_at": "2026-11-28T12:35:56Z",
+      "origin": "@commandline",
+      "obsolete": true
+    },
+    {
+      "name": "lua-libs",
+      "version": "5.4.8-4.fc43",
+      "arch": "aarch64",
+      "source_name": "lua",
+      "source_version": "5.4.8-4.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "lua-srpm-macros",
+      "version": "1-16.fc43",
+      "arch": "noarch",
+      "source_name": "lua-rpm-macros",
+      "source_version": "1-16.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "lz4-libs",
+      "version": "1.10.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "lz4",
+      "source_version": "1.10.0-3.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "memstrack",
+      "version": "0.2.5-7.fc43",
+      "arch": "aarch64",
+      "source_name": "memstrack",
+      "source_version": "0.2.5-7.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "mpfr",
+      "version": "4.2.2-2.fc43",
+      "arch": "aarch64",
+      "source_name": "mpfr",
+      "source_version": "4.2.2-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "mt7xxx-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "ncurses-base",
+      "version": "6.5-7.20250614.fc43",
+      "arch": "noarch",
+      "source_name": "ncurses",
+      "source_version": "6.5-7.20250614.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "ncurses-libs",
+      "version": "6.5-7.20250614.fc43",
+      "arch": "aarch64",
+      "source_name": "ncurses",
+      "source_version": "6.5-7.20250614.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "nettle",
+      "version": "3.10.1-2.fc43",
+      "arch": "aarch64",
+      "source_name": "nettle",
+      "source_version": "3.10.1-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "npth",
+      "version": "1.8-3.fc43",
+      "arch": "aarch64",
+      "source_name": "npth",
+      "source_version": "1.8-3.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "nvidia-gpu-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "nxpwireless-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "ocaml-srpm-macros",
+      "version": "11-2.fc43",
+      "arch": "noarch",
+      "source_name": "ocaml-srpm-macros",
+      "source_version": "11-2.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "openblas-srpm-macros",
+      "version": "2-20.fc43",
+      "arch": "noarch",
+      "source_name": "openblas-srpm-macros",
+      "source_version": "2-20.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "openldap",
+      "version": "2.6.15-1.fc43",
+      "arch": "aarch64",
+      "source_name": "openldap",
+      "source_version": "2.6.15-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "2.6.16-1.fc43",
+      "pending_origin": "updates"
+    },
+    {
+      "name": "openssl-libs",
+      "version": "3.5.9-1.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "openssl",
+      "source_version": "3.5.9-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "held": true
+    },
+    {
+      "name": "p11-kit",
+      "version": "0.26.5-1.fc43",
+      "arch": "aarch64",
+      "source_name": "p11-kit",
+      "source_version": "0.26.5-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "p11-kit-trust",
+      "version": "0.26.5-1.fc43",
+      "arch": "aarch64",
+      "source_name": "p11-kit",
+      "source_version": "0.26.5-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "package-notes-srpm-macros",
+      "version": "0.20-1.fc43",
+      "arch": "noarch",
+      "source_name": "package-notes",
+      "source_version": "0.20-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "pam",
+      "version": "1.7.1-5.fc43",
+      "arch": "aarch64",
+      "source_name": "pam",
+      "source_version": "1.7.1-5.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "pam-libs",
+      "version": "1.7.1-5.fc43",
+      "arch": "aarch64",
+      "source_name": "pam",
+      "source_version": "1.7.1-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "patch",
+      "version": "2.8-2.fc43",
+      "arch": "aarch64",
+      "source_name": "patch",
+      "source_version": "2.8-2.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "pcre2",
+      "version": "10.47-1.fc43",
+      "arch": "aarch64",
+      "source_name": "pcre2",
+      "source_version": "10.47-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "pcre2-syntax",
+      "version": "10.47-1.fc43",
+      "arch": "noarch",
+      "source_name": "pcre2",
+      "source_version": "10.47-1.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "perl-srpm-macros",
+      "version": "1-60.fc43",
+      "arch": "noarch",
+      "source_name": "perl-srpm-macros",
+      "source_version": "1-60.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "pkgconf",
+      "version": "2.3.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "pkgconf",
+      "source_version": "2.3.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "pkgconf-m4",
+      "version": "2.3.0-3.fc43",
+      "arch": "noarch",
+      "source_name": "pkgconf",
+      "source_version": "2.3.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "pkgconf-pkg-config",
+      "version": "2.3.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "pkgconf",
+      "source_version": "2.3.0-3.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "popt",
+      "version": "1.19-9.fc43",
+      "arch": "aarch64",
+      "source_name": "popt",
+      "source_version": "1.19-9.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "procps-ng",
+      "version": "4.0.4-7.fc43.1",
+      "arch": "aarch64",
+      "source_name": "procps-ng",
+      "source_version": "4.0.4-7.fc43.1",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "publicsuffix-list-dafsa",
+      "version": "20260116-1.fc43",
+      "arch": "noarch",
+      "source_name": "publicsuffix-list",
+      "source_version": "20260116-1.fc43",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "pyproject-srpm-macros",
+      "version": "1.24.0-1.fc43",
+      "arch": "noarch",
+      "source_name": "pyproject-rpm-macros",
+      "source_version": "1.24.0-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "python-srpm-macros",
+      "version": "3.14-5.fc43",
+      "arch": "noarch",
+      "source_name": "python-rpm-macros",
+      "source_version": "3.14-5.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "qcom-wwan-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "qrencode-libs",
+      "version": "4.1.1-11.fc43",
+      "arch": "aarch64",
+      "source_name": "qrencode",
+      "source_version": "4.1.1-11.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "qt5-srpm-macros",
+      "version": "5.15.18-1.fc43",
+      "arch": "noarch",
+      "source_name": "qt5",
+      "source_version": "5.15.18-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "qt6-srpm-macros",
+      "version": "6.10.3-1.fc43",
+      "arch": "noarch",
+      "source_name": "qt6",
+      "source_version": "6.10.3-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "readline",
+      "version": "8.3-2.fc43",
+      "arch": "aarch64",
+      "source_name": "readline",
+      "source_version": "8.3-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "realtek-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "redhat-rpm-config",
+      "version": "343-14.fc43",
+      "arch": "noarch",
+      "source_name": "redhat-rpm-config",
+      "source_version": "343-14.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "rootfiles",
+      "version": "9.0-4.fc43",
+      "arch": "noarch",
+      "source_name": "rootfiles",
+      "source_version": "9.0-4.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "rpm",
+      "version": "6.0.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "rpm",
+      "source_version": "6.0.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "rpm-build",
+      "version": "6.0.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "rpm",
+      "source_version": "6.0.2-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "rpm-build-libs",
+      "version": "6.0.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "rpm",
+      "source_version": "6.0.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "rpm-libs",
+      "version": "6.0.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "rpm",
+      "source_version": "6.0.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "rpm-sequoia",
+      "version": "1.10.3-1.fc43",
+      "arch": "aarch64",
+      "source_name": "rust-rpm-sequoia",
+      "source_version": "1.10.3-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "rpm-sign-libs",
+      "version": "6.0.2-1.fc43",
+      "arch": "aarch64",
+      "source_name": "rpm",
+      "source_version": "6.0.2-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "rust-srpm-macros",
+      "version": "28.5-1.fc43",
+      "arch": "noarch",
+      "source_name": "cargo-rpm-macros",
+      "source_version": "28.5-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "sdbus-cpp",
+      "version": "2.1.0-3.fc43",
+      "arch": "aarch64",
+      "source_name": "sdbus-cpp",
+      "source_version": "2.1.0-3.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "sed",
+      "version": "4.9-5.fc43",
+      "arch": "aarch64",
+      "source_name": "sed",
+      "source_version": "4.9-5.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "setup",
+      "version": "2.15.0-26.fc43",
+      "arch": "noarch",
+      "source_name": "setup",
+      "source_version": "2.15.0-26.fc43",
+      "installed_at": "2026-11-01T07:47:52Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "shadow-utils",
+      "version": "4.18.0-3.fc43",
+      "epoch": 2,
+      "arch": "aarch64",
+      "source_name": "shadow-utils",
+      "source_version": "4.18.0-3.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "sqlite-libs",
+      "version": "3.50.2-3.fc43",
+      "arch": "aarch64",
+      "source_name": "sqlite",
+      "source_version": "3.50.2-3.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "3.50.2-4.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-fc7eaee44a",
+          "severity": "Important"
+        }
+      ]
+    },
+    {
+      "name": "sudo",
+      "version": "1.9.17-7.p2.fc43",
+      "arch": "aarch64",
+      "source_name": "sudo",
+      "source_version": "1.9.17-7.p2.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "systemd",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "systemd-libs",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "systemd-networkd",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:39Z",
+      "origin": "updates"
+    },
+    {
+      "name": "systemd-pam",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "systemd-resolved",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:39Z",
+      "origin": "updates"
+    },
+    {
+      "name": "systemd-rpm-macros",
+      "version": "258.11-1.fc43",
+      "arch": "noarch",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "systemd-shared",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "systemd-standalone-sysusers",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-01T07:47:54Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "systemd-udev",
+      "version": "258.11-1.fc43",
+      "arch": "aarch64",
+      "source_name": "systemd",
+      "source_version": "258.11-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "tar",
+      "version": "1.35-6.fc43",
+      "epoch": 2,
+      "arch": "aarch64",
+      "source_name": "tar",
+      "source_version": "1.35-6.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    },
+    {
+      "name": "tiwilink-firmware",
+      "version": "20261124-1.fc43",
+      "arch": "noarch",
+      "source_name": "linux-firmware",
+      "source_version": "20261124-1.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "updates"
+    },
+    {
+      "name": "tpm2-tools",
+      "version": "5.7-4.fc43",
+      "arch": "aarch64",
+      "source_name": "tpm2-tools",
+      "source_version": "5.7-4.fc43",
+      "installed_at": "2026-11-28T12:35:40Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "tpm2-tss",
+      "version": "4.1.3-8.fc43",
+      "arch": "aarch64",
+      "source_name": "tpm2-tss",
+      "source_version": "4.1.3-8.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107",
+      "pending_version": "4.1.6-1.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-5d641a851f",
+          "severity": "Moderate"
+        }
+      ]
+    },
+    {
+      "name": "tpm2-tss-fapi",
+      "version": "4.1.3-8.fc43",
+      "arch": "aarch64",
+      "source_name": "tpm2-tss",
+      "source_version": "4.1.3-8.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora",
+      "pending_version": "4.1.6-1.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-5d641a851f",
+          "severity": "Moderate"
+        }
+      ]
+    },
+    {
+      "name": "tree-sitter-srpm-macros",
+      "version": "0.4.2-1.fc43",
+      "arch": "noarch",
+      "source_name": "tree-sitter-srpm-macros",
+      "source_version": "0.4.2-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026e-1.fc43",
+      "arch": "noarch",
+      "source_name": "tzdata",
+      "source_version": "2026e-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "2026f-1.fc43",
+      "pending_origin": "updates"
+    },
+    {
+      "name": "unzip",
+      "version": "6.0-67.fc43",
+      "arch": "aarch64",
+      "source_name": "unzip",
+      "source_version": "6.0-67.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "util-linux",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "updates"
+    },
+    {
+      "name": "util-linux-core",
+      "version": "2.41.6-1.fc43",
+      "arch": "aarch64",
+      "source_name": "util-linux",
+      "source_version": "2.41.6-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "vim-data",
+      "version": "9.2.1202-1.fc43",
+      "epoch": 2,
+      "arch": "noarch",
+      "source_name": "vim",
+      "source_version": "9.2.1202-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "9.2.1302-3.fc43",
+      "pending_origin": "updates"
+    },
+    {
+      "name": "vim-minimal",
+      "version": "9.2.1202-1.fc43",
+      "epoch": 2,
+      "arch": "aarch64",
+      "source_name": "vim",
+      "source_version": "9.2.1202-1.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "9.2.1302-3.fc43",
+      "pending_origin": "updates"
+    },
+    {
+      "name": "xkeyboard-config",
+      "version": "2.46-1.fc43",
+      "arch": "noarch",
+      "source_name": "xkeyboard-config",
+      "source_version": "2.46-1.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "xxhash-libs",
+      "version": "0.8.4-2.fc43",
+      "arch": "aarch64",
+      "source_name": "xxhash",
+      "source_version": "0.8.4-2.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "updates"
+    },
+    {
+      "name": "xz",
+      "version": "5.8.1-4.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "xz",
+      "source_version": "5.8.1-4.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "xz-libs",
+      "version": "5.8.1-4.fc43",
+      "epoch": 1,
+      "arch": "aarch64",
+      "source_name": "xz",
+      "source_version": "5.8.1-4.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "zchunk-libs",
+      "version": "1.5.4-1.fc43",
+      "arch": "aarch64",
+      "source_name": "zchunk",
+      "source_version": "1.5.4-1.fc43",
+      "installed_at": "2026-11-01T07:47:56Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c",
+      "pending_version": "1.5.5-1.fc43",
+      "pending_origin": "security",
+      "pending_advisories": [
+        {
+          "id": "FEDORA-2026-b630871014",
+          "severity": "Moderate"
+        }
+      ]
+    },
+    {
+      "name": "zig-srpm-macros",
+      "version": "1-5.fc43",
+      "arch": "noarch",
+      "source_name": "zig-srpm-macros",
+      "source_version": "1-5.fc43",
+      "installed_at": "2026-11-28T12:35:36Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "zip",
+      "version": "3.0-44.fc43",
+      "arch": "aarch64",
+      "source_name": "zip",
+      "source_version": "3.0-44.fc43",
+      "installed_at": "2026-11-28T12:35:35Z",
+      "origin": "fedora"
+    },
+    {
+      "name": "zlib-ng-compat",
+      "version": "2.3.3-2.fc43",
+      "arch": "aarch64",
+      "source_name": "zlib-ng",
+      "source_version": "2.3.3-2.fc43",
+      "installed_at": "2026-11-01T07:47:53Z",
+      "origin": "329eaf514eb44f29ab2d2cebb00d5d3c"
+    },
+    {
+      "name": "zstd",
+      "version": "1.5.7-2.fc43",
+      "arch": "aarch64",
+      "source_name": "zstd",
+      "source_version": "1.5.7-2.fc43",
+      "installed_at": "2026-11-01T07:47:57Z",
+      "origin": "e9dd8a2b73334fe5b9f44006189b1107"
+    }
+  ]
+}

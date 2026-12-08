@@ -22,6 +22,8 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/bleemeo/glouton/inputs/activemq"
 	"github.com/bleemeo/glouton/inputs/apache"
@@ -460,10 +462,7 @@ func postgreSQLInput(_ *Discovery, service Service, _ *registry.RegistrationOpti
 		username = "postgres"
 	}
 
-	address := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=postgres sslmode=disable",
-		ip, port, username, service.Config.Password,
-	)
+	address := postgreSQLConnString(ip, port, username, service.Config.Password, "postgres")
 
 	return postgresql.New(address, service.Config.DetailedItems)
 }
@@ -479,13 +478,32 @@ func pgBouncerInput(_ *Discovery, service Service, opts *registry.RegistrationOp
 		username = "pgbouncer"
 	}
 
-	address := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=pgbouncer sslmode=disable",
-		ip, port, username, service.Config.Password,
-	)
+	address := postgreSQLConnString(ip, port, username, service.Config.Password, "pgbouncer")
 	opts.CompatibilityNameItem = false
 
 	return pgbouncer.New(address)
+}
+
+// postgreSQLConnString returns a libpq keyword/value connection string.
+func postgreSQLConnString(host string, port int, user string, password string, dbname string) string {
+	return fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=disable",
+		quoteConnStringValue(host), port, quoteConnStringValue(user),
+		quoteConnStringValue(password), quoteConnStringValue(dbname),
+	)
+}
+
+// quoteConnStringValue quotes a value of a libpq keyword/value connection string when it is
+// empty or contains a whitespace, a single quote or a backslash, and returns it unchanged otherwise.
+func quoteConnStringValue(value string) string {
+	if value != "" && !strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || r == '\'' || r == '\\' }) {
+		return value
+	}
+
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `'`, `\'`)
+
+	return "'" + value + "'"
 }
 
 func rabbitMQInput(_ *Discovery, service Service, _ *registry.RegistrationOption) (telegraf.Input, error) {

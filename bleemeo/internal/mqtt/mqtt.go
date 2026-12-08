@@ -224,7 +224,6 @@ func New(opts Option) *Client {
 		TooManyErrorsHandler:       checkDuplicate,
 		AuthenticationErrorHandler: opts.CheckToken,
 		ID:                         "Bleemeo",
-		PahoLastPingCheckAt:        opts.PahoLastPingCheckAt,
 	})
 
 	return c
@@ -313,12 +312,9 @@ func (c *Client) Run(ctx context.Context) error {
 
 	wg.Wait()
 
-	rs := c.opts.ReloadState.MQTTReloadState()
-	rs.SetMQTT(c.mqtt)
-
 	// Save the pending points.
 	points := c.PopPoints(true)
-	rs.SetPendingPoints(points)
+	c.opts.ReloadState.MQTTReloadState().SetPendingPoints(points)
 
 	return err
 }

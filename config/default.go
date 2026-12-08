@@ -299,6 +299,9 @@ func DefaultConfig() Config { //nolint:maintidx
 			"^rsxx[0-9]$",
 			"^[A-Z]:$",
 		},
+		Inventory: Inventory{
+			Enable: true,
+		},
 		IPMI: IPMI{
 			Enable:           true,
 			UseSudo:          true,

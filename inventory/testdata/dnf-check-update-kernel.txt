@@ -1,0 +1,2 @@
+
+kernel-core.x86_64                       5.14.0-611.5.1.el9_7         baseos

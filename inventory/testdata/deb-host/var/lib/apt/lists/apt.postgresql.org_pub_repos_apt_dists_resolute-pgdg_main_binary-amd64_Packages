@@ -1,0 +1,7 @@
+Package: postgresql-16
+Version: 16.11-1.pgdg26.04+1
+Architecture: amd64
+
+Package: postgresql-17
+Version: 17.7-1.pgdg26.04+1
+Architecture: amd64

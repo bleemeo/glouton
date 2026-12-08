@@ -67,10 +67,10 @@ import (
 	"github.com/bleemeo/glouton/inputs/statsd"
 	"github.com/bleemeo/glouton/inputs/temp"
 	"github.com/bleemeo/glouton/inputs/vsphere"
+	"github.com/bleemeo/glouton/inventory"
 	"github.com/bleemeo/glouton/jmxtrans"
 	"github.com/bleemeo/glouton/logger"
 	"github.com/bleemeo/glouton/mqtt"
-	"github.com/bleemeo/glouton/mqtt/client"
 	"github.com/bleemeo/glouton/nrpe"
 	"github.com/bleemeo/glouton/otel/logmetrics"
 	"github.com/bleemeo/glouton/otel/logprocessing"
@@ -177,10 +177,10 @@ type agent struct {
 	reloadState            ReloadState
 	vethProvider           *veth.Provider
 	mqtt                   *mqtt.MQTT
-	pahoLogWrapper         *client.LogWrapper
 	vSphereManager         *vsphere.Manager
 	logProcessManager      *logprocessing.Manager
 	logMetricsManager      *logmetrics.Manager
+	inventoryManager       *inventory.Manager
 	receiverManager        *logsource.ReceiverManager
 
 	triggerHandler            *debouncer.Debouncer
@@ -284,8 +284,6 @@ func (a *agent) init(ctx context.Context, loadedConfig LoadedConfig, firstRun bo
 
 		_, _ = fmt.Fprintf(os.Stderr, "Starting Glouton at %s with PID %d\n", time.Now().Format(time.RFC3339), os.Getpid())
 	}
-
-	a.pahoLogWrapper = client.GetOrCreateWrapper()
 
 	sentry.ConfigureScope(func(scope *sentry.Scope) {
 		scope.SetContext("agent", map[string]any{
@@ -1136,6 +1134,11 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	}
 
 	if a.config.Bleemeo.Enable {
+		inventorySource := a.setupInventory()
+		if a.inventoryManager != nil {
+			tasks = append(tasks, taskInfo{a.inventoryManager.Run, "Software inventory"})
+		}
+
 		scaperName := a.config.Blackbox.ScraperName
 		if scaperName == "" {
 			scaperName = fmt.Sprintf("%s:%d", fqdn, a.config.Web.Listener.Port)
@@ -1172,9 +1175,9 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 				return !deleteAt.IsZero() && time.Since(deleteAt) < 5*time.Minute
 			},
 			IsMetricAllowed:            a.metricFilter.IsAllowedAndNotDeniedMap,
-			PahoLastPingCheckAt:        a.pahoLogWrapper.LastPingAt,
 			LastMetricAnnotationChange: a.store.LastAnnotationChange,
 			ConfigWarnings:             func() []error { return a.getWarnings() },
+			Inventory:                  inventorySource,
 		})
 		if err != nil {
 			logger.Printf("unable to start Bleemeo SAAS connector: %v", err)
@@ -1472,11 +1475,10 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 		)
 
 		a.mqtt = mqtt.New(mqtt.Options{
-			ReloadState:         a.reloadState.MQTT(),
-			Config:              a.config.MQTT,
-			Store:               promFilteredStore,
-			FQDN:                fqdn,
-			PahoLastPingCheckAt: a.pahoLogWrapper.LastPingAt,
+			ReloadState: a.reloadState.MQTT(),
+			Config:      a.config.MQTT,
+			Store:       promFilteredStore,
+			FQDN:        fqdn,
 		})
 
 		tasks = append(tasks, taskInfo{
@@ -1633,6 +1635,11 @@ func (a *agent) handleSighup(ctx context.Context, sighupChan chan os.Signal) {
 
 			if connector != nil {
 				connector.UpdateMonitors()
+			}
+
+			// The package manager's hook sends the SIGHUP after each transaction.
+			if a.inventoryManager != nil {
+				a.inventoryManager.Invalidate()
 			}
 
 			l.Lock()
@@ -2528,6 +2535,10 @@ func (a *agent) writeDiagnosticArchive(ctx context.Context, archive types.Archiv
 		modules = append(modules, a.logMetricsManager.DiagnosticArchive)
 	}
 
+	if a.inventoryManager != nil {
+		modules = append(modules, a.inventoryManager.DiagnosticArchive)
+	}
+
 	modules = append(modules, a.logDiagnosticArchive)
 
 	for _, f := range modules {
@@ -2585,7 +2596,6 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 		DockerInputPresent        bool
 		DockerInputID             int
 		MetricResolutionSeconds   float64
-		PahoLastPingCheckAt       time.Time
 		PathToStateDir            string
 		PersistentStateSize       int
 		CacheStateSize            int
@@ -2602,7 +2612,6 @@ func (a *agent) diagnosticGloutonState(_ context.Context, archive types.ArchiveW
 		DockerInputPresent:        a.dockerInputPresent,
 		DockerInputID:             a.dockerInputID,
 		MetricResolutionSeconds:   a.metricResolution.Seconds(),
-		PahoLastPingCheckAt:       a.pahoLogWrapper.LastPingAt(),
 		PathToStateDir:            a.stateDir,
 		PersistentStateSize:       persistentSize,
 		CacheStateSize:            cacheSize,

@@ -65,6 +65,8 @@ const (
 	testBadStatsProto    = "bad_stats_protocol"
 	testBadLogCfg        = "bad_log_cfg"
 	testBadLogFiles      = "bad_log_files"
+	testGoodProcess      = "good_process"
+	testBadProcess       = "bad_process"
 	testComposePHPNginx  = "composetest-phpfpm_and_nginx-1"
 	testConflictOther    = "conflict-other-port"
 	testConflictInactive = "conflict-inactive"
@@ -425,9 +427,10 @@ func Test_applyOverride(t *testing.T) { //nolint:maintidx
 	t0 := time.Now()
 
 	tests := []struct {
-		name string
-		args args
-		want map[NameInstance]Service
+		name         string
+		args         args
+		want         map[NameInstance]Service
+		wantWarnings []string
 	}{
 		{
 			name: "empty",
@@ -563,6 +566,39 @@ func Test_applyOverride(t *testing.T) { //nolint:maintidx
 				},
 			},
 			want: map[NameInstance]Service{},
+		},
+		{
+			name: "custom process check",
+			args: args{
+				discoveredServicesMap: nil,
+				servicesOverride: []config.Service{
+					{
+						Type:         testMyApplication,
+						CheckType:    customCheckProcess,
+						MatchProcess: "/usr/bin/myapp --serve",
+					},
+					{ // the match_process regex doesn't compile
+						Type:         testCustomWebserver,
+						CheckType:    customCheckProcess,
+						MatchProcess: "[invalid",
+					},
+				},
+			},
+			want: map[NameInstance]Service{
+				{Name: testMyApplication}: {
+					ServiceType: CustomService,
+					Config: config.Service{
+						Type:         testMyApplication,
+						CheckType:    customCheckProcess,
+						MatchProcess: "/usr/bin/myapp --serve",
+					},
+					Name:   testMyApplication,
+					Active: true,
+				},
+			},
+			wantWarnings: []string{
+				"invalid config value: service 'custom_webserver' has an invalid match_process, the service is ignored: error parsing regexp: missing closing ]: `[invalid`",
+			},
 		},
 		{
 			name: "ignore ports",
@@ -942,8 +978,14 @@ func Test_applyOverride(t *testing.T) { //nolint:maintidx
 			t.Parallel()
 
 			servicesOverrideMap, warnings := validateServices(tt.args.servicesOverride, config.OpenTelemetry{})
-			if warnings != nil {
-				t.Errorf("validateServices had warning: %s", warnings)
+
+			var gotWarnings []string
+			for _, warning := range warnings {
+				gotWarnings = append(gotWarnings, warning.Error())
+			}
+
+			if diff := cmp.Diff(tt.wantWarnings, gotWarnings); diff != "" {
+				t.Errorf("validateServices warnings: (-want +got)\n %s", diff)
 			}
 
 			got := copyAndMergeServiceWithOverride(tt.args.discoveredServicesMap, servicesOverrideMap)
@@ -1240,6 +1282,27 @@ func TestValidateServices(t *testing.T) {
 				},
 			},
 		},
+		{
+			Type:         testGoodProcess,
+			CheckType:    customCheckProcess,
+			MatchProcess: "/usr/bin/myapp --serve",
+		},
+		{
+			Type:         testBadProcess,
+			CheckType:    customCheckProcess,
+			MatchProcess: "[invalid",
+		},
+		{
+			Type:         testBadProcess,
+			Instance:     testContainerName,
+			CheckType:    customCheckProcess,
+			MatchProcess: "(invalid",
+		},
+		{ // a known service type doesn't use match_process
+			Type:         testNginx,
+			CheckType:    customCheckProcess,
+			MatchProcess: "[invalid",
+		},
 	}
 
 	wantWarnings := []string{
@@ -1253,6 +1316,8 @@ func TestValidateServices(t *testing.T) {
 		"invalid config value: service 'bad_log_cfg': requires an unknown log format \"bad-fmt\"",
 		"invalid config value: service 'bad_log_cfg': requires an unknown log filter \"bad-flt\"",
 		"invalid config value: service 'bad_log_files': no path provided for log file n°1",
+		"invalid config value: service 'bad_process' has an invalid match_process, the service is ignored: error parsing regexp: missing closing ]: `[invalid`",
+		"invalid config value: service 'bad_process'/'CONTAINER_NAME' has an invalid match_process, the service is ignored: error parsing regexp: missing closing ): `(invalid`",
 	}
 
 	wantServices := map[NameInstance]config.Service{
@@ -1342,6 +1407,36 @@ func TestValidateServices(t *testing.T) {
 					LogFilter: "another-bad-filter",
 				},
 			},
+		},
+		{
+			Name: testGoodProcess,
+		}: {
+			Type:         testGoodProcess,
+			CheckType:    customCheckProcess,
+			MatchProcess: "/usr/bin/myapp --serve",
+		},
+		{
+			Name: testBadProcess,
+		}: {
+			Type:         testBadProcess,
+			CheckType:    customCheckProcess,
+			MatchProcess: "[invalid",
+		},
+		{
+			Name:     testBadProcess,
+			Instance: testContainerName,
+		}: {
+			Type:         testBadProcess,
+			Instance:     testContainerName,
+			CheckType:    customCheckProcess,
+			MatchProcess: "(invalid",
+		},
+		{
+			Name: testNginx,
+		}: {
+			Type:         testNginx,
+			CheckType:    customCheckProcess,
+			MatchProcess: "[invalid",
 		},
 	}
 

@@ -1,0 +1,11 @@
+version = "1.0"
+
+[[packages]]
+name = "openssl-libs"
+comment = "Added by 'versionlock add' command on 2026-11-28 12:35:56"
+
+[[packages.conditions]]
+key = "evr"
+comparator = "="
+value = "1:3.5.9-1.fc43"
+
