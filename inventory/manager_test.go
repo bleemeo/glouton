@@ -341,23 +341,45 @@ func TestManagerKeepsThePrivilegedFilesWhileTheAccountIsUnknown(t *testing.T) {
 }
 
 // TestManagerWithdrawsTheRequestForAnAccountUnknownTooLong checks that an account whose
-// configuration stays unknown (the agent deleted) does not keep the root job running for ever.
+// configuration stays unknown (the agent deleted) does not keep the root job running for ever,
+// reloads included: each makes a new manager.
 func TestManagerWithdrawsTheRequestForAnAccountUnknownTooLong(t *testing.T) {
 	t.Parallel()
 
-	cm := newClockedManager(t, debHost(t))
-	cm.options.PrivilegedDirectory = t.TempDir()
-	start := cm.now
+	root := debHost(t)
+	privilegedDirectory := t.TempDir()
+	request := filepath.Join(privilegedDirectory, PrivilegedRequestFile)
 
-	request := filepath.Join(cm.options.PrivilegedDirectory, PrivilegedRequestFile)
+	newManager := func() *clockedManager {
+		cm := newClockedManager(t, root)
+		cm.options.PrivilegedDirectory = privilegedDirectory
+
+		return cm
+	}
+
+	// Last confirmed by an account that allowed the inventory.
+	cm := newManager()
+	start := cm.now
+	cm.allowed = func() (bool, bool) { return true, true }
+
 	if err := os.WriteFile(request, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	cm.allowed = func() (bool, bool) { return false, false }
-
 	cm.at(t, start, time.Minute)
-	cm.at(t, start, unknownAccountMaxAge)
+
+	if info, err := os.Stat(request); err != nil || !info.ModTime().Equal(start.Add(time.Minute)) {
+		t.Fatalf("the request's date is not renewed: %v %v", info, err)
+	}
+
+	// Then unknown, across a reload.
+	for _, offset := range []time.Duration{2 * time.Minute, 2 * time.Hour} {
+		cm = newManager()
+		cm.allowed = func() (bool, bool) { return false, false }
+		cm.at(t, start, offset)
+	}
+
+	cm.at(t, start, time.Minute+unknownAccountMaxAge)
 
 	if _, err := os.Stat(request); err != nil {
 		t.Fatalf("the request went before the limit: %v", err)

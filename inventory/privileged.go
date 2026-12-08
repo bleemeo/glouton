@@ -56,6 +56,10 @@ const (
 	// back since the job ran, and how old the output is cannot be told.
 	privilegedMaxAhead = 10 * time.Minute
 
+	// privilegedRequestRefresh is how often the request's date is renewed while the account
+	// allows the inventory: it tells when it last did.
+	privilegedRequestRefresh = 10 * time.Minute
+
 	// sourcePrivileged is the collector.errors source of the output as a whole.
 	sourcePrivileged = "inventory-privileged"
 
@@ -394,7 +398,7 @@ func (c *collector) applyLivepatch(doc *Document, output privilegedOutput, pro *
 		return
 	}
 
-	doc.Kernel.Livepatch = parseKpatchList(section.output)
+	doc.Kernel.Livepatch = parseKpatchList(section.output, c.runningKernel())
 }
 
 // applyCanonicalLivepatch fills the Canonical Livepatch state, and tells whether it did. Ubuntu
@@ -477,10 +481,26 @@ func livepatchState(patchState string, checkState string) string {
 	}
 }
 
+// runningKernel is the release of the running kernel, empty when unknown.
+func (c *collector) runningKernel() string {
+	release := c.options.KernelRelease
+	if release == nil {
+		release = kernelRelease
+	}
+
+	running, err := release()
+	if err != nil {
+		return ""
+	}
+
+	return running
+}
+
 // parseKpatchList reads "kpatch list": a module listed as [enabled] under "Loaded patch
-// modules" is a patch applied to the running kernel; modules only installed are for other
-// kernels, or not loaded.
-func parseKpatchList(output string) *Livepatch {
+// modules" is a patch applied to the running kernel. Under "Installed patch modules", each is
+// followed by the kernel it is for, in parentheses: only one for the running kernel tells
+// live patching is set up for it; with the running kernel unknown, any does.
+func parseKpatchList(output string, running string) *Livepatch {
 	var (
 		section   string
 		loaded    bool
@@ -499,7 +519,9 @@ func parseKpatchList(output string) *Livepatch {
 		case section == "loaded" && strings.Contains(line, "[enabled]"):
 			loaded = true
 		case section == "installed":
-			installed = true
+			if running == "" || strings.HasSuffix(line, "("+running+")") {
+				installed = true
+			}
 		}
 	}
 
@@ -545,6 +567,12 @@ func privilegedSignature(privilegedDirectory string, now time.Time) string {
 // false when the inventory is known not to be allowed: removing the output on a doubt loses
 // it until the job's next run.
 func RequestPrivileged(privilegedDirectory string, allowed bool) {
+	requestPrivileged(privilegedDirectory, allowed, time.Now())
+}
+
+// requestPrivileged is RequestPrivileged at now. Kept, the request has its date renewed every
+// privilegedRequestRefresh: see withdrawUnconfirmedPrivileged.
+func requestPrivileged(privilegedDirectory string, allowed bool, now time.Time) {
 	if privilegedDirectory == "" {
 		return
 	}
@@ -557,10 +585,26 @@ func RequestPrivileged(privilegedDirectory string, allowed bool) {
 	request := filepath.Join(privilegedDirectory, PrivilegedRequestFile)
 
 	if allowed {
-		if _, err := os.Stat(request); errors.Is(err, fs.ErrNotExist) {
+		info, err := os.Stat(request)
+
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
 			if err := os.WriteFile(request, nil, 0o600); err != nil {
 				logger.V(1).Printf("Unable to ask for the privileged part of the software inventory: %v", err)
+
+				return
 			}
+		case err != nil:
+			return
+		default:
+			// Dated in the future: the clock went back, and the date tells nothing.
+			if age := now.Sub(info.ModTime()); age >= 0 && age < privilegedRequestRefresh {
+				return
+			}
+		}
+
+		if err := os.Chtimes(request, now, now); err != nil {
+			logger.V(1).Printf("Unable to renew the request for the privileged part of the software inventory: %v", err)
 		}
 
 		return
@@ -574,4 +618,20 @@ func RequestPrivileged(privilegedDirectory string, allowed bool) {
 			logger.V(1).Printf("Unable to remove %s: %v", name, err)
 		}
 	}
+}
+
+// withdrawUnconfirmedPrivileged withdraws the request, with the output, when no account allowed
+// the inventory for longer than maxAge: its configuration may stay unknown for ever (the agent
+// deleted), and the job would run for nobody.
+func withdrawUnconfirmedPrivileged(privilegedDirectory string, now time.Time, maxAge time.Duration) {
+	if privilegedDirectory == "" {
+		return
+	}
+
+	info, err := os.Stat(filepath.Join(privilegedDirectory, PrivilegedRequestFile))
+	if err != nil || now.Sub(info.ModTime()) <= maxAge {
+		return
+	}
+
+	requestPrivileged(privilegedDirectory, false, now)
 }

@@ -50,8 +50,11 @@ if [ ! -e "$STATE_DIR/inventory-privileged.wanted" ]; then
 fi
 
 # Nothing to collect for a stopped Glouton, which does not withdraw its request when it stops.
-if command -v pgrep > /dev/null 2>&1 && ! pgrep -u glouton -x glouton > /dev/null 2>&1; then
-    exit 0
+# Whatever user it runs as: an admin may run it as root.
+if [ -d /run/systemd/system ] && command -v systemctl > /dev/null 2>&1; then
+    systemctl is-active --quiet glouton.service || exit 0
+elif command -v pgrep > /dev/null 2>&1; then
+    pgrep -x glouton > /dev/null 2>&1 || exit 0
 fi
 
 # limited COMMAND [ARGUMENTS...] runs a command at a low priority, stopped after 60 seconds.
@@ -101,11 +104,13 @@ collect() {
     printf 'glouton-inventory-privileged 1\n'
     printf 'generated_at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-    if command -v rpm > /dev/null 2>&1 && ! command -v dpkg > /dev/null 2>&1; then
-        needs_restarting_services
-    else
+    # needrestart where installed (deb hosts, and rpm hosts from EPEL), needs-restarting on the
+    # other rpm hosts, even with dpkg installed alongside.
+    if command -v needrestart > /dev/null 2>&1 || ! command -v rpm > /dev/null 2>&1; then
         # -b: batch output; -r l: list only, never restart a service.
         run_source needrestart needrestart -b -r l
+    else
+        needs_restarting_services
     fi
 
     run_source pro-status pro status --format json
@@ -121,7 +126,7 @@ collect() {
 # shellcheck disable=SC2016 # Expanded by the inner shell, from its arguments.
 if ! collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c '
     tmp=$(mktemp "$1/inventory-privileged.out.XXXXXX") || exit 1
-    # A run stopped while writing (restarted by the hook, or by its timeout) leaves nothing.
+    # A run stopped while writing (by its timeout, or as the package is removed) leaves nothing.
     trap '\''rm -f "$tmp"; exit 1'\'' HUP INT TERM
     if cat > "$tmp" && chmod 0640 "$tmp"; then
         if [ ! -e "$1/inventory-privileged.wanted" ]; then

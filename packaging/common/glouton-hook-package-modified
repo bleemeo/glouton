@@ -6,12 +6,14 @@ set -e
 glouton-netstat 2> /dev/null || true
 # The root part of the software inventory, in the background: the package manager waits for
 # this hook, and the job is better run once the transaction and the other hooks are done (the
-# service waits a minute first). Restarted, not started: a run under way read the packages
-# before this transaction, and a start would join it. Glouton collects again when the job's
-# output changes. Not for a stopped Glouton, which reads nothing of it (the job checks it too).
+# service waits a minute first). A start joins a run under way: one past its wait read the
+# packages before this transaction, which the next hourly run then reads. Not restarted, which
+# would kill a run under way: transactions close together would then let none finish. Glouton
+# collects again when the job's output changes. Not for a stopped Glouton, which reads nothing
+# of it (the job checks it too).
 if [ -d /run/systemd/system ]; then
     if systemctl is-active --quiet glouton.service; then
-        systemctl restart --no-block glouton-inventory-privileged.service 2> /dev/null || true
+        systemctl start --no-block glouton-inventory-privileged.service 2> /dev/null || true
     fi
 else
     (sleep 60; /usr/lib/glouton/glouton-inventory-privileged) > /dev/null 2>&1 < /dev/null &

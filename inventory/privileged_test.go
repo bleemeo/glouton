@@ -434,3 +434,75 @@ func TestParseNeedsRestartingServices(t *testing.T) {
 		t.Errorf("units (-want +got):\n%s", diff)
 	}
 }
+
+func TestRequestPrivilegedRenewsItsDate(t *testing.T) {
+	t.Parallel()
+
+	privilegedDirectory := t.TempDir()
+	request := filepath.Join(privilegedDirectory, PrivilegedRequestFile)
+	start := fixtureDate()
+
+	dateOf := func() time.Time {
+		t.Helper()
+
+		info, err := os.Stat(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return info.ModTime()
+	}
+
+	requestPrivileged(privilegedDirectory, true, start)
+
+	if !dateOf().Equal(start) {
+		t.Errorf("created at %v, want %v", dateOf(), start)
+	}
+
+	requestPrivileged(privilegedDirectory, true, start.Add(privilegedRequestRefresh/2))
+
+	if !dateOf().Equal(start) {
+		t.Errorf("renewed before %v: %v", privilegedRequestRefresh, dateOf())
+	}
+
+	later := start.Add(privilegedRequestRefresh + time.Minute)
+	requestPrivileged(privilegedDirectory, true, later)
+
+	if !dateOf().Equal(later) {
+		t.Errorf("not renewed: %v, want %v", dateOf(), later)
+	}
+
+	// The clock went back: the date is renewed rather than trusted.
+	earlier := start.Add(-time.Hour)
+	requestPrivileged(privilegedDirectory, true, earlier)
+
+	if !dateOf().Equal(earlier) {
+		t.Errorf("a date in the future is kept: %v, want %v", dateOf(), earlier)
+	}
+}
+
+func TestParseKpatchListForTheRunningKernel(t *testing.T) {
+	t.Parallel()
+
+	output := "Loaded patch modules:\n\nInstalled patch modules:\nkpatch_5_14_0_570_12_1 (5.14.0-570.12.1.el9_6.x86_64)\n"
+
+	cases := []struct {
+		name    string
+		running string
+		want    *Livepatch
+	}{
+		{name: "for the running kernel", running: "5.14.0-570.12.1.el9_6.x86_64", want: &Livepatch{Enabled: true, State: "none", Source: "kpatch"}},
+		{name: "for another kernel only", running: "5.14.0-611.5.1.el9_7.x86_64", want: &Livepatch{Enabled: false, Source: "kpatch"}},
+		{name: "running kernel unknown", running: "", want: &Livepatch{Enabled: true, State: "none", Source: "kpatch"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if diff := cmp.Diff(tc.want, parseKpatchList(output, tc.running)); diff != "" {
+				t.Errorf("livepatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

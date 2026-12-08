@@ -80,8 +80,6 @@ type Manager struct {
 	lastSignature string
 	// dueAt is when the next collection runs; zero when none is due.
 	dueAt time.Time
-	// unknownSince is since when the account's configuration is unknown; zero while known.
-	unknownSince time.Time
 	// invalidated is set by Invalidate until the next collection.
 	invalidated bool
 }
@@ -170,22 +168,15 @@ func (m *Manager) due(now time.Time) bool {
 
 	// While the account's configuration is unknown, as on a first start or a new registration,
 	// the request and the output are left as they are: removing them would lose the output of
-	// the job's last run until its next one. Not for ever though.
-	m.l.Lock()
-
-	switch {
-	case known:
-		m.unknownSince = time.Time{}
-	case m.unknownSince.IsZero():
-		m.unknownSince = now
-	}
-
-	unknownTooLong := !known && now.Sub(m.unknownSince) > unknownAccountMaxAge
-
-	m.l.Unlock()
-
-	if !m.options.InContainer && (known || unknownTooLong) {
-		RequestPrivileged(m.options.PrivilegedDirectory, allowed && known)
+	// the job's last run until its next one. Not for ever though: the request's date, renewed
+	// while the account allows the inventory, tells since when it is unconfirmed, across
+	// reloads and restarts.
+	if !m.options.InContainer {
+		if known {
+			requestPrivileged(m.options.PrivilegedDirectory, allowed, now)
+		} else {
+			withdrawUnconfirmedPrivileged(m.options.PrivilegedDirectory, now, unknownAccountMaxAge)
+		}
 	}
 
 	allowed = allowed && known
