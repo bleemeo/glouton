@@ -430,7 +430,7 @@ func (c *Connector) Run(ctx context.Context) error {
 		logger.V(2).Printf("Bleemeo connector stopping")
 	}()
 
-	for ctx.Err() == nil {
+	for subCtx.Err() == nil {
 		if c.AgentID() != "" && c.isInitialized() {
 			wg.Add(1)
 
