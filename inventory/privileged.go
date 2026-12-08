@@ -76,8 +76,9 @@ var (
 	errProStatus            = errors.New("pro status did not succeed")
 
 	privilegedSectionRE = regexp.MustCompile(`^==== source ([a-z-]+) exit ([0-9]+)$`)
-	// systemdUnitRE is a unit name as needs-restarting -s lists them.
-	systemdUnitRE = regexp.MustCompile(`^[A-Za-z0-9:_.@\\-]+$`)
+	// systemdUnitRE is a unit name as needs-restarting -s lists them: with its type, so that a
+	// word dnf prints (Error:, Done.) is not taken for one.
+	systemdUnitRE = regexp.MustCompile(`^[A-Za-z0-9:_.@\\-]+\.(service|socket|target|timer|path|mount|automount|swap|slice|scope|device)$`)
 )
 
 // privilegedSection is the answer of one command of the root job.

@@ -1,15 +1,14 @@
 #!/bin/sh
 
+# remove_inventory_request withdraws the request for the root part of the software inventory,
+# with its output: once Glouton and the job are stopped, so that neither writes them again.
+remove_inventory_request() {
+    rm -f /var/lib/glouton/inventory-privileged.wanted /var/lib/glouton/inventory-privileged.out
+}
+
 case "$1" in
     upgrade|1)
         touch /var/lib/glouton/upgrade
-        ;;
-esac
-
-case "$1" in
-    remove|0)
-        # The root part of the software inventory stops: its request goes, with its output.
-        rm -f /var/lib/glouton/inventory-privileged.wanted /var/lib/glouton/inventory-privileged.out
         ;;
 esac
 
@@ -34,11 +33,14 @@ case "$1" in
         #
         # deb-systemd-invoke rather than systemctl, because it honours policy-rc.d; the
         # guards are debhelper's, and match on systemd actually running rather than on the
-        # systemctl binary merely existing. The timer is stopped too, so dpkg does not pull
-        # its unit file out from under a running unit and leave systemd reporting it failed.
+        # systemctl binary merely existing. The timers are stopped too, so dpkg does not pull
+        # their unit files out from under a running unit and leave systemd reporting it
+        # failed, and so is the inventory's root job, which the package's hook may have
+        # started.
         if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
-            deb-systemd-invoke stop glouton.service glouton-auto-upgrade.timer >/dev/null || true
+            deb-systemd-invoke stop glouton.service glouton-auto-upgrade.timer glouton-inventory-privileged.timer glouton-inventory-privileged.service >/dev/null || true
         fi
+        remove_inventory_request
         ;;
     0)
         # On CentOS, we only stop if uninstall in pre-remove and restart in post-remove.
@@ -47,8 +49,11 @@ case "$1" in
         # on erase -- is exactly `systemctl --no-reload disable --now` over *every* unit the
         # package ships. The timer has to be in that list too, or its symlink outlives the
         # unit file and systemd reports it as not-found and failed.
+        # The inventory's root job and its timer have no [Install] section, so nothing to
+        # disable: glouton.service pulls the timer in. They are stopped with the others.
         test -x /usr/bin/systemctl -o -x /bin/systemctl && systemctl --no-reload disable glouton.service glouton-auto-upgrade.timer > /dev/null 2>&1 || :
-        test -x /usr/bin/systemctl -o -x /bin/systemctl && systemctl stop glouton.service glouton-auto-upgrade.timer > /dev/null 2>&1 || :
+        test -x /usr/bin/systemctl -o -x /bin/systemctl && systemctl stop glouton.service glouton-auto-upgrade.timer glouton-inventory-privileged.timer glouton-inventory-privileged.service > /dev/null 2>&1 || :
+        remove_inventory_request
         ;;
 esac
 

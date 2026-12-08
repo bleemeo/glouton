@@ -397,3 +397,14 @@ func TestPrivilegedSignatureIgnoresTheDate(t *testing.T) {
 		t.Error("the output getting stale does not change the signature")
 	}
 }
+
+func TestParseNeedsRestartingServices(t *testing.T) {
+	t.Parallel()
+
+	output := "Updating Subscription Management repositories.\nError:\nDone.\nsshd.service\ngetty@tty1.service\n\nsystemd-journald.socket\n"
+
+	want := []string{"sshd.service", "getty@tty1.service", "systemd-journald.socket"}
+	if diff := cmp.Diff(want, parseNeedsRestartingServices(output)); diff != "" {
+		t.Errorf("units (-want +got):\n%s", diff)
+	}
+}

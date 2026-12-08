@@ -30,8 +30,9 @@ STATE_DIR=/var/lib/glouton
 
 # One run at a time: the service (from the timer or the package's hook) and the cron may start
 # together. The lock is taken before looking for the request, which Glouton may
-# have withdrawn during the wait. It is in /run, which glouton cannot write to.
-if command -v flock > /dev/null 2>&1; then
+# have withdrawn during the wait. It is in /run, which glouton cannot write to; a host without
+# /run goes without it.
+if command -v flock > /dev/null 2>&1 && [ -d /run ]; then
     exec 9> /run/glouton-inventory-privileged.lock
     flock -w 300 9 || exit 0
 fi
@@ -116,13 +117,27 @@ collect() {
 }
 
 # Written to a file of its own, then renamed: a reader never sees a partial output, and a run
-# never writes into another's.
+# never writes into another's. The request is looked for again before the rename: Glouton may
+# have withdrawn it, and removed the output, while the commands ran.
 # shellcheck disable=SC2016 # Expanded by the inner shell, from its arguments.
-collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c '
+if ! collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c '
     tmp=$(mktemp "$1/inventory-privileged.out.XXXXXX") || exit 1
-    if cat > "$tmp" && chmod 0640 "$tmp" && mv -f "$tmp" "$1/inventory-privileged.out"; then
-        exit 0
+    if cat > "$tmp" && chmod 0640 "$tmp"; then
+        if [ ! -e "$1/inventory-privileged.wanted" ]; then
+            rm -f "$tmp"
+            exit 0
+        fi
+        mv -f "$tmp" "$1/inventory-privileged.out" && exit 0
     fi
     rm -f "$tmp"
     exit 1
-' sh "$STATE_DIR"
+' sh "$STATE_DIR"; then
+    # The hook and the cron discard what is written to stderr: syslog keeps it, and systemd
+    # records the service as failed.
+    message="unable to write $STATE_DIR/inventory-privileged.out as glouton"
+    printf 'glouton-inventory-privileged: %s\n' "$message" >&2
+    if command -v logger > /dev/null 2>&1; then
+        logger -t glouton-inventory-privileged "$message"
+    fi
+    exit 1
+fi
