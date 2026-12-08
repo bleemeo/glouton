@@ -2,16 +2,16 @@
 #
 # Every branch and pull request builds the web UI, runs the tests and the
 # linters, builds every target with goreleaser, the Docker image for three
-# architectures and the Windows installer. Nothing is published from here:
-# releasing (packages, Docker Hub, Helm charts) belongs to the private
-# release pipeline, whose infrastructure stays out of this repository.
+# architectures and the Windows installer. Every pipeline of main also
+# publishes what it built to the -proposed distributions, and a manual
+# cut promotes that very build to the stable ones (see "Release" below).
 #
 # Laid out for a small fleet: every job starts as soon as what it reads
 # exists, and every job keeps a Go build cache of its own, so that a push
 # compiles what changed and `go test` replays the results of the packages
 # it did not touch.
 
-stages: [check, build, package]
+stages: [check, build, package, release]
 
 workflow:
   name: "$CI_COMMIT_TITLE"
@@ -195,6 +195,13 @@ govulncheck:
     reports:
       sarif: govulncheck.sarif
 
+# The version as build.sh writes it (date -u +%y.%m.%d.%H%M%S), from the
+# pipeline's creation time: the same in every job of a pipeline, the
+# manual cut included, however long after the build it is pressed.
+.glouton-version:
+  script:
+    - export GLOUTON_VERSION="$(echo "$CI_PIPELINE_CREATED_AT" | sed -E 's/^20([0-9]{2})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2}).*/\1.\2.\3.\4\5\6/')"
+
 # build_inner.sh, which build.sh runs inside this same image: one target
 # per job, tests skipped (they run once, above).
 build:
@@ -219,9 +226,7 @@ build:
       - GOOS: [windows, freebsd]
         GOARCH: [amd64]
   script:
-    # The version as build.sh writes it (date -u +%y.%m.%d.%H%M%S), from
-    # the pipeline's creation time: the same in every job of a pipeline.
-    - export GLOUTON_VERSION="$(echo "$CI_PIPELINE_CREATED_AT" | sed -E 's/^20([0-9]{2})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2}).*/\1.\2.\3.\4\5\6/')"
+    - !reference [.glouton-version, script]
     - echo "Glouton $GLOUTON_VERSION"
     - mkdir -p work
     - sh build_inner.sh
@@ -259,6 +264,9 @@ docker-image:
     platforms: [linux/amd64, linux/arm64/v8, linux/arm/v7]
     tags:
       - $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG
+      # What publish:docker copies to Docker Hub: the branch's tag moves
+      # with the next push, this one names this build alone.
+      - $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
     push: true
     cache: true
 
@@ -332,3 +340,274 @@ chocolatey:
   artifacts:
     paths: [dist/*.nupkg]
     expire_in: 1 day
+
+# ---- Release ----------------------------------------------------------------
+#
+# Every pipeline of main publishes the build to the -proposed side of the
+# PRODUCT project's registries — agent-deb, agent-rpm, agent-charts,
+# agent-files — and its image under :proposed to our agent-images, Docker
+# Hub and GitHub's registry. The registries' mirrors write the packages
+# to packages.bleemeo.com. release:cut, a manual job
+# of the same pipeline, is the cut: it promotes that very build to the
+# stable side and to :latest, building nothing again.
+#
+# The job token publishes from a protected ref only, and only into the
+# registries that list this repository among their publishers. The
+# protected variables these jobs read:
+#   RPM_SIGNING_KEY          file: the armored private key 4F22E405BD04FC76
+#   RPM_SIGNING_PASSPHRASE   its passphrase, if it has one (masked)
+#   DOCKERHUB_USER, DOCKERHUB_TOKEN
+#   GHCR_USER, GHCR_TOKEN    a GitHub token that may write the bleemeo
+#                            organization's packages (write:packages)
+#   CHOCOLATEY_API_KEY       optional: release:chocolatey runs only with it
+.release:
+  stage: release
+  # Half a publication is worse than an old one: a newer push does not
+  # stop these jobs.
+  interruptible: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"
+  variables:
+    # The suites of agent-deb; the frozen ones (trusty, ... oracular) are
+    # left as they are on packages.bleemeo.com.
+    APT_SUITES: "xenial bionic focal jammy noble plucky questing resolute stonking jessie stretch buster bullseye bookworm trixie forky"
+  before_script:
+    - !reference [.glouton-version, script]
+    - export CHART_VERSION="1.0.$(echo "$GLOUTON_VERSION" | tr -d .)"
+    - export REGISTRIES="$CI_API_URL/projects/$CI_GROUP_KEY/packages/registries"
+    - |
+      # publish REGISTRY FILE QUERY: upload one file. The forge reads a
+      # package's name, version and architecture out of it; a registry of
+      # files is told them in the query.
+      publish() {
+        echo "publish $2 -> $1 ($3)"
+        curl -fsS --retry 3 -X POST -H "Authorization: Bearer $CI_JOB_TOKEN" \
+          -H "Content-Type: application/octet-stream" -T "$2" \
+          "$REGISTRIES/$1/packages?$3" >/dev/null
+      }
+      # promote REGISTRY FROM TO VERSION: publish again in TO what FROM
+      # holds of glouton at VERSION; FROM may be a pattern, *-proposed.
+      promote() {
+        echo "promote $1: $2 -> $3, glouton $4"
+        curl -fsS --retry 3 -X POST -H "Authorization: Bearer $CI_JOB_TOKEN" \
+          -H "Content-Type: application/json" \
+          -d "{\"from\": \"$2\", \"to\": \"$3\", \"names\": [\"glouton\"], \"version\": \"$4\"}" \
+          "$REGISTRIES/$1/promote"
+        echo
+      }
+
+# All or nothing: every publish job waits for this one, which fails, saying
+# which, when a variable the release needs is missing. Without it the
+# jobs that need none (deb, helm) would publish while rpm and docker
+# fail. CHOCOLATEY_API_KEY and RPM_SIGNING_PASSPHRASE are optional.
+release:check:
+  extends: .release
+  image: docker.io/library/alpine:3.22
+  needs: []
+  script:
+    - >-
+      missing="";
+      for v in RPM_SIGNING_KEY DOCKERHUB_USER DOCKERHUB_TOKEN GHCR_USER GHCR_TOKEN; do
+      eval "value=\${$v:-}"; [ -n "$value" ] || missing="$missing $v";
+      done;
+      if [ -n "$missing" ]; then
+      echo "Missing protected CI variables:$missing (Repository settings > CI/CD variables); nothing is published.";
+      exit 1;
+      fi
+    - >-
+      [ -f "$RPM_SIGNING_KEY" ] || {
+      echo "RPM_SIGNING_KEY must be a variable of type file, holding the armored private key.";
+      exit 1; }
+    - echo "Release $GLOUTON_VERSION (chart $CHART_VERSION) may be published."
+
+# The Debian and Ubuntu packages, into every -proposed suite at once.
+publish:deb:
+  extends: .release
+  image: docker.io/library/alpine:3.22
+  needs:
+    - job: build
+      parallel:
+        matrix:
+          - GOOS: linux
+            GOARCH: [amd64, arm64, arm, "386"]
+    - { job: test, artifacts: false }
+    - { job: test-race, artifacts: false }
+    - { job: lint, artifacts: false }
+    - { job: "release:check", artifacts: false }
+  script:
+    - apk add --no-cache curl
+    - dists="$(for s in $APT_SUITES; do printf '%s-proposed,' "$s"; done)"
+    - for f in dist/glouton_"$GLOUTON_VERSION"_linux_*.deb; do publish agent-deb "$f" "distribution=${dists%,}&component=main"; done
+
+# The RPMs, signed here: the forge signs the repodata, never the packages,
+# and the machines installed by get.bleemeo.com check them (gpgcheck=1).
+# No armv6: Fedora dropped armhfp, whose directory stays as it is.
+publish:rpm:
+  extends: .release
+  image: docker.io/library/fedora:43
+  needs:
+    - job: build
+      parallel:
+        matrix:
+          - GOOS: linux
+            GOARCH: [amd64, arm64]
+    - { job: test, artifacts: false }
+    - { job: test-race, artifacts: false }
+    - { job: lint, artifacts: false }
+    - { job: "release:check", artifacts: false }
+  script:
+    - dnf -y -q install rpm-sign gnupg2
+    - gpg --batch --import "$RPM_SIGNING_KEY"
+    - printf '%s' "${RPM_SIGNING_PASSPHRASE:-}" > "$CI_PROJECT_DIR/.rpm-passphrase"
+    - >-
+      printf '%s\n' '%_gpg_name 4F22E405BD04FC76'
+      "%_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file $CI_PROJECT_DIR/.rpm-passphrase"
+      > ~/.rpmmacros
+    - rpms="dist/glouton_${GLOUTON_VERSION}_linux_amd64.rpm dist/glouton_${GLOUTON_VERSION}_linux_arm64.rpm"
+    - rpmsign --addsign $rpms
+    - rm -f "$CI_PROJECT_DIR/.rpm-passphrase"
+    # Refuse to publish a package a machine would refuse.
+    - gpg --export --armor 4F22E405BD04FC76 > signing-key.asc && rpmkeys --import signing-key.asc
+    - rpmkeys --checksig $rpms
+    - for f in $rpms; do publish agent-rpm "$f" "distribution=centos-proposed,fedora-proposed"; done
+
+publish:helm:
+  extends: .release
+  image:
+    name: docker.io/alpine/helm:3.19.0
+    entrypoint: [""]
+  needs:
+    - { job: test, artifacts: false }
+    - { job: test-race, artifacts: false }
+    - { job: lint, artifacts: false }
+    - { job: "release:check", artifacts: false }
+  script:
+    - apk add --no-cache curl
+    # appVersion is Glouton's version; the chart's own must be semver.
+    - >-
+      sed -i
+      -e "s/^appVersion:.*/appVersion: \"$GLOUTON_VERSION\"/"
+      -e "s/^version:.*/version: $CHART_VERSION/"
+      charts/glouton/Chart.yaml
+    - helm package charts/glouton -d dist
+    - publish agent-charts "dist/glouton-$CHART_VERSION.tgz" "distribution=proposed"
+
+# The jobs that put the image where it is pulled from, signed in to each
+# registry. DOCKER_TARGETS is every place the image goes:
+#   - agent-images, our registry of the released images, beside the
+#     project's default one that every branch builds into; it takes
+#     glouton's pushes from protected refs only;
+#   - Docker Hub, under both names machines pull, glouton and the older
+#     bleemeo-agent;
+#   - GitHub's registry, beside the open-source repository.
+.docker-release:
+  extends: .release
+  image: docker.io/library/alpine:3.22
+  before_script:
+    - !reference [.release, before_script]
+    - apk add --no-cache curl skopeo
+    - echo "$CI_REGISTRY_PASSWORD" | skopeo login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - echo "$DOCKERHUB_TOKEN" | skopeo login -u "$DOCKERHUB_USER" --password-stdin docker.io
+    - echo "$GHCR_TOKEN" | skopeo login -u "$GHCR_USER" --password-stdin ghcr.io
+    - >-
+      export DOCKER_TARGETS="$CI_REGISTRY/$CI_PROJECT_NAMESPACE/agent-images/glouton
+      docker.io/bleemeo/glouton docker.io/bleemeo/bleemeo-agent
+      ghcr.io/bleemeo/glouton"
+
+# The image, every architecture as built, under the version and :proposed
+# everywhere. A copy keeps the digest, so the three registries serve the
+# same image. Before publish:files, whose k8s.yaml names the version's tag.
+publish:docker:
+  extends: .docker-release
+  needs:
+    - docker-image
+    - { job: test, artifacts: false }
+    - { job: test-race, artifacts: false }
+    - { job: lint, artifacts: false }
+    - { job: "release:check", artifacts: false }
+  script:
+    - >-
+      for target in $DOCKER_TARGETS; do
+      for tag in "$GLOUTON_VERSION" proposed; do
+      skopeo copy --all "docker://$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "docker://$target:$tag" || exit 1;
+      done; done
+
+# The binaries, the installers and the manifest, all under the name
+# glouton: the mirror lays them out as packages.bleemeo.com has them and
+# writes VERSION-proposed from their version. Last, so that the version
+# file only names a build whose packages and images are all out.
+publish:files:
+  extends: .release
+  image: docker.io/library/alpine:3.22
+  needs:
+    - job: build
+      parallel:
+        matrix:
+          - GOOS: linux
+            GOARCH: [amd64, arm64, arm, "386"]
+          - GOOS: [windows, freebsd]
+            GOARCH: [amd64]
+    - msi
+    - chocolatey
+    - { job: "publish:deb", artifacts: false }
+    - { job: "publish:rpm", artifacts: false }
+    - { job: "publish:helm", artifacts: false }
+    - { job: "publish:docker", artifacts: false }
+  script:
+    - apk add --no-cache curl
+    - >-
+      sed "s@image: bleemeo/bleemeo-agent:latest@image: bleemeo/bleemeo-agent:${GLOUTON_VERSION}@"
+      k8s.yaml > dist/k8s.yaml
+    - q="distribution=proposed&name=glouton&version=$GLOUTON_VERSION&file="
+    - publish agent-files dist/glouton_linux_amd64_v1/glouton "${q}glouton-linux-x86_64.bin"
+    - publish agent-files dist/glouton_linux_arm64_v8.0/glouton "${q}glouton-linux-aarch64.bin"
+    - publish agent-files dist/glouton_linux_arm_6/glouton "${q}glouton-linux-armv7l.bin"
+    - publish agent-files dist/glouton_linux_386_sse2/glouton "${q}glouton-linux-i386.bin"
+    - publish agent-files dist/glouton_freebsd_amd64_v1/glouton "${q}glouton-truenas-x86_64.bin"
+    - publish agent-files dist/glouton_windows_amd64_v1/glouton.exe "${q}glouton-win-x86_64.exe"
+    - publish agent-files "dist/glouton_${GLOUTON_VERSION}_freebsd_amd64.tar.gz" "${q}glouton_truenas_amd64.tar.gz"
+    - publish agent-files "dist/glouton_${GLOUTON_VERSION}.msi" "${q}glouton.msi"
+    - for f in dist/glouton.*.nupkg; do publish agent-files "$f" "${q}glouton.nupkg"; done
+    - publish agent-files dist/k8s.yaml "${q}k8s.yaml"
+
+# The cut: this pipeline's build, tried from -proposed, becomes the
+# release. Each registry promotes this version by name, so that pressing
+# the cut of an older pipeline releases that pipeline's build and not
+# whatever -proposed holds by then. agent-files goes last, as when
+# publishing: VERSION is what the Bleemeo API and the Windows
+# auto-upgrade read, and it must only name what is everywhere.
+release:cut:
+  extends: .docker-release
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"
+      when: manual
+  environment: stable
+  # Two cuts at once would race on the same tags and distributions.
+  resource_group: release
+  needs:
+    - { job: "publish:files", artifacts: false }
+  script:
+    - promote agent-deb '*-proposed' '*' "$GLOUTON_VERSION"
+    - promote agent-rpm '*-proposed' '*' "$GLOUTON_VERSION"
+    - promote agent-charts proposed stable "$CHART_VERSION"
+    # Each registry's :latest from its own copy of the version: no layer
+    # leaves the registry it is in.
+    - >-
+      for target in $DOCKER_TARGETS; do
+      skopeo copy --all "docker://$target:$GLOUTON_VERSION" "docker://$target:latest" || exit 1;
+      done
+    - promote agent-files proposed stable "$GLOUTON_VERSION"
+
+# The released package to chocolatey.org, from the chocolatey job's
+# artifact: within the week it is kept, at best effort, as Jenkins did.
+release:chocolatey:
+  extends: .release
+  image: docker.io/chocolatey/choco:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CHOCOLATEY_API_KEY
+  allow_failure: true
+  needs:
+    - { job: "release:cut", artifacts: false }
+    - chocolatey
+  script:
+    - for f in dist/glouton.*.nupkg; do choco push "$f" --key "$CHOCOLATEY_API_KEY" --source https://push.chocolatey.org/; done
