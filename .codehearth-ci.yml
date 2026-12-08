@@ -230,6 +230,10 @@ build:
     # built them, once every job's dist/ is unpacked together.
     - find dist -type f -empty -delete
     - echo "$GLOUTON_VERSION" > dist/VERSION
+  # What the package jobs of this same pipeline unpack, and nobody after
+  # them: releases come from the private release pipeline. A day is
+  # enough; a week of every push's binaries and packages was most of the
+  # forge's disk.
   artifacts:
     paths:
       - dist/VERSION
@@ -237,7 +241,7 @@ build:
       - dist/*.deb
       - dist/*.rpm
       - dist/*.tar.gz
-    expire_in: 1 week
+    expire_in: 1 day
 
 # The image of every commit, for the three architectures of the Docker Hub
 # image, into the forge's registry: as soon as the three Linux binaries it
@@ -310,7 +314,7 @@ msi:
     - wixl -a x64 --ext ui -D AssetsPath=assets/ -D Version="$MSI_VERSION" -o "$CI_PROJECT_DIR/dist/glouton_${VERSION}.msi" product.wxs ui.wxs credentials.wxs
   artifacts:
     paths: [dist/*.msi, dist/VERSION]
-    expire_in: 1 week
+    expire_in: 1 day
 
 # The chocolatey/choco image is published for amd64 only: an arm64 runner
 # cannot start it. Should the fleet gain one, give this job a tag that
@@ -327,4 +331,4 @@ chocolatey:
     - cd work/chocolatey && choco pack --out "$CI_PROJECT_DIR/dist"
   artifacts:
     paths: [dist/*.nupkg]
-    expire_in: 1 week
+    expire_in: 1 day
