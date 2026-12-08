@@ -54,8 +54,10 @@ type owner struct {
 // database): the document would then have no service, which the API reads as all of them
 // gone, so the caller keeps its previous document. A database that cannot be asked at all on
 // this host is only listed in collector.errors.
+//
+// Glouton in a container never asks: dpkg and rpm are not run from it.
 func (c *collector) collectServices(ctx context.Context, doc *Document) error {
-	if c.options.Services == nil || doc.PackageManager.Family == FamilyNone {
+	if c.options.Services == nil || c.options.InContainer || doc.PackageManager.Family == FamilyNone {
 		return nil
 	}
 
@@ -211,14 +213,20 @@ func uniquePaths(paths []string) []string {
 	return result
 }
 
+// deletedSuffix is what the kernel appends to the exe link of a process whose executable was
+// removed or replaced, as an upgrade does until the service restarts.
+const deletedSuffix = " (deleted)"
+
 // usableServices keeps the services with an executable path a package database can be asked
-// about, once per name and instance.
+// about, once per name and instance. The executable of a service an upgrade replaced is the
+// file now at its path.
 func usableServices(services []DiscoveredService) []DiscoveredService {
 	seen := make(map[[2]string]bool, len(services))
 	result := make([]DiscoveredService, 0, len(services))
 
 	for _, service := range services {
 		key := [2]string{service.Name, service.Instance}
+		service.ExePath = strings.TrimSuffix(service.ExePath, deletedSuffix)
 
 		if service.Name == "" || !literalPath(service.ExePath) || seen[key] {
 			continue
@@ -406,6 +414,11 @@ func validPackageName(name string) bool {
 	return true
 }
 
+// rpmNoSuchFile is what rpm -qf writes on stderr, which the runner adds to the error, for a
+// path that does not exist: "error: file /x: No such file or directory" (commands run in the C
+// locale).
+const rpmNoSuchFile = "No such file or directory"
+
 // rpmOwners asks rpm which package owns each path, one call each: rpm answers without the
 // path, and a lookup in its index is quick.
 func (c *collector) rpmOwners(ctx context.Context, paths []string) (map[string]*owner, error) {
@@ -414,8 +427,6 @@ func (c *collector) rpmOwners(ctx context.Context, paths []string) (map[string]*
 	for _, path := range paths {
 		output, err := c.run(ctx, "rpm", "--query", "--file", "--queryformat", `%{NAME}\t%{ARCH}\n`, path)
 
-		var exitErr interface{ ExitCode() int }
-
 		switch {
 		case err == nil:
 			if found := parseRPMOwner(string(output)); found != nil {
@@ -423,13 +434,13 @@ func (c *collector) rpmOwners(ctx context.Context, paths []string) (map[string]*
 			}
 		case strings.Contains(string(output), "is not owned by any package"):
 			owners[path] = nil
+		case strings.Contains(err.Error(), rpmNoSuchFile):
+			// The file is gone (the service's executable removed): unknown.
 		case unavailable(err):
 			return nil, err
-		case errors.As(err, &exitErr):
-			// The file is gone (a service upgraded and not restarted yet), or rpm failed on
-			// it: unknown.
 		default:
-			// rpm did not finish (a timeout): neither would the next path.
+			// rpm did not finish (a timeout), or cannot read its database (locked, corrupt):
+			// neither would it for the next path.
 			return nil, fmt.Errorf("rpm --query --file: %w", err)
 		}
 	}

@@ -18,6 +18,7 @@ package inventory
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -41,6 +42,8 @@ func debServices() []DiscoveredService {
 		{Name: "foo", ExePath: "/usr/bin/foo"},
 		// Locally diverted: the diversion lines are not owners.
 		{Name: "bar", ExePath: "/usr/sbin/bar"},
+		// Running an executable an upgrade replaced: the owner of the file now at its path.
+		{Name: "upgraded", ExePath: "/usr/bin/dockerd (deleted)"},
 		// Not found by dpkg, and not on the host to tell that no package owns it: unknown.
 		{Name: "ghost", ExePath: "/opt/ghost/bin/ghost"},
 		// Left out: no executable, a pattern dpkg would expand, a path dpkg's answer cannot be
@@ -120,6 +123,7 @@ func TestCollectDebServices(t *testing.T) {
 		{Name: "foo", ExePath: "/usr/bin/foo", Package: new("foo")},
 		{Name: "postgresql", ExePath: "/usr/lib/postgresql/16/bin/postgres", Package: new("postgresql-16"), PackageArch: new("amd64")},
 		{Name: "telnet", ExePath: "/usr/bin/telnet", Package: new("telnet"), PackageArch: new("amd64")},
+		{Name: "upgraded", ExePath: "/usr/bin/dockerd", Package: new("docker-ce"), PackageArch: new("amd64")},
 	}
 	if diff := cmp.Diff(want, doc.Services); diff != "" {
 		t.Errorf("services (-want +got):\n%s", diff)
@@ -166,9 +170,11 @@ func rpmServicesRunner() fakeRunner {
 	runner.outputs[rpmQueryFile("/usr/bin/openssl")] = "rpm-qf-openssl.txt"
 	runner.outputs[rpmQueryFile("/opt/custom/bin/agent")] = "rpm-qf-not-owned.txt"
 	runner.exitCodes[rpmQueryFile("/opt/custom/bin/agent")] = 1
-	// Removed by an upgrade, the service not restarted yet: rpm tells nothing on its output.
-	runner.outputs[rpmQueryFile("/usr/sbin/gone")] = "empty.txt"
-	runner.exitCodes[rpmQueryFile("/usr/sbin/gone")] = 1
+	// Removed, the service still running: rpm tells it on stderr, which the runner adds to the
+	// error.
+	runner.errs = map[string]error{
+		rpmQueryFile("/usr/sbin/gone"): fmt.Errorf("%w: error: file /usr/sbin/gone: No such file or directory", fakeExitError(1)),
+	}
 	// Owned by both architectures of a multilib package.
 	runner.outputs[rpmQueryFile("/usr/libexec/libfoo/helper")] = "rpm-qf-multilib.txt"
 
@@ -224,10 +230,23 @@ func TestCollectRPMServicesTimeout(t *testing.T) {
 	t.Parallel()
 
 	runner := rpmServicesRunner()
-	runner.errs = map[string]error{rpmQueryFile("/opt/custom/bin/agent"): gloutonexec.ErrTimeout}
+	runner.errs[rpmQueryFile("/opt/custom/bin/agent")] = gloutonexec.ErrTimeout
 
 	if _, err := collectRPMServices(t, runner); !errors.Is(err, gloutonexec.ErrTimeout) {
 		t.Errorf("err = %v, want a timeout", err)
+	}
+}
+
+func TestCollectRPMServicesDatabaseFailure(t *testing.T) {
+	t.Parallel()
+
+	// rpm cannot read its database (locked, corrupt): the collection fails, rather than
+	// sending every service as unknown, that is none.
+	runner := rpmServicesRunner()
+	runner.errs[rpmQueryFile("/usr/bin/openssl")] = fmt.Errorf("%w: error: rpmdb open failed", fakeExitError(1))
+
+	if _, err := collectRPMServices(t, runner); err == nil {
+		t.Error("no error")
 	}
 }
 
@@ -236,6 +255,23 @@ func TestCollectServicesWithoutPackageManager(t *testing.T) {
 
 	c := &collector{options: Options{Services: debServices}}
 	doc := Document{PackageManager: PackageManager{Family: FamilyNone}}
+
+	if err := c.collectServices(t.Context(), &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	if doc.Services != nil || len(doc.Collector.Errors) != 0 {
+		t.Errorf("services = %+v, errors = %v", doc.Services, doc.Collector.Errors)
+	}
+}
+
+func TestCollectServicesInContainer(t *testing.T) {
+	t.Parallel()
+
+	// dpkg is not run from Glouton's container: nothing is asked, and nothing listed in
+	// collector.errors at each collection.
+	c := &collector{options: Options{HostRootPath: debHost(t), InContainer: true, Runner: fakeRunner{}, Services: debServices}}
+	doc := Document{PackageManager: PackageManager{Family: FamilyDeb}}
 
 	if err := c.collectServices(t.Context(), &doc); err != nil {
 		t.Fatal(err)
