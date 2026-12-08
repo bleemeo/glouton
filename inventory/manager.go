@@ -156,8 +156,14 @@ func (m *Manager) Run(ctx context.Context) error {
 // due tells whether a collection must run now, and schedules the next one when the watched
 // files changed or the manager was invalidated.
 func (m *Manager) due(now time.Time) bool {
+	allowed := m.allowed == nil || m.allowed()
+
+	if !m.options.InContainer {
+		RequestPrivileged(m.options.StateDirectory, allowed)
+	}
+
 	// What is due stays due until the account allows the collection.
-	if m.allowed != nil && !m.allowed() {
+	if !allowed {
 		return false
 	}
 
@@ -245,7 +251,8 @@ func Encode(doc Document) ([]byte, error) {
 }
 
 // signature sums up the files whose change means the inventory may have: the package
-// databases, the package manager's metadata and locks, the reboot flag. A stat each.
+// databases, the package manager's metadata and locks, the reboot flag (a stat each), and what
+// the root job collected.
 func (m *Manager) signature() string {
 	c := &collector{options: m.options}
 
@@ -271,6 +278,12 @@ func (m *Manager) signature() string {
 			if info, err := os.Stat(match); err == nil {
 				parts = append(parts, fmt.Sprintf("%s:%d:%d", match, info.Size(), info.ModTime().UnixNano()))
 			}
+		}
+	}
+
+	if !m.options.InContainer {
+		if part := privilegedSignature(m.options.StateDirectory); part != "" {
+			parts = append(parts, part)
 		}
 	}
 

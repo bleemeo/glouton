@@ -1,0 +1,95 @@
+#!/bin/sh
+#
+# Collects, as root, the parts of the software inventory an ordinary user cannot read, for
+# Glouton to merge into the inventory it sends to Bleemeo: the services running outdated
+# libraries, the Ubuntu Pro state and the live kernel patching state. Everything else of the
+# inventory Glouton reads itself, unprivileged.
+#
+# Called after each package transaction by glouton-hook-package-modified, hourly by
+# /etc/cron.hourly/glouton, and by the package's post-installation script. It takes no
+# argument and reads no input: the commands it runs are fixed, and none of them changes the
+# host (needrestart runs in list-only mode).
+#
+# It does nothing unless Glouton asked for the inventory: Glouton creates
+# /var/lib/glouton/inventory-privileged.wanted when both the account and the local
+# configuration (inventory.enable) allow it, and removes it, with the output, otherwise.
+#
+# Output: /var/lib/glouton/inventory-privileged.out, one section per source, each opened by
+# a line "==== source <name> exit <code>" followed by the command's standard output. Exit 127
+# means the command is not installed, 124 that it was stopped after 60 seconds. The commands
+# run as root; the file is written as glouton, the owner of /var/lib/glouton, through
+# chroot --userspec, so that root never writes into a directory glouton controls.
+
+# /snap/bin: canonical-livepatch is a snap, and cron's PATH does not have it.
+export PATH="$PATH:/usr/sbin:/sbin:/snap/bin"
+
+STATE_DIR=/var/lib/glouton
+
+[ -e "$STATE_DIR/inventory-privileged.wanted" ] || exit 0
+
+# run_source NAME COMMAND [ARGUMENTS...] writes the section of one source.
+run_source() {
+    name=$1
+    shift
+
+    if ! command -v "$1" > /dev/null 2>&1; then
+        printf '==== source %s exit 127\n' "$name"
+        return
+    fi
+
+    if command -v timeout > /dev/null 2>&1; then
+        output=$(LC_ALL=C timeout 60 nice -n 10 "$@" 2> /dev/null)
+    else
+        output=$(LC_ALL=C nice -n 10 "$@" 2> /dev/null)
+    fi
+    code=$?
+
+    printf '==== source %s exit %d\n' "$name" "$code"
+    if [ -n "$output" ]; then
+        printf '%s\n' "$output"
+    fi
+}
+
+# needs_restarting_services lists the services to restart on rpm hosts. dnf5 has it as a
+# command, with --cacheonly so that it does not refresh the repositories over the network;
+# dnf4 has it as a plugin when dnf-utils is installed, and as the needs-restarting command.
+needs_restarting_services() {
+    dnf_section=$(run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s)
+    case "$dnf_section" in
+        "==== source needs-restarting-services exit 0"*)
+            printf '%s\n' "$dnf_section"
+            return
+            ;;
+    esac
+
+    # Without the command, dnf's answer is the one worth reporting.
+    section=$(run_source needs-restarting-services needs-restarting -s)
+    case "$section" in
+        "==== source needs-restarting-services exit 127"*)
+            printf '%s\n' "$dnf_section"
+            ;;
+        *)
+            printf '%s\n' "$section"
+            ;;
+    esac
+}
+
+collect() {
+    printf 'glouton-inventory-privileged 1\n'
+    printf 'generated_at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+    if command -v rpm > /dev/null 2>&1 && ! command -v dpkg > /dev/null 2>&1; then
+        needs_restarting_services
+    else
+        # -b: batch output; -r l: list only, never restart a service.
+        run_source needrestart needrestart -b -r l
+    fi
+
+    run_source pro-status pro status --format json
+    run_source livepatch canonical-livepatch status --format json
+    run_source kpatch kpatch list
+
+    printf '==== end\n'
+}
+
+collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c "umask 0027; cat > $STATE_DIR/inventory-privileged.out.tmp && mv -f $STATE_DIR/inventory-privileged.out.tmp $STATE_DIR/inventory-privileged.out"

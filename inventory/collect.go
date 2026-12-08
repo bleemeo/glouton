@@ -50,8 +50,11 @@ type Runner interface {
 type Options struct {
 	// HostRootPath is where the host's root is mounted when Glouton runs in a container, "/"
 	// or empty otherwise.
-	HostRootPath   string
-	InContainer    bool
+	HostRootPath string
+	InContainer  bool
+	// StateDirectory is Glouton's state directory, where the root job writes what needs root
+	// (see PrivilegedOutputFile); empty to collect without it.
+	StateDirectory string
 	Runner         Runner
 	GloutonVersion string
 	// Now and KernelRelease default to the clock and the running kernel; tests replace them.
@@ -119,6 +122,8 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+
+	c.applyPrivileged(&doc)
 
 	doc.Normalize()
 

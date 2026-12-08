@@ -1,0 +1,14 @@
+glouton-inventory-privileged 1
+generated_at 2026-12-08T09:00:00Z
+==== source needs-restarting-services exit 0
+NetworkManager.service
+sshd.service
+==== source pro-status exit 127
+==== source livepatch exit 127
+==== source kpatch exit 0
+Loaded patch modules:
+kpatch_5_14_0_570_12_1 [enabled]
+
+Installed patch modules:
+kpatch_5_14_0_570_12_1 (5.14.0-570.12.1.el9_6.x86_64)
+==== end

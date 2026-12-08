@@ -17,3 +17,4 @@ random_sleep()
 random_sleep
 
 glouton-netstat 2> /dev/null || true
+/usr/lib/glouton/glouton-inventory-privileged 2> /dev/null || true

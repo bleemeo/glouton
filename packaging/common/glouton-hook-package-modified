@@ -4,6 +4,8 @@
 set -e
 
 glouton-netstat 2> /dev/null || true
+# Before the reload: the reload makes Glouton collect the inventory again.
+/usr/lib/glouton/glouton-inventory-privileged 2> /dev/null || true
 
 if systemctl is-active --quiet glouton 2>/dev/null; then
     systemctl reload glouton

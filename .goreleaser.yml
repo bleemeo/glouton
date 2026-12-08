@@ -92,6 +92,8 @@ nfpms:
         dst: /usr/lib/glouton/glouton-sudoers-setup
       - src: bin/glouton-netstat
         dst: /usr/sbin/glouton-netstat
+      - src: bin/glouton-inventory-privileged
+        dst: /usr/lib/glouton/glouton-inventory-privileged
       - src: bin/glouton-gather-facts
         dst: /usr/sbin/glouton-gather-facts
       - type: dir

@@ -37,11 +37,15 @@ func (a *agent) setupInventory() bleemeoTypes.InventorySource {
 			inventory.Options{
 				HostRootPath:   a.hostRootPath,
 				InContainer:    a.config.Container.Type != "",
+				StateDirectory: a.config.Agent.StateDirectory,
 				Runner:         a.commandRunner,
 				GloutonVersion: version.Version,
 			},
 			a.inventoryAllowed,
 		)
+	} else if a.config.Container.Type == "" {
+		// The local opt-out: the root job stops, and what it collected goes.
+		inventory.RequestPrivileged(a.config.Agent.StateDirectory, false)
 	}
 
 	return inventorySource{enabled: a.config.Inventory.Enable, manager: a.inventoryManager}
