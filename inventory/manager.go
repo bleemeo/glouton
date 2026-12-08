@@ -95,10 +95,24 @@ func NewManager(options Options, allowed func() (allowed bool, known bool)) *Man
 		jitter:  func() time.Duration { return rand.N(maxJitter) }, //nolint:gosec // Spreading, not security.
 		wake:    make(chan struct{}, 1),
 	}
-	m.collect = func(ctx context.Context) (Document, error) { return Collect(ctx, m.options) }
+	m.collect = func(ctx context.Context) (Document, error) { return Collect(ctx, m.collectOptions()) }
 	m.dueAt = m.now().Add(m.jitter())
 
 	return m
+}
+
+// collectOptions are the options of the next collection, with the services of the last
+// document.
+func (m *Manager) collectOptions() Options {
+	options := m.options
+
+	m.l.Lock()
+	if m.latest != nil {
+		options.previousServices = m.latest.Services
+	}
+	m.l.Unlock()
+
+	return options
 }
 
 // Invalidate tells the manager the packages may have changed: the package manager's hook sends

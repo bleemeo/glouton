@@ -1,2 +1,0 @@
-libfoo	x86_64
-libfoo	i686

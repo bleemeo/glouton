@@ -448,3 +448,20 @@ func TestInvalidateDuringACollection(t *testing.T) {
 		t.Error("the invalidation during the collection was lost")
 	}
 }
+
+func TestCollectOptionsPreviousServices(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(Options{}, nil)
+
+	if got := m.collectOptions().previousServices; got != nil {
+		t.Errorf("before the first document: previous services = %+v", got)
+	}
+
+	services := []Service{{Name: "nginx", ExePath: "/usr/sbin/nginx", Package: new("nginx")}}
+	m.latest = &Document{Services: services}
+
+	if got := m.collectOptions().previousServices; len(got) != 1 || got[0].Name != "nginx" {
+		t.Errorf("previous services = %+v, want the last document's", got)
+	}
+}

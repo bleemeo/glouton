@@ -17,11 +17,10 @@
 package inventory
 
 import (
-	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,43 +139,95 @@ func TestCollectDebServicesFailure(t *testing.T) {
 	outputs := debOutputs()
 	outputs[cmdDpkgSearch] = "empty.txt"
 
-	// A failure that is not "no path found" (a timeout, a locked database): the collection
-	// fails, rather than sending no service, which the API would read as all of them gone.
-	_, err := collectDebServices(t, fakeRunner{outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 2}})
-	if err == nil {
-		t.Fatal("no error")
+	runners := map[string]fakeRunner{
+		"timeout": {outputs: outputs, errs: map[string]error{cmdDpkgSearch: gloutonexec.ErrTimeout}},
+		// A failure that may last (a damaged file list).
+		"dpkg failed": {outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 2}},
+		// dpkg that cannot run at all on this host.
+		"dpkg missing": {outputs: debOutputs()},
 	}
 
-	// dpkg that cannot run at all on this host: no service is sent, and the reason told.
-	doc, err := collectDebServices(t, fakeRunner{outputs: debOutputs()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The reason is told, and the packages are still sent: without a previous document, no
+	// service is.
+	for name, runner := range runners {
+		doc, err := collectDebServices(t, runner)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 
-	if doc.Services != nil || len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != sourceOwnerPackages {
-		t.Errorf("services = %+v, errors = %v", doc.Services, doc.Collector.Errors)
+		if doc.Services != nil || len(doc.Packages) == 0 || len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != sourceOwnerPackages {
+			t.Errorf("%s: services = %+v, %d packages, errors = %v", name, doc.Services, len(doc.Packages), doc.Collector.Errors)
+		}
 	}
 }
 
-func rpmQueryFile(path string) string {
-	return "rpm --query --file --queryformat %{NAME}\\t%{ARCH}\\n " + path
+func TestCollectServicesKeepsPrevious(t *testing.T) {
+	t.Parallel()
+
+	previous := []Service{
+		{Name: "docker", ExePath: "/usr/bin/dockerd", Package: new("docker-ce"), PackageArch: new("amd64")},
+		{Name: "ghost", ExePath: "/opt/ghost/bin/ghost", Package: new("ghost")},
+		// Its executable moved since: the entry no longer tells its owner.
+		{Name: "postgresql", ExePath: "/usr/lib/postgresql/15/bin/postgres", Package: new("postgresql-15")},
+		// No longer discovered.
+		{Name: "removed", ExePath: "/usr/sbin/removed", Package: new("removed")},
+	}
+
+	collect := func(t *testing.T, runner fakeRunner) []Service {
+		t.Helper()
+
+		doc, err := Collect(t.Context(), Options{
+			HostRootPath:     servicesHost(t),
+			Runner:           runner,
+			Services:         debServices,
+			KernelRelease:    func() (string, error) { return "7.0.0-42-generic", nil },
+			previousServices: previous,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return doc.Services
+	}
+
+	// dpkg failed: every owner is unknown.
+	outputs := debOutputs()
+	outputs[cmdDpkgSearch] = "empty.txt"
+
+	want := []Service{previous[0], previous[1]}
+	if diff := cmp.Diff(want, collect(t, fakeRunner{outputs: outputs, errs: map[string]error{cmdDpkgSearch: gloutonexec.ErrTimeout}})); diff != "" {
+		t.Errorf("after a failure (-want +got):\n%s", diff)
+	}
+
+	// dpkg answered: only the owner it could not tell (ghost's) comes from the previous
+	// document.
+	outputs[cmdDpkgSearch] = "dpkg-search.txt"
+
+	got := collect(t, fakeRunner{outputs: outputs, exitCodes: map[string]int{cmdDpkgSearch: 1}})
+
+	if i := slices.IndexFunc(got, func(s Service) bool { return s.Name == "ghost" }); i < 0 || *got[i].Package != "ghost" {
+		t.Errorf("ghost is not its previous entry: %+v", got)
+	}
+
+	if i := slices.IndexFunc(got, func(s Service) bool { return s.Name == "postgresql" }); i < 0 || *got[i].Package != "postgresql-16" {
+		t.Errorf("postgresql is not the answer of dpkg: %+v", got)
+	}
 }
+
+const cmdRPMServices = `rpm --query --queryformat [%{FILENAMES}\t%{NAME}\t%{ARCH}\n] --file ` +
+	"/usr/bin/openssl /opt/custom/bin/agent /usr/sbin/gone /usr/libexec/libfoo/helper"
 
 func rpmServicesRunner() fakeRunner {
 	runner := rpmRunner()
 	runner.outputs = maps.Clone(runner.outputs)
 	runner.exitCodes = maps.Clone(runner.exitCodes)
 
-	runner.outputs[rpmQueryFile("/usr/bin/openssl")] = "rpm-qf-openssl.txt"
-	runner.outputs[rpmQueryFile("/opt/custom/bin/agent")] = "rpm-qf-not-owned.txt"
-	runner.exitCodes[rpmQueryFile("/opt/custom/bin/agent")] = 1
-	// Removed, the service still running: rpm tells it on stderr, which the runner adds to the
-	// error.
-	runner.errs = map[string]error{
-		rpmQueryFile("/usr/sbin/gone"): fmt.Errorf("%w: error: file /usr/sbin/gone: No such file or directory", fakeExitError(1)),
-	}
-	// Owned by both architectures of a multilib package.
-	runner.outputs[rpmQueryFile("/usr/libexec/libfoo/helper")] = "rpm-qf-multilib.txt"
+	// agent owned by no package, gone removed and its service still running (rpm tells it on
+	// stderr only), helper owned by both architectures of a multilib package: rpm exits with
+	// the number of paths without an owner.
+	runner.outputs[cmdRPMServices] = "rpm-qf-services.txt"
+	runner.exitCodes[cmdRPMServices] = 2
+	runner.stderrs = map[string]string{cmdRPMServices: "error: file /usr/sbin/gone: No such file or directory"}
 
 	return runner
 }
@@ -224,29 +275,35 @@ func TestCollectRPMServices(t *testing.T) {
 	if diff := cmp.Diff(want, doc.Services); diff != "" {
 		t.Errorf("services (-want +got):\n%s", diff)
 	}
-}
 
-func TestCollectRPMServicesTimeout(t *testing.T) {
-	t.Parallel()
-
-	runner := rpmServicesRunner()
-	runner.errs[rpmQueryFile("/opt/custom/bin/agent")] = gloutonexec.ErrTimeout
-
-	if _, err := collectRPMServices(t, runner); !errors.Is(err, gloutonexec.ErrTimeout) {
-		t.Errorf("err = %v, want a timeout", err)
+	if len(doc.Collector.Errors) != 0 {
+		t.Errorf("errors = %v", doc.Collector.Errors)
 	}
 }
 
-func TestCollectRPMServicesDatabaseFailure(t *testing.T) {
+func TestCollectRPMServicesFailure(t *testing.T) {
 	t.Parallel()
 
-	// rpm cannot read its database (locked, corrupt): the collection fails, rather than
-	// sending every service as unknown, that is none.
-	runner := rpmServicesRunner()
-	runner.errs[rpmQueryFile("/usr/bin/openssl")] = fmt.Errorf("%w: error: rpmdb open failed", fakeExitError(1))
+	failures := map[string]func(*fakeRunner){
+		"timeout": func(r *fakeRunner) { r.errs = map[string]error{cmdRPMServices: gloutonexec.ErrTimeout} },
+		// rpm cannot read its database (locked, damaged): not a missing file.
+		"database": func(r *fakeRunner) {
+			r.stderrs[cmdRPMServices] += "\nerror: rpmdb open failed"
+		},
+	}
 
-	if _, err := collectRPMServices(t, runner); err == nil {
-		t.Error("no error")
+	for name, fail := range failures {
+		runner := rpmServicesRunner()
+		fail(&runner)
+
+		doc, err := collectRPMServices(t, runner)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if doc.Services != nil || len(doc.Packages) == 0 || len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != sourceOwnerPackages {
+			t.Errorf("%s: services = %+v, %d packages, errors = %v", name, doc.Services, len(doc.Packages), doc.Collector.Errors)
+		}
 	}
 }
 
@@ -256,9 +313,7 @@ func TestCollectServicesWithoutPackageManager(t *testing.T) {
 	c := &collector{options: Options{Services: debServices}}
 	doc := Document{PackageManager: PackageManager{Family: FamilyNone}}
 
-	if err := c.collectServices(t.Context(), &doc); err != nil {
-		t.Fatal(err)
-	}
+	c.collectServices(t.Context(), &doc)
 
 	if doc.Services != nil || len(doc.Collector.Errors) != 0 {
 		t.Errorf("services = %+v, errors = %v", doc.Services, doc.Collector.Errors)
@@ -273,9 +328,7 @@ func TestCollectServicesInContainer(t *testing.T) {
 	c := &collector{options: Options{HostRootPath: debHost(t), InContainer: true, Runner: fakeRunner{}, Services: debServices}}
 	doc := Document{PackageManager: PackageManager{Family: FamilyDeb}}
 
-	if err := c.collectServices(t.Context(), &doc); err != nil {
-		t.Fatal(err)
-	}
+	c.collectServices(t.Context(), &doc)
 
 	if doc.Services != nil || len(doc.Collector.Errors) != 0 {
 		t.Errorf("services = %+v, errors = %v", doc.Services, doc.Collector.Errors)
@@ -341,6 +394,28 @@ func TestSameOwner(t *testing.T) {
 		if diff := cmp.Diff(tc.want, sameOwner(tc.candidates), cmp.AllowUnexported(owner{})); diff != "" {
 			t.Errorf("sameOwner(%v) (-want +got):\n%s", tc.candidates, diff)
 		}
+	}
+}
+
+func TestUsableServicesInterpreters(t *testing.T) {
+	t.Parallel()
+
+	services := []DiscoveredService{
+		{Name: "app", ExePath: "/usr/lib/jvm/java-17-openjdk-amd64/bin/java"},
+		{Name: "web", ExePath: "/usr/bin/python3.12"},
+		{Name: "rabbitmq", ExePath: "/usr/lib/erlang/erts-15.2/bin/beam.smp"},
+		{Name: "front", ExePath: "/usr/bin/node"},
+		// Not interpreters: services of their own.
+		{Name: "phpfpm", ExePath: "/usr/sbin/php-fpm8.3"},
+		{Name: "nginx", ExePath: "/usr/sbin/nginx"},
+	}
+
+	want := []DiscoveredService{
+		{Name: "phpfpm", ExePath: "/usr/sbin/php-fpm8.3"},
+		{Name: "nginx", ExePath: "/usr/sbin/nginx"},
+	}
+	if diff := cmp.Diff(want, usableServices(services)); diff != "" {
+		t.Errorf("usableServices (-want +got):\n%s", diff)
 	}
 }
 

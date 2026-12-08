@@ -67,6 +67,10 @@ type Options struct {
 	// Now and KernelRelease default to the clock and the running kernel; tests replace them.
 	Now           func() time.Time
 	KernelRelease func() (string, error)
+
+	// previousServices are the services of the previous document, which the manager passes:
+	// a service whose owner cannot be told now keeps its entry.
+	previousServices []Service
 }
 
 type collector struct {
@@ -78,9 +82,9 @@ type collector struct {
 //
 // An error is returned when the document would be wrong rather than partial: when the OS
 // cannot be told, when the installed packages cannot be listed, or when a command listing the
-// pending updates, their advisories or the packages owning the services ran and failed. The
-// API reads a document without a package, a pending update or a service as packages removed,
-// updates applied and services gone: the caller keeps its previous document instead.
+// pending updates or their advisories ran and failed. The API reads a document without a
+// package or a pending update as packages removed and updates applied: the caller keeps its
+// previous document instead. The services are not such a source: see collectServices.
 func Collect(ctx context.Context, options Options) (Document, error) {
 	if options.InContainer && (options.HostRootPath == "" || options.HostRootPath == "/") {
 		return Document{}, ErrNoHostRoot
@@ -132,9 +136,7 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 
 	c.applyPrivileged(&doc)
 
-	if err := c.collectServices(ctx, &doc); err != nil {
-		return Document{}, err
-	}
+	c.collectServices(ctx, &doc)
 
 	c.collectContainerImages(ctx, &doc)
 

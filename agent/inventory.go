@@ -93,7 +93,8 @@ func (a *agent) inventoryAllowed() (allowed bool, known bool) {
 }
 
 // inventoryServices returns the active services discovered outside containers, whose
-// executable a host package may own.
+// executable a host package may own. A service with an executable is made inactive only when
+// that file is gone (uninstalled), not when it stops or fails its check.
 func (a *agent) inventoryServices() []inventory.DiscoveredService {
 	if a.discovery == nil {
 		return nil

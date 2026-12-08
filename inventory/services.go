@@ -23,6 +23,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -47,23 +48,24 @@ type owner struct {
 }
 
 // collectServices fills the services and the package owning their executable, with dpkg -S on
-// deb and rpm -qf on rpm. A service whose owner cannot be told is left out rather than sent
-// without a package, which would mean that no package owns it.
+// deb and rpm -qf on rpm.
 //
-// An error is returned when the package database was asked and failed (a timeout, a locked
-// database): the document would then have no service, which the API reads as all of them
-// gone, so the caller keeps its previous document. A database that cannot be asked at all on
-// this host is only listed in collector.errors.
+// A service whose owner cannot be told keeps its entry of the previous document, as long as it
+// runs the same executable; it is left out otherwise, rather than sent without a package, which
+// would mean that no package owns it. That holds when the package database cannot be asked at
+// all (a timeout, a locked or damaged database), which is listed in collector.errors: the API
+// reads a service missing from the document as gone, and such a failure must not hold back
+// the packages and pending updates either.
 //
 // Glouton in a container never asks: dpkg and rpm are not run from it.
-func (c *collector) collectServices(ctx context.Context, doc *Document) error {
+func (c *collector) collectServices(ctx context.Context, doc *Document) {
 	if c.options.Services == nil || c.options.InContainer || doc.PackageManager.Family == FamilyNone {
-		return nil
+		return
 	}
 
 	services := usableServices(c.options.Services())
 	if len(services) == 0 {
-		return nil
+		return
 	}
 
 	exes := make([]executable, 0, len(services))
@@ -90,20 +92,20 @@ func (c *collector) collectServices(ctx context.Context, doc *Document) error {
 	}
 
 	if err != nil {
-		if !unavailable(err) {
-			return fmt.Errorf("find the packages owning the services: %w", err)
-		}
-
+		// Every owner is unknown: the previous entries are kept.
 		c.fail(doc, sourceOwnerPackages, err)
-
-		return nil
 	}
 
 	archs := uniqueArchs(doc.Packages)
+	previous := c.previousServices()
 
 	for i, service := range services {
 		found, ok := exes[i].owner(owners)
 		if !ok {
+			if entry, ok := previous[[2]string{service.Name, service.Instance}]; ok && entry.ExePath == service.ExePath {
+				doc.Services = append(doc.Services, entry)
+			}
+
 			continue
 		}
 
@@ -124,8 +126,17 @@ func (c *collector) collectServices(ctx context.Context, doc *Document) error {
 
 		doc.Services = append(doc.Services, entry)
 	}
+}
 
-	return nil
+// previousServices maps the services of the previous document by name and instance.
+func (c *collector) previousServices() map[[2]string]Service {
+	result := make(map[[2]string]Service, len(c.options.previousServices))
+
+	for _, service := range c.options.previousServices {
+		result[[2]string{service.Name, service.Instance}] = service
+	}
+
+	return result
 }
 
 // executable is the path of a service's executable and the file it leads to once its links are
@@ -217,9 +228,13 @@ func uniquePaths(paths []string) []string {
 // removed or replaced, as an upgrade does until the service restarts.
 const deletedSuffix = " (deleted)"
 
+// interpreterRE matches the executables that run an application rather than being it: the
+// package owning them says nothing of the service (a Java application is not openjdk's).
+var interpreterRE = regexp.MustCompile(`^(java|node|nodejs|erl|beam(\.smp)?|dotnet|mono|(python|ruby|perl|php)[0-9.]*|sh|bash|dash)$`)
+
 // usableServices keeps the services with an executable path a package database can be asked
-// about, once per name and instance. The executable of a service an upgrade replaced is the
-// file now at its path.
+// about, once per name and instance, and not run by an interpreter. The executable of a
+// service an upgrade replaced is the file now at its path.
 func usableServices(services []DiscoveredService) []DiscoveredService {
 	seen := make(map[[2]string]bool, len(services))
 	result := make([]DiscoveredService, 0, len(services))
@@ -228,7 +243,7 @@ func usableServices(services []DiscoveredService) []DiscoveredService {
 		key := [2]string{service.Name, service.Instance}
 		service.ExePath = strings.TrimSuffix(service.ExePath, deletedSuffix)
 
-		if service.Name == "" || !literalPath(service.ExePath) || seen[key] {
+		if service.Name == "" || !literalPath(service.ExePath) || interpreterRE.MatchString(filepath.Base(service.ExePath)) || seen[key] {
 			continue
 		}
 
@@ -414,58 +429,105 @@ func validPackageName(name string) bool {
 	return true
 }
 
-// rpmNoSuchFile is what rpm -qf writes on stderr, which the runner adds to the error, for a
-// path that does not exist: "error: file /x: No such file or directory" (commands run in the C
-// locale).
+// rpmNoSuchFile is what rpm -qf writes on stderr for a path that does not exist: "error: file
+// /x: No such file or directory" (commands run in the C locale).
 const rpmNoSuchFile = "No such file or directory"
 
-// rpmOwners asks rpm which package owns each path, one call each: rpm answers without the
-// path, and a lookup in its index is quick.
+// rpmNotOwned is how rpm -qf answers a path no package owns, on its output: "file /x is not
+// owned by any package".
+const rpmNotOwned = " is not owned by any package"
+
+// rpmOwners asks rpm which package owns each path, in one call: rpm opens its database once
+// for all of them. rpm answers a path with the packages owning it, not with the path, so the
+// query lists every file of those packages, and a path is matched to the packages listing it.
+// A path rpm cannot find is told on its stderr only, and stays unknown.
 func (c *collector) rpmOwners(ctx context.Context, paths []string) (map[string]*owner, error) {
-	owners := make(map[string]*owner, len(paths))
+	args := append([]string{"--query", "--queryformat", `[%{FILENAMES}\t%{NAME}\t%{ARCH}\n]`, "--file"}, paths...)
 
-	for _, path := range paths {
-		output, err := c.run(ctx, "rpm", "--query", "--file", "--queryformat", `%{NAME}\t%{ARCH}\n`, path)
-
-		switch {
-		case err == nil:
-			if found := parseRPMOwner(string(output)); found != nil {
-				owners[path] = found
-			}
-		case strings.Contains(string(output), "is not owned by any package"):
-			owners[path] = nil
-		case strings.Contains(err.Error(), rpmNoSuchFile):
-			// The file is gone (the service's executable removed): unknown.
-		case unavailable(err):
+	output, err := c.runFullStderr(ctx, "rpm", args...)
+	if err != nil {
+		if unavailable(err) {
 			return nil, err
-		default:
-			// rpm did not finish (a timeout), or cannot read its database (locked, corrupt):
-			// neither would it for the next path.
+		}
+
+		// rpm exits with the number of paths it found no owner of: only a path that does not
+		// exist may be on its stderr. Anything else is rpm failing (a timeout, a locked or
+		// damaged database).
+		if !rpmOnlyMissingFiles(err) {
 			return nil, fmt.Errorf("rpm --query --file: %w", err)
 		}
 	}
 
-	return owners, nil
+	return parseRPMFiles(string(output), paths), nil
 }
 
-// parseRPMOwner reads the "NAME\tARCH" lines of rpm -qf: see sameOwner.
-func parseRPMOwner(output string) *owner {
-	var candidates []owner
+// rpmOnlyMissingFiles tells an rpm that exited with an error for paths that do not exist or
+// that no package owns, and for nothing else.
+func rpmOnlyMissingFiles(err error) bool {
+	var exitErr interface{ ExitCode() int }
+	if !errors.As(err, &exitErr) {
+		return false
+	}
 
-	for line := range strings.Lines(strings.TrimSpace(output)) {
-		name, arch, ok := strings.Cut(strings.TrimRight(line, "\n"), "\t")
-		if !ok || name == "" {
-			return nil
+	// The runner ends the error with what rpm wrote on stderr: "exit status 1: error: …".
+	_, stderr, _ := strings.Cut(err.Error(), ": ")
+
+	for line := range strings.Lines(stderr) {
+		if line = strings.TrimSpace(line); line != "" && !strings.Contains(line, rpmNoSuchFile) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// parseRPMFiles reads the "FILENAME\tNAME\tARCH" lines and the not-owned lines of rpm -qf, and
+// maps each path to its owner (see sameOwner), nil when rpm told that no package owns it.
+func parseRPMFiles(output string, paths []string) map[string]*owner {
+	candidates := make(map[string][]owner, len(paths))
+	notOwned := make(map[string]bool)
+
+	for _, path := range paths {
+		candidates[path] = nil
+	}
+
+	for line := range strings.Lines(output) {
+		line = strings.TrimRight(line, "\n")
+
+		if rest, ok := strings.CutPrefix(line, "file "); ok {
+			if path, ok := strings.CutSuffix(rest, rpmNotOwned); ok {
+				notOwned[path] = true
+			}
+
+			continue
 		}
 
-		candidates = append(candidates, owner{name: name, arch: arch})
+		// A file name may hold a tab: the name and the architecture are the last two fields.
+		rest, arch, ok := strings.CutLast(line, "\t")
+		if !ok {
+			continue
+		}
+
+		file, name, ok := strings.CutLast(rest, "\t")
+		if _, wanted := candidates[file]; ok && wanted && name != "" {
+			candidates[file] = append(candidates[file], owner{name: name, arch: arch})
+		}
 	}
 
-	if len(candidates) == 0 {
-		return nil
+	owners := make(map[string]*owner, len(paths))
+
+	for path, found := range candidates {
+		switch {
+		case len(found) > 0:
+			if found := sameOwner(found); found != nil {
+				owners[path] = found
+			}
+		case notOwned[path]:
+			owners[path] = nil
+		}
 	}
 
-	return sameOwner(candidates)
+	return owners
 }
 
 // servicesSignature sums up the discovered services: a new service, or one whose executable
