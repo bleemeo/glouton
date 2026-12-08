@@ -129,7 +129,7 @@ func handleConnection(ctx context.Context, c io.ReadWriteCloser, cb callback, rn
 func decode(r io.Reader) (reducedPacket, error) {
 	packetHead := make([]byte, 16)
 
-	_, err := r.Read(packetHead)
+	_, err := io.ReadFull(r, packetHead)
 	if err != nil {
 		return reducedPacket{}, err
 	}
@@ -204,7 +204,7 @@ func decode(r io.Reader) (reducedPacket, error) {
 
 	packetBuffer := make([]byte, bufferlength+3)
 
-	_, err = r.Read(packetBuffer)
+	_, err = io.ReadFull(r, packetBuffer)
 	if err != nil {
 		return reducedPacket{}, err
 	}

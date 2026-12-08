@@ -41,6 +41,7 @@ var (
 	ErrCommaButNotArgs             = errors.New("comma but no arguments detected")
 	ErrMultiArrayNotAllowed        = errors.New("multi-level arrays are not allowed")
 	ErrQuotedParamContainsUnquoted = errors.New("quoted parameter cannot contain unquoted part")
+	ErrUnterminatedQuotedParam     = errors.New("unterminated quoted parameter")
 	errWrongHeader                 = errors.New("wrong packet header")
 	errInvalidDataLength           = errors.New("invalid data length")
 )
@@ -107,7 +108,7 @@ func handleConnection(c io.ReadWriteCloser, cb callback) {
 func decode(r io.Reader) (packetStruct, error) {
 	packetHead := make([]byte, 13)
 
-	_, err := r.Read(packetHead)
+	_, err := io.ReadFull(r, packetHead)
 	if err != nil {
 		return packetStruct{}, err
 	}
@@ -145,9 +146,9 @@ func decode(r io.Reader) (packetStruct, error) {
 
 	packetData := make([]byte, dataLength)
 
-	_, err = r.Read(packetData)
+	_, err = io.ReadFull(r, packetData)
 	if err != nil {
-		err = fmt.Errorf("r.Read failed for data: %w", err)
+		err = fmt.Errorf("read failed for data: %w", err)
 
 		return decodedPacket, err
 	}
@@ -165,8 +166,7 @@ func splitData(request string) (string, []string, error) {
 		return request, args, ErrIllegalBraces
 	}
 
-	i := strings.Index(request, "[")
-	if i == -1 {
+	if !strings.Contains(request, "[") {
 		if strings.Contains(request, ",") {
 			return request, args, ErrCommaButNotArgs
 		}
@@ -175,6 +175,7 @@ func splitData(request string) (string, []string, error) {
 	}
 
 	newrequest := strings.ReplaceAll(request, " ", "")
+	i := strings.Index(newrequest, "[")
 	key := newrequest[0:i]
 
 	if string(newrequest[len(newrequest)-1]) != "]" {
@@ -194,7 +195,7 @@ func splitData(request string) (string, []string, error) {
 	for k, s := range joinArgs {
 		if inBrackets {
 			if string(s) == "[" {
-				if joinArgs[k-1:k+2] != `"["` {
+				if !strings.HasPrefix(joinArgs[k-1:], `"["`) {
 					return key, args, ErrMultiArrayNotAllowed
 				}
 			}
@@ -239,6 +240,10 @@ func splitData(request string) (string, []string, error) {
 					}
 
 					if string(joinArgs[j]) == `"` {
+						if k-j < 2 {
+							return key, args, ErrUnterminatedQuotedParam
+						}
+
 						args = append(args, strings.ReplaceAll(joinArgs[j+1:k-1], `\`, ""))
 						j = k + 1
 
@@ -273,6 +278,10 @@ func splitData(request string) (string, []string, error) {
 			}
 
 			if string(joinArgs[j]) == `"` {
+				if len(joinArgs)-j < 2 {
+					return key, args, ErrUnterminatedQuotedParam
+				}
+
 				args = append(args, joinArgs[j+1:len(joinArgs)-1])
 
 				return key, args, nil

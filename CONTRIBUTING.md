@@ -244,14 +244,21 @@ go run golang.org/x/perf/cmd/benchstat@latest bench-old.txt bench-new.txt
 
 ### Fuzzing
 
-Glouton have few fuzzing tests. You might run fuzzing to find possible issue. Fuzz test are run next to normal test
-(when running `go test`), but the fuzzing part that search new input need to be run in dedicated run and once per test.
+Glouton has a few fuzz tests. `go test` runs them on their seed inputs only: searching for new inputs needs a
+dedicated run for each fuzz test.
 
-The following with run fuzzing on each Fuzz test for 60 seconds for each one:
+`./lint.sh fuzz` runs each fuzz test for 60 seconds, in the linter container. Set `FUZZTIME` to change the duration,
+e.g. `FUZZTIME=10m ./lint.sh fuzz`. It stops at the first failure and writes the failing input in `testdata/fuzz/`
+of the package: commit it with the fix, `go test` then runs it like a seed.
+
+To run only some of them, e.g. after a change in Zabbix, `./lint.sh fuzz-list` prints the commands `./lint.sh fuzz`
+runs:
 
 ```
-go test -fuzz=FuzzLabelsRoundTrip -fuzztime=60s ./types/
-go test -fuzz=FuzzTextToLabelsNoCrash -fuzztime=60s ./types/
+$ ./lint.sh fuzz-list
+go test -run='^$' -fuzz='^FuzzLabelsRoundTrip$' -fuzztime=60s ./types/
+go test -run='^$' -fuzz='^FuzzSplitData$' -fuzztime=60s ./zabbix/
+go test -run='^$' -fuzz='^FuzzTextToLabelsNoCrash$' -fuzztime=60s ./types/
 ```
 
 ## Advanced debugging

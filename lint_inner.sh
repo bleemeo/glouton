@@ -2,9 +2,37 @@
 
 set -eu
 
+# Prints one "go test" command per fuzz test, each running it for $FUZZTIME.
+# go list ./... only lists the packages of this module.
+fuzz_commands() {
+   go list -f '{{.Dir}}{{range .TestGoFiles}} {{.}}{{end}}{{range .XTestGoFiles}} {{.}}{{end}}' ./... \
+      | while read -r dir files; do
+         if [ -z "$files" ]; then
+            continue
+         fi
+         for name in $(cd "$dir" && grep -h -o '^func Fuzz[A-Za-z0-9_]*' $files | sed 's/^func //'); do
+            echo "go test -run='^\$' -fuzz='^${name}\$' -fuzztime=${FUZZTIME} .${dir#"$PWD"}/"
+         done
+      done \
+      | sort
+}
+
+if [ "${FUZZ}" = "list" ]; then
+   fuzz_commands
+   exit 0
+fi
+
 echo "-- Download modules"
 go mod download
 
+
+if [ "${FUZZ}" = "1" ]; then
+   fuzz_commands | while read -r command; do
+      echo "-- $command"
+      eval "$command"
+   done
+   exit 0
+fi
 
 if [ "${COVERAGE}" = "1" ]; then
    echo "-- Run tests coverage"

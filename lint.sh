@@ -6,6 +6,8 @@ LINTER_VERSION=v2.15.0
 
 USER_UID=$(id -u)
 
+FUZZTIME=${FUZZTIME:-60s}
+
 case "$1" in
    "")
       ;;
@@ -15,13 +17,21 @@ case "$1" in
    "lint")
       LINT=1
       ;;
+   "fuzz")
+      FUZZ=1
+      ;;
+   "fuzz-list")
+      FUZZ=list
+      ;;
    "shell")
       OPEN_SHELL=1
       ;;
    *)
-      echo "Usage: $0 [coverage|lint|shell]"
+      echo "Usage: $0 [coverage|lint|fuzz|fuzz-list|shell]"
       echo "  coverage: run test coverage"
       echo "  lint: run linter only, skip tests"
+      echo "  fuzz: run each fuzz test for \$FUZZTIME (default 60s), skip tests and linter"
+      echo "  fuzz-list: print the commands run by fuzz"
       echo "  shell: open a shell inside linter container"
       exit 1
 esac
@@ -49,6 +59,7 @@ docker run --rm -e HOME=/go/pkg -e CGO_ENABLED=0 \
    -v $(pwd):/src -w /src ${GO_MOUNT_CACHE} \
    --entrypoint '' \
    -e LINT=$LINT -e COVERAGE=$COVERAGE -e OPEN_SHELL=$OPEN_SHELL \
+   -e FUZZ=$FUZZ -e FUZZTIME=$FUZZTIME \
    -e GO_CACHE_PERSISTED=$GO_CACHE_PERSISTED \
    -e GOOS -e GOARCH \
    -w /src \
@@ -63,6 +74,9 @@ docker run --rm -e HOME=/go/pkg -e CGO_ENABLED=0 \
       fi
       if [ \"${COVERAGE}\" = \"1\" ]; then
          trap 'chown $USER_UID coverage.out coverage.html' EXIT
+      fi
+      if [ \"${FUZZ}\" = \"1\" ]; then
+         trap 'find . -path ./webui/node_modules -prune -o -path \"*/testdata*\" -user 0 -exec chown $USER_UID {} +' EXIT
       fi
       sh lint_inner.sh
    "

@@ -21,6 +21,7 @@ import (
 	"io"
 	"reflect"
 	"testing"
+	"testing/iotest"
 )
 
 type packetCapture struct {
@@ -52,6 +53,20 @@ func TestDecode(t *testing.T) {
 	}
 }
 
+// TestDecodeOneByteAtATime checks that decode reads a packet that arrives in several reads.
+func TestDecodeOneByteAtATime(t *testing.T) {
+	for _, c := range allPackets {
+		got, err := decode(iotest.OneByteReader(bytes.NewReader(c.QueryRaw)))
+		if err != nil {
+			t.Errorf("decode([case %s]) failed: %v", c.Description, err)
+		}
+
+		if got.key != c.QueryKey || !reflect.DeepEqual(got.args, c.QueryArgs) {
+			t.Errorf("decode([case %s]) == %v+%v, want %v+%v", c.Description, got.key, got.args, c.QueryKey, c.QueryArgs)
+		}
+	}
+}
+
 const testKey = "key"
 
 func TestSplitData(t *testing.T) {
@@ -69,6 +84,7 @@ func TestSplitData(t *testing.T) {
 		{`key[ "" ]`, testKey, []string{""}},
 		{"key[ a]", testKey, []string{"a"}},
 		{"key[ a ]", testKey, []string{"a"}},
+		{"    key[a]", testKey, []string{"a"}},
 		{`key["a"]`, testKey, []string{"a"}},
 		{`key["a",]`, testKey, []string{"a", ""}},
 		{"key[a,]", testKey, []string{"a", ""}},
@@ -118,6 +134,10 @@ func TestValidSplitData(t *testing.T) {
 		{`key["a",["b","]"c]]`, ErrQuotedParamContainsUnquoted},
 		{`key[["]"a]]`, ErrQuotedParamContainsUnquoted},
 		{`key[[a]"b"]`, ErrUnmatchedOpeningBracket},
+		{"key[[[]", ErrMultiArrayNotAllowed},
+		{`key["]`, ErrUnterminatedQuotedParam},
+		{`[" ]`, ErrUnterminatedQuotedParam},
+		{`key[",a]`, ErrUnterminatedQuotedParam},
 	}
 	for _, c := range cases {
 		_, _, err := splitData(c.in)
@@ -125,6 +145,28 @@ func TestValidSplitData(t *testing.T) {
 			t.Errorf("splitData(%v) returns %v, want %v", c.in, err, c.want)
 		}
 	}
+}
+
+func FuzzSplitData(f *testing.F) {
+	seeds := []string{
+		"agent.ping",
+		"key[]",
+		`key[ "" ]`,
+		"key[a,[b,]]",
+		`key["a","b",["c","d\",]"],[e,f]]`,
+		`key["\"aaa\"",b,"" , " ",ccc]`,
+		`key["a",["b",["c","d"],e],"f"]`,
+		"key[[[]",
+		"    key[a]",
+		`[" ]`,
+	}
+	for _, seed := range seeds {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(_ *testing.T, request string) {
+		_, _, _ = splitData(request)
+	})
 }
 
 func TestEncode(t *testing.T) {
