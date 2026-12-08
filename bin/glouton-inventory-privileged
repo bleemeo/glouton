@@ -38,11 +38,19 @@ if command -v flock > /dev/null 2>&1 && [ -d /run ]; then
 fi
 
 # Without the request, an output left behind goes too: one a run published just as Glouton
-# withdrew the request. Removed as glouton, as it is written.
+# withdrew the request, or the temporary file of a run that was stopped. Removed as glouton, as
+# they are written.
 if [ ! -e "$STATE_DIR/inventory-privileged.wanted" ]; then
-    if [ -e "$STATE_DIR/inventory-privileged.out" ]; then
-        chroot --userspec=glouton:glouton --groups=glouton / rm -f "$STATE_DIR/inventory-privileged.out"
-    fi
+    for leftover in "$STATE_DIR"/inventory-privileged.out*; do
+        if [ -e "$leftover" ]; then
+            chroot --userspec=glouton:glouton --groups=glouton / rm -f "$leftover"
+        fi
+    done
+    exit 0
+fi
+
+# Nothing to collect for a stopped Glouton, which does not withdraw its request when it stops.
+if command -v pgrep > /dev/null 2>&1 && ! pgrep -u glouton -x glouton > /dev/null 2>&1; then
     exit 0
 fi
 
@@ -113,6 +121,8 @@ collect() {
 # shellcheck disable=SC2016 # Expanded by the inner shell, from its arguments.
 if ! collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c '
     tmp=$(mktemp "$1/inventory-privileged.out.XXXXXX") || exit 1
+    # A run stopped while writing (restarted by the hook, or by its timeout) leaves nothing.
+    trap '\''rm -f "$tmp"; exit 1'\'' HUP INT TERM
     if cat > "$tmp" && chmod 0640 "$tmp"; then
         if [ ! -e "$1/inventory-privileged.wanted" ]; then
             rm -f "$tmp"

@@ -58,13 +58,14 @@ func (a *agent) setupInventory() bleemeoTypes.InventorySource {
 }
 
 // stopPrivilegedInventory removes the request for the inventory's root job, and its output: for
-// the local opt-out, and when Bleemeo, the only receiver of the inventory, is disabled.
+// the local opt-out, and when Bleemeo, the only receiver of the inventory, is disabled. Also
+// without the job installed: an earlier version may have left them.
 func (a *agent) stopPrivilegedInventory() {
 	if runtime.GOOS != "linux" || a.config.Container.Type != "" {
 		return
 	}
 
-	inventory.RequestPrivileged(privilegedInventoryDirectory(), false)
+	inventory.RequestPrivileged(inventory.PrivilegedDirectory, false)
 }
 
 // privilegedInventoryDirectory is where Glouton and the inventory's root job exchange their

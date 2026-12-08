@@ -566,7 +566,10 @@ func RequestPrivileged(privilegedDirectory string, allowed bool) {
 		return
 	}
 
-	for _, name := range []string{request, filepath.Join(privilegedDirectory, PrivilegedOutputFile)} {
+	// The output's name covers the temporary files of a run that was stopped while writing.
+	outputs, _ := filepath.Glob(filepath.Join(privilegedDirectory, PrivilegedOutputFile+"*"))
+
+	for _, name := range append([]string{request}, outputs...) {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			logger.V(1).Printf("Unable to remove %s: %v", name, err)
 		}

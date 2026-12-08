@@ -359,9 +359,15 @@ func TestRequestPrivileged(t *testing.T) {
 		t.Fatalf("the output went: %v", err)
 	}
 
+	// The temporary file of a run stopped while writing.
+	temporary := output + ".Ab12Cd"
+	if err := os.WriteFile(temporary, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	RequestPrivileged(privilegedDirectory, false)
 
-	for _, name := range []string{request, output} {
+	for _, name := range []string{request, output, temporary} {
 		if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is still there: %v", name, err)
 		}

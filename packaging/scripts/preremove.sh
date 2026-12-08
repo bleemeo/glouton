@@ -1,9 +1,11 @@
 #!/bin/sh
 
 # remove_inventory_request withdraws the request for the root part of the software inventory,
-# with its output: once Glouton and the job are stopped, so that neither writes them again.
+# with its output and the temporary files of a run that was stopped: once Glouton and the job
+# are stopped, so that neither writes them again. Under the root dpkg installs to, as the rest
+# of what dpkg changes.
 remove_inventory_request() {
-    rm -f /var/lib/glouton/inventory-privileged.wanted /var/lib/glouton/inventory-privileged.out
+    rm -f "${DPKG_ROOT:-}"/var/lib/glouton/inventory-privileged.wanted "${DPKG_ROOT:-}"/var/lib/glouton/inventory-privileged.out*
 }
 
 case "$1" in

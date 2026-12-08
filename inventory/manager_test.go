@@ -340,6 +340,36 @@ func TestManagerKeepsThePrivilegedFilesWhileTheAccountIsUnknown(t *testing.T) {
 	}
 }
 
+// TestManagerWithdrawsTheRequestForAnAccountUnknownTooLong checks that an account whose
+// configuration stays unknown (the agent deleted) does not keep the root job running for ever.
+func TestManagerWithdrawsTheRequestForAnAccountUnknownTooLong(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	cm.options.PrivilegedDirectory = t.TempDir()
+	start := cm.now
+
+	request := filepath.Join(cm.options.PrivilegedDirectory, PrivilegedRequestFile)
+	if err := os.WriteFile(request, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cm.allowed = func() (bool, bool) { return false, false }
+
+	cm.at(t, start, time.Minute)
+	cm.at(t, start, unknownAccountMaxAge)
+
+	if _, err := os.Stat(request); err != nil {
+		t.Fatalf("the request went before the limit: %v", err)
+	}
+
+	cm.at(t, start, unknownAccountMaxAge+2*time.Minute)
+
+	if _, err := os.Stat(request); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the request is still there: %v", err)
+	}
+}
+
 func TestEncode(t *testing.T) {
 	t.Parallel()
 
