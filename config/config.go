@@ -1458,9 +1458,20 @@ func dumpMap(root map[string]any) map[string]any {
 	return censored
 }
 
+func dumpStringMap(root map[string]string) map[string]string {
+	censored := make(map[string]string, len(root))
+
+	for k, v := range root {
+		// CensorSecretItem returns a string for a string.
+		censored[k], _ = CensorSecretItem(k, v).(string)
+	}
+
+	return censored
+}
+
 // CensorSecretItem returns the item value with secrets and passwords redacted for safe external use.
 func CensorSecretItem(key string, value any) any {
-	if IsSecret(key) {
+	if IsSecret(strings.ToLower(key)) {
 		// Don't censor unset secrets.
 		if valueStr, ok := value.(string); ok && valueStr == "" {
 			return ""
@@ -1472,6 +1483,9 @@ func CensorSecretItem(key string, value any) any {
 	switch value := value.(type) {
 	case map[string]any:
 		return dumpMap(value)
+	case map[string]string:
+		// Such as the headers of a blackbox module in the dump.
+		return dumpStringMap(value)
 	case []any:
 		return dumpList(value)
 	case string:

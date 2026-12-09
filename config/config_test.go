@@ -1811,6 +1811,15 @@ func TestDump(t *testing.T) {
 		MQTT: OpenSourceMQTT{
 			Password: testNotInDump,
 		},
+		Blackbox: Blackbox{
+			Modules: map[string]bbConf.Module{
+				"api": {HTTP: bbConf.HTTPProbe{Headers: map[string]string{
+					"Authorization": testNotInDump,
+					"X-Api-Key":     testNotInDump,
+					"Accept":        testInDump,
+				}}},
+			},
+		},
 		Services: []Service{
 			{
 				Type:        testInDump,
@@ -1835,6 +1844,15 @@ func TestDump(t *testing.T) {
 		MQTT: OpenSourceMQTT{
 			Password: CensoredValue,
 		},
+		Blackbox: Blackbox{
+			Modules: map[string]bbConf.Module{
+				"api": {HTTP: bbConf.HTTPProbe{Headers: map[string]string{
+					"Authorization": CensoredValue,
+					"X-Api-Key":     CensoredValue,
+					"Accept":        testInDump,
+				}}},
+			},
+		},
 		Services: []Service{
 			{
 				Type:        testInDump,
@@ -1858,7 +1876,9 @@ func TestDump(t *testing.T) {
 
 	dump := Dump(config)
 
-	if diff := cmp.Diff(wantMap, dump, cmpopts.EquateEmpty()); diff != "" {
+	ignoreUnexported := cmpopts.IgnoreUnexported(bbConf.Module{}.HTTP.HTTPClientConfig.ProxyConfig)
+
+	if diff := cmp.Diff(wantMap, dump, cmpopts.EquateEmpty(), ignoreUnexported); diff != "" {
 		t.Fatalf("Config dump didn't redact secrets correctly:\n%s", diff)
 	}
 }
@@ -1926,6 +1946,24 @@ func TestCensorSecretItem(t *testing.T) {
 			key:   "blackbox.modules.mymod.http.method",
 			value: "GET",
 			want:  "GET",
+		},
+		{
+			name:  "blackbox Authorization header",
+			key:   "blackbox.modules.api.http.headers.Authorization",
+			value: "Bearer s3cr3t",
+			want:  CensoredValue,
+		},
+		{
+			name:  "blackbox X-Api-Key header",
+			key:   "blackbox.modules.api.http.headers.X-Api-Key",
+			value: "s3cr3t",
+			want:  CensoredValue,
+		},
+		{
+			name:  "blackbox Accept header is preserved",
+			key:   "blackbox.modules.api.http.headers.Accept",
+			value: "application/json",
+			want:  "application/json",
 		},
 	}
 
