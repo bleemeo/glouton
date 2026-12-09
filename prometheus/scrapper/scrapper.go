@@ -42,11 +42,6 @@ const (
 	defaultGatherTimeout = 10 * time.Second
 	// maxBodySize is the size of the largest response read from an exporter.
 	maxBodySize = 64 << 20
-	// maxEntries is the number of series and metric families kept from one response.
-	// maxBodySize does not bound what parsing makes of the response: each kept series costs
-	// a few hundred bytes, many times the size of its line, and the response of a container
-	// is filtered by the container's own allow list. Above it, the scrape fails.
-	maxEntries = 10_000
 )
 
 var (
@@ -92,7 +87,11 @@ type Target struct {
 	BearerToken     string
 	ExtraLabels     map[string]string
 	ContainerLabels map[string]string
-	mockResponse    []byte
+	// MaxSeries is the number of series and metric families kept from one response, 0 for
+	// no limit. Above it, the scrape fails. maxBodySize does not bound what parsing makes of
+	// the response: each kept series costs a few hundred bytes, many times the size of its line.
+	MaxSeries    int
+	mockResponse []byte
 }
 
 func NewMock(content []byte, extraLabels map[string]string) *Target {
@@ -142,7 +141,7 @@ func (t *Target) GatherWithState(ctx context.Context, state registry.GatherState
 		return nil, fmt.Errorf("read from %s: %w", u.String(), err)
 	}
 
-	return parserReader(body, state.HintMetricFilter)
+	return parserReader(body, state.HintMetricFilter, t.MaxSeries)
 }
 
 func (t *Target) readAll(ctx context.Context) ([]byte, error) {
@@ -204,7 +203,8 @@ func (t *Target) readAll(ctx context.Context) ([]byte, error) {
 	return body, nil
 }
 
-func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.MetricFamily, error) {
+// parserReader parses data, keeping at most maxSeries series and metric families, 0 for no limit.
+func parserReader(data []byte, filter func(lbls labels.Labels) bool, maxSeries int) ([]*dto.MetricFamily, error) {
 	var (
 		et  textparse.Entry
 		err error
@@ -277,8 +277,8 @@ func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.Met
 			entries++
 		}
 
-		if entries > maxEntries {
-			return nil, fmt.Errorf("%w: more than %d series and metric families", errTooManySeries, maxEntries)
+		if maxSeries > 0 && entries > maxSeries {
+			return nil, fmt.Errorf("%w: more than %d series and metric families", errTooManySeries, maxSeries)
 		}
 
 		if !entryExists {

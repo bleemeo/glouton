@@ -36,7 +36,14 @@ import (
 	"github.com/prometheus/prometheus/model/labels"
 )
 
-const labelValueTrue = "true"
+const (
+	labelValueTrue = "true"
+	// maxContainerSeries is the number of series and metric families kept from the response
+	// of a container's exporter. Any container can ask to be scraped, and its series are
+	// filtered by its own glouton.allow_metrics: without it, a container could make Glouton
+	// allocate gigabytes on each scrape.
+	maxContainerSeries = 10_000
+)
 
 // listExporters return list of exporters based on containers labels/annotations.
 func (d *DynamicScrapper) listExporters(containers []facts.Container) []*scrapper.Target {
@@ -81,6 +88,7 @@ func (d *DynamicScrapper) listExporters(containers []facts.Container) []*scrappe
 			URL:             tmp,
 			ExtraLabels:     labels,
 			ContainerLabels: cLabelsAnnotations,
+			MaxSeries:       maxContainerSeries,
 		}
 		result = append(result, target)
 	}

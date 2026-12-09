@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/bleemeo/glouton/prometheus/registry"
 	"github.com/bleemeo/glouton/types"
 
 	dto "github.com/prometheus/client_model/go"
@@ -340,7 +341,7 @@ func Test_parserReader(t *testing.T) { //nolint:maintidx
 
 			var got []*dto.MetricFamily
 
-			got, err = parserReader(data, nil)
+			got, err = parserReader(data, nil, 0)
 			if err != nil {
 				t.Fatalf("parserReader() error = %v", err)
 			}
@@ -538,7 +539,7 @@ func Benchmark_parserReader(b *testing.B) {
 					if useRef {
 						_, err = parserReaderReference(data, nil)
 					} else {
-						_, err = parserReader(data, nil)
+						_, err = parserReader(data, nil, 0)
 					}
 
 					if err != nil {
@@ -611,8 +612,10 @@ func TestReadAllBodySize(t *testing.T) {
 	}
 }
 
-func TestParserReaderMaxEntries(t *testing.T) {
+func TestGatherMaxSeries(t *testing.T) {
 	t.Parallel()
+
+	const maxSeries = 1000
 
 	series := func(count int) []byte {
 		var buf bytes.Buffer
@@ -642,25 +645,35 @@ func TestParserReaderMaxEntries(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		data    []byte
-		filter  func(lbls labels.Labels) bool
-		wantErr error
+		name      string
+		data      []byte
+		maxSeries int
+		filter    func(lbls labels.Labels) bool
+		wantErr   error
 	}{
 		// One family holds every series.
-		{name: "at limit", data: series(maxEntries - 1)},
-		{name: "over limit", data: series(maxEntries), wantErr: errTooManySeries},
-		{name: "families without series", data: families(maxEntries + 1), wantErr: errTooManySeries},
-		{name: "filtered out series do not count", data: series(2 * (maxEntries - 1)), filter: evenOnly},
+		{name: "at limit", data: series(maxSeries - 1), maxSeries: maxSeries},
+		{name: "over limit", data: series(maxSeries), maxSeries: maxSeries, wantErr: errTooManySeries},
+		{name: "no limit", data: series(10 * maxSeries)},
+		{name: "families without series", data: families(maxSeries + 1), maxSeries: maxSeries, wantErr: errTooManySeries},
+		{
+			name:      "filtered out series do not count",
+			data:      series(2 * (maxSeries - 1)),
+			maxSeries: maxSeries,
+			filter:    evenOnly,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := parserReader(tt.data, tt.filter)
+			target := NewMock(tt.data, nil)
+			target.MaxSeries = tt.maxSeries
+
+			_, err := target.GatherWithState(t.Context(), registry.GatherState{HintMetricFilter: tt.filter})
 			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("parserReader() error = %v, want %v", err, tt.wantErr)
+				t.Fatalf("GatherWithState() error = %v, want %v", err, tt.wantErr)
 			}
 		})
 	}
