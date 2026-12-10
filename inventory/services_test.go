@@ -160,6 +160,11 @@ func TestCollectDebServicesFailure(t *testing.T) {
 		if doc.Services != nil || len(doc.Packages) == 0 || len(doc.Collector.Errors) != 1 || doc.Collector.Errors[0].Source != sourceOwnerPackages {
 			t.Errorf("%s: services = %+v, %d packages, errors = %v", name, doc.Services, len(doc.Packages), doc.Collector.Errors)
 		}
+
+		// dpkg that cannot run on this host is not retried; the other failures may pass.
+		if wantRetry := name != "dpkg missing"; doc.RetryWanted != wantRetry {
+			t.Errorf("%s: RetryWanted = %v, want %v", name, doc.RetryWanted, wantRetry)
+		}
 	}
 }
 

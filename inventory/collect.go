@@ -223,7 +223,7 @@ func unavailable(err error) bool {
 	return errors.Is(err, gloutonexec.ErrExecutionSkipped) || errors.Is(err, exec.ErrNotFound)
 }
 
-// fail lists a source that could not be read.
+// fail lists a source that could not be read, and asks for a retry when the failure may pass.
 func (c *collector) fail(doc *Document, source string, err error) {
 	message := err.Error()
 	if errors.Is(err, gloutonexec.ErrExecutionSkipped) {
@@ -231,4 +231,30 @@ func (c *collector) fail(doc *Document, source string, err error) {
 	}
 
 	doc.Collector.Errors = append(doc.Collector.Errors, CollectorError{Source: source, Message: message})
+
+	if retryable(source, err) {
+		doc.RetryWanted = true
+	}
+}
+
+// errPermanent marks a failure that every collection meets again, such as more images than the
+// document holds: collecting sooner would not help.
+var errPermanent = errors.New("permanent")
+
+// rootJobSources are the sources read from the root job's output: a new output changes the
+// signature, which brings a collection, so a failure there is not retried.
+var rootJobSources = map[string]bool{ //nolint:gochecknoglobals
+	sourcePrivileged:            true,
+	"needrestart":               true,
+	"needs-restarting-services": true,
+	"pro-status":                true,
+	"livepatch":                 true,
+	"kpatch":                    true,
+}
+
+// retryable tells a failure that may pass by the next collection: a timeout, a locked package
+// database, a container runtime that did not answer. Not a command the host does not have, nor
+// Glouton in a container, nor a failure every collection meets again.
+func retryable(source string, err error) bool {
+	return !unavailable(err) && !errors.Is(err, errPermanent) && !rootJobSources[source]
 }

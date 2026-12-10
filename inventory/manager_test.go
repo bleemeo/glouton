@@ -22,10 +22,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bleemeo/glouton/utils/gloutonexec"
 )
 
 // clockedManager is a manager on a fake clock, whose collections are counted.
@@ -224,6 +228,7 @@ func TestManagerRetriesAFailedSource(t *testing.T) {
 		doc := Document{ContentHash: "sha256:" + cm.now.String()}
 		if failing {
 			doc.Collector.Errors = []CollectorError{{Source: sourceOwnerPackages, Message: "timeout"}}
+			doc.RetryWanted = true
 		}
 
 		return doc, nil
@@ -268,6 +273,106 @@ func TestManagerRetriesAFailedSource(t *testing.T) {
 
 	if cm.collections != 4 {
 		t.Errorf("%d collections, want 4", cm.collections)
+	}
+}
+
+func TestManagerChangeBeforeARetry(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	start := cm.now
+
+	// A source that fails on every collection: the retries space out to refreshInterval.
+	cm.collect = func(context.Context) (Document, error) {
+		cm.collections++
+
+		return Document{ContentHash: "sha256:" + cm.now.String(), RetryWanted: true}, nil
+	}
+
+	cm.at(t, start, testJitter)
+
+	retries := []time.Duration{minInterval, 2 * minInterval, 4 * minInterval, 8 * minInterval, 16 * minInterval}
+	last := testJitter
+
+	for _, delay := range retries {
+		last += delay + testJitter
+		if !cm.at(t, start, last) {
+			t.Fatalf("not retried after %s", delay)
+		}
+	}
+
+	// The next retry is refreshInterval away. A package transaction meanwhile is still
+	// collected after minInterval and the jitter, not then.
+	cm.Invalidate()
+
+	if cm.at(t, start, last+time.Minute) {
+		t.Error("collected at once after an invalidation")
+	}
+
+	// Polled every minute until then: the change does not draw a new jitter each time.
+	for offset := 2 * time.Minute; offset < minInterval+testJitter; offset += time.Minute {
+		if cm.at(t, start, last+offset) {
+			t.Fatalf("collected %s after the invalidation, before minInterval and the jitter", offset)
+		}
+	}
+
+	if !cm.at(t, start, last+minInterval+testJitter) {
+		t.Error("a change waited for the scheduled retry")
+	}
+}
+
+func TestManagerDoesNotRetryWhatCannotPass(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	start := cm.now
+
+	// Glouton in a container: the root job's output is never there.
+	cm.collect = func(context.Context) (Document, error) {
+		cm.collections++
+
+		return Document{
+			ContentHash: "sha256:" + cm.now.String(),
+			Collector:   Collector{Errors: []CollectorError{{Source: sourcePrivileged, Message: "not run"}}},
+		}, nil
+	}
+
+	cm.at(t, start, testJitter)
+
+	for offset := time.Hour; offset < refreshInterval; offset += time.Hour {
+		cm.at(t, start, offset)
+	}
+
+	if cm.collections != 1 {
+		t.Errorf("%d collections, want 1", cm.collections)
+	}
+}
+
+func TestRetryable(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		source string
+		err    error
+		want   bool
+	}{
+		{sourceOwnerPackages, gloutonexec.ErrTimeout, true},
+		{"apt-get", errors.New("exit status 100"), true},                                 //nolint:err113
+		{sourceContainerImages, errors.New("Cannot connect to the Docker daemon"), true}, //nolint:err113
+		// Glouton in a container, a command the host lacks.
+		{"apt-list", gloutonexec.ErrExecutionSkipped, false},
+		{"needs-restarting", exec.ErrNotFound, false},
+		// More images than the document holds: every collection meets it again.
+		{sourceContainerImages, fmt.Errorf("%w: more than 500 images", errPermanent), false},
+		// A new output of the root job changes the signature: it brings its own collection.
+		{sourcePrivileged, errors.New("output older than 3h"), false}, //nolint:err113
+		{"pro-status", errors.New("exit status 1"), false},            //nolint:err113
+	}
+
+	for _, tc := range cases {
+		if got := retryable(tc.source, tc.err); got != tc.want {
+			t.Errorf("retryable(%s, %v) = %v, want %v", tc.source, tc.err, got, tc.want)
+		}
 	}
 }
 

@@ -55,6 +55,9 @@ type Document struct {
 	// host's first one but never replace a document that told the updates, since the API
 	// would read them as applied.
 	PendingUnknown bool `json:"-"`
+	// RetryWanted tells a document one of whose sources failed in a way that may pass: the
+	// manager collects again sooner than the next change or refresh. Not sent.
+	RetryWanted bool `json:"-"`
 
 	SchemaVersion     string             `json:"schema_version"`
 	GeneratedAt       time.Time          `json:"generated_at"`

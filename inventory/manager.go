@@ -83,6 +83,9 @@ type Manager struct {
 	// retryDelay is the wait before the next attempt after a collection that failed, whole or
 	// in part; zero after one that did not.
 	retryDelay time.Duration
+	// dueForChange tells that dueAt already accounts for a change since the last collection:
+	// the change is seen again at each poll until then, and must not draw a new jitter.
+	dueForChange bool
 	// invalidated is set by Invalidate until the next collection.
 	invalidated bool
 }
@@ -211,10 +214,17 @@ func (m *Manager) due(now time.Time) bool {
 	changed := m.invalidated || (m.lastSignature != "" && signature != m.lastSignature)
 
 	switch {
+	case changed && !m.dueForChange:
+		// A change is collected after minInterval, sooner than a retry scheduled later: a
+		// source that keeps failing must not hold back a package installed meanwhile.
+		due := later(now, m.lastCollectAt.Add(minInterval)).Add(m.jitter())
+		if m.dueAt.IsZero() || due.Before(m.dueAt) {
+			m.dueAt = due
+		}
+
+		m.dueForChange = true
 	case !m.dueAt.IsZero():
-		// Already scheduled: a change meanwhile is collected then.
-	case changed:
-		m.dueAt = later(now, m.lastCollectAt.Add(minInterval)).Add(m.jitter())
+		// Already scheduled.
 	case now.Sub(m.lastCollectAt) >= refreshInterval:
 		m.dueAt = now.Add(m.jitter())
 	}
@@ -247,13 +257,14 @@ func (m *Manager) runCollection(ctx context.Context) {
 	m.lastCollectAt = m.now()
 	m.lastSignature = signature
 	m.dueAt = time.Time{}
+	m.dueForChange = false
 	m.lastError = err
 
 	// A failed source leaves out what it should have told, such as a new service whose owner
 	// the package database could not be asked for: retry it rather than wait for the next
-	// change or refresh, less often while it keeps failing (a package manager that cannot run
-	// at all on this host).
-	if err != nil || len(doc.Collector.Errors) > 0 {
+	// change or refresh, less often while it keeps failing. Only a failure that may pass: not
+	// Glouton in a container, a command the host lacks, nor what the root job's output tells.
+	if err != nil || doc.RetryWanted {
 		m.retryDelay = min(max(2*m.retryDelay, minInterval), refreshInterval)
 		m.dueAt = m.lastCollectAt.Add(m.retryDelay).Add(m.jitter())
 	} else {

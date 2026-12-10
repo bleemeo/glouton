@@ -96,7 +96,7 @@ func (c *collector) collectContainerImages(ctx context.Context, doc *Document) {
 		}
 
 		if len(entries) == maxContainerImages {
-			c.fail(doc, sourceContainerImages, fmt.Errorf("more than %d images, the others are not sent", maxContainerImages)) //nolint:err113
+			c.fail(doc, sourceContainerImages, fmt.Errorf("%w: more than %d images, the others are not sent", errPermanent, maxContainerImages))
 
 			break
 		}
