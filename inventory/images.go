@@ -18,6 +18,7 @@ package inventory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"slices"
@@ -69,40 +70,94 @@ func (c *collector) collectContainerImages(ctx context.Context, doc *Document) {
 		return
 	}
 
-	seen := make(map[[2]string]bool)
+	// One entry per image of a runtime, whatever the references its containers were started
+	// with (postgres:16 and postgres:16.4 may be one image): the smallest reference, so that
+	// the document does not change with the order the runtime lists its containers in.
+	entries := make(map[[2]string]ContainerImage)
+	details := make(map[[3]string]imageDetailsResult)
 
 	for _, container := range containers {
-		image, ok := containerImage(container)
-		if !ok || seen[[2]string{image.ImageID, image.Reference}] {
+		described := describeImage(ctx, container, details)
+
+		image, ok := containerImage(container, described.details.ImageID)
+		if !ok {
 			continue
 		}
 
-		seen[[2]string{image.ImageID, image.Reference}] = true
+		key := [2]string{image.Runtime, image.ImageID}
 
-		if detailer, ok := container.(facts.ImageDetailer); ok {
-			details, err := detailer.ImageDetails(ctx)
-			if err != nil {
-				// The image was removed since the container was created: the entry stays,
-				// with what the container tells.
-				logger.V(2).Printf("Software inventory: unable to describe the image %s: %v", image.Reference, err)
-			} else {
-				addImageDetails(&image, details)
+		if entry, ok := entries[key]; ok {
+			if image.Reference < entry.Reference {
+				entry.Reference = image.Reference
+				entries[key] = entry
 			}
+
+			continue
 		}
 
-		if len(doc.ContainerImages) == maxContainerImages {
+		if len(entries) == maxContainerImages {
 			c.fail(doc, sourceContainerImages, fmt.Errorf("more than %d images, the others are not sent", maxContainerImages)) //nolint:err113
 
 			break
 		}
 
+		if described.ok {
+			addImageDetails(&image, described.details)
+		}
+
+		entries[key] = image
+	}
+
+	for _, image := range entries {
 		doc.ContainerImages = append(doc.ContainerImages, image)
 	}
 }
 
+type imageDetailsResult struct {
+	details facts.ImageDetails
+	ok      bool
+}
+
+// describeImage asks the container's runtime to describe its image, once per image as the
+// container names it.
+func describeImage(ctx context.Context, container facts.Container, cache map[[3]string]imageDetailsResult) imageDetailsResult {
+	detailer, ok := container.(facts.ImageDetailer)
+	if !ok {
+		return imageDetailsResult{}
+	}
+
+	// The image the container was created from may differ from the one its name leads to now
+	// (containerd): the cache is per container then.
+	key := [3]string{container.RuntimeName(), container.ImageID(), container.ImageName()}
+	if container.RuntimeName() == containerTypes.ContainerDRuntime {
+		key[1] = container.ID()
+	}
+
+	if result, ok := cache[key]; ok {
+		return result
+	}
+
+	details, err := detailer.ImageDetails(ctx)
+
+	result := imageDetailsResult{details: details, ok: err == nil}
+
+	switch {
+	case err == nil, errors.Is(err, facts.ErrNoImageDetails):
+	default:
+		// The image was removed since the container was created: the entry stays, with what
+		// the container tells.
+		logger.V(2).Printf("Software inventory: unable to describe the image %s: %v", container.ImageName(), err)
+	}
+
+	cache[key] = result
+
+	return result
+}
+
 // containerImage is the entry of a container's image, without the runtime's details; false
-// for a container that tells no usable image.
-func containerImage(container facts.Container) (ContainerImage, bool) {
+// for a container that tells no usable image. createdImageID is the image the container was
+// created from when its runtime recorded it, which wins over the image its name leads to now.
+func containerImage(container facts.Container, createdImageID string) (ContainerImage, bool) {
 	var runtime string
 
 	switch container.RuntimeName() {
@@ -114,7 +169,12 @@ func containerImage(container facts.Container) (ContainerImage, bool) {
 		return ContainerImage{}, false
 	}
 
-	image := ContainerImage{ImageID: container.ImageID(), Reference: container.ImageName(), Runtime: runtime}
+	imageID := createdImageID
+	if imageID == "" {
+		imageID = container.ImageID()
+	}
+
+	image := ContainerImage{ImageID: imageID, Reference: container.ImageName(), Runtime: runtime}
 
 	if image.ImageID == "" || len(image.ImageID) > maxImageIDLength {
 		return ContainerImage{}, false
@@ -178,7 +238,7 @@ func imagesSignature(ctx context.Context, containers ContainersFunc) string {
 	keys := make([]string, 0, len(list))
 
 	for _, container := range list {
-		if image, ok := containerImage(container); ok {
+		if image, ok := containerImage(container, ""); ok {
 			keys = append(keys, image.ImageID+"\x00"+image.Reference)
 		}
 	}

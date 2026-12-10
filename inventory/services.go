@@ -161,35 +161,26 @@ func (e executable) paths() []string {
 // owner is the package owning the executable, nil when no package does; ok is false when that
 // cannot be told.
 //
-// When the path is a link owned by one package to a file owned by another, which of them is
-// the service's cannot be told: unknown.
+// The path the service runs comes first: when it is a link owned by one package to a file
+// owned by another, the link's owner is the package providing the command the service runs
+// (Debian's redis-server ships /usr/bin/redis-server as a link to redis-tools'
+// redis-check-rdb). A link owned by no package, as update-alternatives makes them, leads to
+// its target's owner.
 func (e executable) owner(owners map[string]*owner) (found *owner, ok bool) {
-	paths := e.paths()
-
-	for _, path := range paths {
-		candidate := owners[path]
-
-		switch {
-		case candidate == nil:
-		case found == nil:
-			found = candidate
-		case found.name != candidate.name:
+	for _, path := range e.paths() {
+		candidate, known := owners[path]
+		if !known {
 			return nil, false
+		}
+
+		if candidate != nil {
+			return candidate, true
 		}
 	}
 
-	if found != nil {
-		return found, true
-	}
-
+	// No package owns the path nor its target: told only when the file exists.
 	if !e.exists {
 		return nil, false
-	}
-
-	for _, path := range paths {
-		if _, ok := owners[path]; !ok {
-			return nil, false
-		}
 	}
 
 	return nil, true
@@ -406,9 +397,13 @@ func sameOwner(candidates []owner) *owner {
 	return &found
 }
 
-// parseDpkgSearch reads dpkg -S: "package[:arch][, package…]: path" per line. Diversion lines
-// ("diversion by dash from: /bin/sh", "local diversion to: /usr/sbin/x.distrib") are skipped.
-// A line naming a path whose package names cannot be read marks the path rejected.
+// parseDpkgSearch reads dpkg -S: "package[:arch][, package…]: path" per line. A line naming a
+// path whose package names cannot be read marks the path rejected.
+//
+// Diversion lines ("diversion by dash from: /bin/sh", "local diversion to:
+// /usr/sbin/x.distrib") mark both of their paths rejected: dpkg keeps answering the diverted
+// path with its package although the package's file now lives at the "to" path, and the file
+// at the diverted path may be anyone's, so neither owner can be told.
 func parseDpkgSearch(output string) (owners map[string][]owner, rejected map[string]bool) {
 	owners = make(map[string][]owner)
 	rejected = make(map[string]bool)
@@ -417,6 +412,10 @@ func parseDpkgSearch(output string) (owners map[string][]owner, rejected map[str
 		line = strings.TrimRight(line, "\n")
 
 		if strings.HasPrefix(line, "diversion by ") || strings.HasPrefix(line, "local diversion ") {
+			if _, path, ok := strings.Cut(line, ": "); ok && strings.HasPrefix(path, "/") {
+				rejected[path] = true
+			}
+
 			continue
 		}
 

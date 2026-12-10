@@ -80,6 +80,9 @@ type Manager struct {
 	lastSignature string
 	// dueAt is when the next collection runs; zero when none is due.
 	dueAt time.Time
+	// retryDelay is the wait before the next attempt after a collection that failed, whole or
+	// in part; zero after one that did not.
+	retryDelay time.Duration
 	// invalidated is set by Invalidate until the next collection.
 	invalidated bool
 }
@@ -245,6 +248,17 @@ func (m *Manager) runCollection(ctx context.Context) {
 	m.lastSignature = signature
 	m.dueAt = time.Time{}
 	m.lastError = err
+
+	// A failed source leaves out what it should have told, such as a new service whose owner
+	// the package database could not be asked for: retry it rather than wait for the next
+	// change or refresh, less often while it keeps failing (a package manager that cannot run
+	// at all on this host).
+	if err != nil || len(doc.Collector.Errors) > 0 {
+		m.retryDelay = min(max(2*m.retryDelay, minInterval), refreshInterval)
+		m.dueAt = m.lastCollectAt.Add(m.retryDelay).Add(m.jitter())
+	} else {
+		m.retryDelay = 0
+	}
 
 	if err != nil {
 		logger.V(1).Printf("Unable to collect the software inventory: %v", err)

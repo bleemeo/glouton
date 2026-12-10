@@ -114,8 +114,10 @@ func TestCollectDebServices(t *testing.T) {
 
 	validate(t, doc)
 
+	// bar's executable is diverted (dpkg-divert --local --rename): dpkg still answers it with
+	// bar although bar's file is now bar.distrib, so its owner is unknown and, without a
+	// previous entry, it is not sent.
 	want := []Service{
-		{Name: "bar", ExePath: "/usr/sbin/bar", Package: new("bar")},
 		{Name: "custom", Instance: "app", ExePath: "/opt/app/bin/app", Package: nil},
 		// The architecture comes from the installed packages when dpkg does not tell it.
 		{Name: "docker", ExePath: "/usr/bin/dockerd", Package: new("docker-ce"), PackageArch: new("amd64")},
@@ -377,7 +379,15 @@ func TestParseDpkgSearch(t *testing.T) {
 		t.Errorf("parseDpkgSearch (-want +got):\n%s", diff)
 	}
 
-	if diff := cmp.Diff(map[string]bool{"/not/a/package": true}, rejected); diff != "" {
+	// Both paths of each diversion: dpkg's answer for them cannot be trusted.
+	wantRejected := map[string]bool{
+		"/not/a/package":        true,
+		"/bin/sh":               true,
+		"/bin/sh.distrib":       true,
+		"/usr/sbin/foo":         true,
+		"/usr/sbin/foo.distrib": true,
+	}
+	if diff := cmp.Diff(wantRejected, rejected); diff != "" {
 		t.Errorf("rejected (-want +got):\n%s", diff)
 	}
 }
@@ -416,10 +426,12 @@ func TestExecutableOwner(t *testing.T) {
 		{"target owned", map[string]*owner{"/usr/bin/x": nil, "/usr/lib/b/x": {name: "b"}}, &owner{name: "b"}, true},
 		{"link owned", map[string]*owner{"/usr/bin/x": {name: "a"}, "/usr/lib/b/x": nil}, &owner{name: "a"}, true},
 		{"both by one package", map[string]*owner{"/usr/bin/x": {name: "b"}, "/usr/lib/b/x": {name: "b"}}, &owner{name: "b"}, true},
-		// A link owned by one package to a file of another: which one cannot be told.
-		{"two packages", map[string]*owner{"/usr/bin/x": {name: "a"}, "/usr/lib/b/x": {name: "b"}}, nil, false},
+		// A link owned by one package to a file of another: the link's owner provides the
+		// command the service runs (redis-server's link to redis-tools' redis-check-rdb).
+		{"two packages", map[string]*owner{"/usr/bin/x": {name: "a"}, "/usr/lib/b/x": {name: "b"}}, &owner{name: "a"}, true},
 		{"none", map[string]*owner{"/usr/bin/x": nil, "/usr/lib/b/x": nil}, nil, true},
 		{"target unknown", map[string]*owner{"/usr/bin/x": nil}, nil, false},
+		{"link unknown", map[string]*owner{"/usr/lib/b/x": {name: "b"}}, nil, false},
 	}
 
 	for _, tc := range cases {

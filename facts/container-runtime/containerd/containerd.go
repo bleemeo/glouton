@@ -1193,8 +1193,9 @@ func convertToContainerObject(ctx context.Context, ns string, cont client.Contai
 			Container: info,
 			Spec:      &spec,
 		},
-		state:   string(client.Unknown),
-		imageID: imgDigest,
+		state:          string(client.Unknown),
+		imageID:        imgDigest,
+		createdImageID: criImageRef(info.Extensions),
 	}
 
 	if spec.Process != nil {
@@ -1401,14 +1402,17 @@ func (cl realClient) Close() error {
 const expectedSpecType = "types.containerd.io/opencontainers/runtime-spec/1/Spec"
 
 type containerObject struct {
-	namespace      string
-	info           ContainerOCISpec
-	pid            int
-	state          string
-	args           []string
-	startTime      time.Time
-	exitTime       time.Time
-	imageID        string
+	namespace string
+	info      ContainerOCISpec
+	pid       int
+	state     string
+	args      []string
+	startTime time.Time
+	exitTime  time.Time
+	imageID   string
+	// createdImageID is the image the container was created from, as the CRI plugin
+	// recorded it; empty for a container not created through CRI.
+	createdImageID string
 	primaryAddress string
 	netNamespace   netNamespace
 }
@@ -1521,38 +1525,44 @@ func (c containerObject) ImageTags(_ context.Context) ([]string, error) {
 	return []string{nameSplit[1]}, nil
 }
 
-// ImageDetails gives the digest containerd pulled the image by, as a repo digest: containerd's
-// image ID is the digest of the manifest (or index) it pulled, the one the registry serves. An
-// image imported rather than pulled has one too, which no registry knows. The platform, build
-// date and labels would need a read of the image's configuration from the content store: not
-// given.
+// ImageDetails gives the image the container was created from, as the CRI plugin recorded it
+// (the digest of the image's configuration, as crictl and Docker name an image): imageID is
+// looked up by the image's name, so it names the image now behind that name, the one a re-pull
+// brought rather than the container's, and nothing once the image is removed. No repo digest
+// for the same reason, nor for the containers created without CRI. The platform, build date
+// and labels would need a read of the image's configuration from the content store: not given.
 func (c containerObject) ImageDetails(_ context.Context) (facts.ImageDetails, error) {
-	var details facts.ImageDetails
-
-	if digest := repoDigest(c.ImageName(), c.imageID); digest != "" {
-		details.RepoDigests = []string{digest}
-	}
-
-	return details, nil
+	return facts.ImageDetails{ImageID: c.createdImageID}, nil
 }
 
-// repoDigest returns "repository@digest" for an image name with or without a tag or digest.
-func repoDigest(name, digest string) string {
-	if !strings.HasPrefix(digest, "sha256:") {
+// criMetadataExtension is the container extension where the CRI plugin keeps its metadata.
+const criMetadataExtension = "io.cri-containerd.container.metadata"
+
+// criImageRef reads the image the CRI plugin created the container from, in its metadata
+// extension: JSON, {"Version": "v1", "Metadata": {"ImageRef": "sha256:…", …}} in containerd
+// 1.x and 2.x. Empty when the container has none or it cannot be read.
+func criImageRef(extensions map[string]typeurl.Any) string {
+	extension, ok := extensions[criMetadataExtension]
+	if !ok || extension == nil {
 		return ""
 	}
 
-	repository, _, _ := strings.Cut(name, "@")
-
-	if i := strings.LastIndex(repository, ":"); i > strings.LastIndex(repository, "/") {
-		repository = repository[:i]
+	var metadata struct {
+		Version  string
+		Metadata struct {
+			ImageRef string
+		}
 	}
 
-	if repository == "" {
+	if err := json.Unmarshal(extension.GetValue(), &metadata); err != nil || metadata.Version != "v1" {
 		return ""
 	}
 
-	return repository + "@" + digest
+	if ref := metadata.Metadata.ImageRef; strings.HasPrefix(ref, "sha256:") {
+		return ref
+	}
+
+	return ""
 }
 
 func (c containerObject) Labels() map[string]string {

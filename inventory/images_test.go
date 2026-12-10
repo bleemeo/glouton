@@ -169,3 +169,57 @@ func TestImagesSignature(t *testing.T) {
 		t.Error("no container has a signature")
 	}
 }
+
+func TestCollectContainerImagesOneEntryPerImage(t *testing.T) {
+	t.Parallel()
+
+	// postgres:16 and postgres:16.4 are the same image: one entry, whichever order the runtime
+	// lists the containers in, so that the content hash does not change with it.
+	details := facts.ImageDetails{RepoDigests: []string{"postgres@sha256:aa01"}}
+	short := detailedContainer{FakeRuntimeName: "docker", FakeImageID: "sha256:5e9a", FakeImageName: "postgres:16", details: details}
+	long := detailedContainer{FakeRuntimeName: "docker", FakeImageID: "sha256:5e9a", FakeImageName: "postgres:16.4", details: details}
+
+	collect := func(containers ...facts.Container) Document {
+		return collectWithContainers(t, func(context.Context) ([]facts.Container, error) { return containers, nil })
+	}
+
+	want := []ContainerImage{{ImageID: "sha256:5e9a", Reference: "postgres:16", RepoDigests: []string{"postgres@sha256:aa01"}, Runtime: "docker"}}
+
+	for _, doc := range []Document{collect(short, long), collect(long, short)} {
+		if diff := cmp.Diff(want, doc.ContainerImages); diff != "" {
+			t.Errorf("container images (-want +got):\n%s", diff)
+		}
+	}
+
+	if collect(short, long).ContentHash != collect(long, short).ContentHash {
+		t.Error("the order of the containers changes the content hash")
+	}
+}
+
+func TestCollectContainerImagesCreatedFrom(t *testing.T) {
+	t.Parallel()
+
+	containers := []facts.Container{
+		// nginx:1.27 was re-pulled since: its name leads to the new image, the container runs
+		// the one it was created from.
+		detailedContainer{
+			FakeID: "k8s.io/web", FakeRuntimeName: "containerd", FakeImageID: "sha256:0e3w", FakeImageName: "docker.io/library/nginx:1.27",
+			details: facts.ImageDetails{ImageID: "sha256:01d0"},
+		},
+		// Its image was removed: still sent, with the image it was created from.
+		detailedContainer{
+			FakeID: "k8s.io/cache", FakeRuntimeName: "containerd", FakeImageName: "docker.io/library/redis:7",
+			details: facts.ImageDetails{ImageID: "sha256:9f00"},
+		},
+	}
+
+	doc := collectWithContainers(t, func(context.Context) ([]facts.Container, error) { return containers, nil })
+
+	want := []ContainerImage{
+		{ImageID: "sha256:01d0", Reference: "docker.io/library/nginx:1.27", Runtime: "containerd"},
+		{ImageID: "sha256:9f00", Reference: "docker.io/library/redis:7", Runtime: "containerd"},
+	}
+	if diff := cmp.Diff(want, doc.ContainerImages); diff != "" {
+		t.Errorf("container images (-want +got):\n%s", diff)
+	}
+}

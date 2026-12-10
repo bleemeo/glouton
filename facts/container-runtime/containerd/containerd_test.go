@@ -47,6 +47,7 @@ import (
 	"github.com/containerd/containerd/v2/core/events"
 	"github.com/containerd/containerd/v2/pkg/namespaces"
 	"github.com/containerd/containerd/v2/pkg/oci"
+	"github.com/containerd/typeurl/v2"
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -1428,27 +1429,41 @@ func TestContainerdDiagnosticArchiveNetNamespace(t *testing.T) {
 	}
 }
 
-func TestRepoDigest(t *testing.T) {
+// rawAny is a container extension as containerd returns it.
+type rawAny struct {
+	typeURL string
+	value   []byte
+}
+
+func (a rawAny) GetTypeUrl() string { return a.typeURL } //nolint:staticcheck // The name typeurl.Any requires.
+func (a rawAny) GetValue() []byte   { return a.value }
+
+func TestCRIImageRef(t *testing.T) {
 	t.Parallel()
 
-	const digest = "sha256:0123abcd"
-
-	cases := map[string]string{
-		"docker.io/library/nginx:1.27":       "docker.io/library/nginx@" + digest,
-		"registry.k8s.io/pause":              "registry.k8s.io/pause@" + digest,
-		"localhost:5000/team/app:v2":         "localhost:5000/team/app@" + digest,
-		"localhost:5000/team/app":            "localhost:5000/team/app@" + digest,
-		"ghcr.io/org/app:v1@sha256:0123abcd": "ghcr.io/org/app@" + digest,
-		"":                                   "",
-	}
-
-	for name, want := range cases {
-		if got := repoDigest(name, digest); got != want {
-			t.Errorf("repoDigest(%q) = %q, want %q", name, got, want)
+	metadata := func(value string) map[string]typeurl.Any {
+		return map[string]typeurl.Any{
+			criMetadataExtension: rawAny{typeURL: "github.com/containerd/containerd/pkg/cri/store/container/Metadata", value: []byte(value)},
 		}
 	}
 
-	if got := repoDigest("nginx:1.27", ""); got != "" {
-		t.Errorf("repoDigest without digest = %q", got)
+	cases := map[string]struct {
+		extensions map[string]typeurl.Any
+		want       string
+	}{
+		"created through CRI": {
+			metadata(`{"Version":"v1","Metadata":{"ID":"abc","Name":"nginx","ImageRef":"sha256:0123abcd"}}`),
+			"sha256:0123abcd",
+		},
+		"not through CRI":     {nil, ""},
+		"unknown version":     {metadata(`{"Version":"v2","Metadata":{"ImageRef":"sha256:0123abcd"}}`), ""},
+		"not a digest":        {metadata(`{"Version":"v1","Metadata":{"ImageRef":"nginx:1.27"}}`), ""},
+		"unreadable metadata": {metadata(`not json`), ""},
+	}
+
+	for name, tc := range cases {
+		if got := criImageRef(tc.extensions); got != tc.want {
+			t.Errorf("%s: criImageRef() = %q, want %q", name, got, tc.want)
+		}
 	}
 }

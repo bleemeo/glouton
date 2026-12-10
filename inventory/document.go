@@ -222,7 +222,12 @@ func (d *Document) Normalize() {
 	})
 
 	slices.SortFunc(d.ContainerImages, func(a, b ContainerImage) int {
-		return cmp.Or(strings.Compare(firstOrEmpty(a.RepoDigests), firstOrEmpty(b.RepoDigests)), strings.Compare(a.ImageID, b.ImageID))
+		return cmp.Or(
+			strings.Compare(firstOrEmpty(a.RepoDigests), firstOrEmpty(b.RepoDigests)),
+			strings.Compare(a.ImageID, b.ImageID),
+			strings.Compare(a.Runtime, b.Runtime),
+			strings.Compare(a.Reference, b.Reference),
+		)
 	})
 
 	slices.SortFunc(d.Collector.Errors, func(a, b CollectorError) int {

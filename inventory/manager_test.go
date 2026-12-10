@@ -209,6 +209,68 @@ func TestManagerKeepsTheLastDocumentOnFailure(t *testing.T) {
 	}
 }
 
+func TestManagerRetriesAFailedSource(t *testing.T) {
+	t.Parallel()
+
+	cm := newClockedManager(t, debHost(t))
+	start := cm.now
+
+	// The owner packages time out: the document is sent without the new service, and the
+	// collection is retried without waiting for a change, less often while it keeps failing.
+	failing := true
+	cm.collect = func(context.Context) (Document, error) {
+		cm.collections++
+
+		doc := Document{ContentHash: "sha256:" + cm.now.String()}
+		if failing {
+			doc.Collector.Errors = []CollectorError{{Source: sourceOwnerPackages, Message: "timeout"}}
+		}
+
+		return doc, nil
+	}
+
+	first := testJitter
+	if !cm.at(t, start, first) {
+		t.Fatal("not collected after the startup delay")
+	}
+
+	// First retry: minInterval, then the jitter.
+	if cm.at(t, start, first+minInterval) {
+		t.Error("retried before the jitter")
+	}
+
+	second := first + minInterval + testJitter
+	if !cm.at(t, start, second) {
+		t.Fatal("not retried after a failed source")
+	}
+
+	// Second retry: twice as long.
+	if cm.at(t, start, second+minInterval+testJitter) {
+		t.Error("retried as soon after a second failure")
+	}
+
+	third := second + 2*minInterval + testJitter
+	if !cm.at(t, start, third) {
+		t.Fatal("not retried after a second failure")
+	}
+
+	// It succeeds: back to collecting on changes only.
+	failing = false
+
+	fourth := third + 4*minInterval + testJitter
+	if !cm.at(t, start, fourth) {
+		t.Fatal("not retried after a third failure")
+	}
+
+	if cm.at(t, start, fourth+8*minInterval+testJitter) {
+		t.Error("retried after a collection that did not fail")
+	}
+
+	if cm.collections != 4 {
+		t.Errorf("%d collections, want 4", cm.collections)
+	}
+}
+
 func TestManagerKeepsTheDocumentThatToldThePendingUpdates(t *testing.T) {
 	t.Parallel()
 
