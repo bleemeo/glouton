@@ -439,7 +439,7 @@ func (c *Connector) Run(ctx context.Context) error {
 				defer wg.Done()
 				defer cancel()
 
-				mqttErr = c.mqttRestarter(ctx)
+				mqttErr = c.mqttRestarter(subCtx)
 			}()
 
 			break
