@@ -39,8 +39,11 @@ import (
 type fakeRunner struct {
 	outputs   map[string]string
 	exitCodes map[string]int
-	errs      map[string]error
-	err       error
+	// stderrs is what a command exiting with exitCodes wrote on stderr: the runner ends its
+	// error with it.
+	stderrs map[string]string
+	errs    map[string]error
+	err     error
 }
 
 type fakeExitError int
@@ -75,6 +78,10 @@ func (r fakeRunner) Run(_ context.Context, option gloutonexec.Option, name strin
 	}
 
 	if code, ok := r.exitCodes[command]; ok {
+		if stderr := r.stderrs[command]; stderr != "" {
+			return output, fmt.Errorf("%w: %s", fakeExitError(code), stderr)
+		}
+
 		return output, fakeExitError(code)
 	}
 

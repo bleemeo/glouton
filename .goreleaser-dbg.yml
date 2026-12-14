@@ -89,6 +89,10 @@ nfpms:
         dst: /lib/systemd/system/glouton-auto-upgrade.service
       - src: packaging/common/glouton-auto-upgrade.timer
         dst: /lib/systemd/system/glouton-auto-upgrade.timer
+      - src: packaging/common/glouton-inventory-privileged.service
+        dst: /lib/systemd/system/glouton-inventory-privileged.service
+      - src: packaging/common/glouton-inventory-privileged.timer
+        dst: /lib/systemd/system/glouton-inventory-privileged.timer
       - src: packaging/common/glouton-hook-package-modified
         dst: /usr/lib/glouton/glouton-hook-package-modified
       - src: packaging/common/glouton-auto-upgrade
@@ -103,6 +107,8 @@ nfpms:
         dst: /usr/lib/glouton/glouton-sudoers-setup
       - src: bin/glouton-netstat
         dst: /usr/sbin/glouton-netstat
+      - src: bin/glouton-inventory-privileged
+        dst: /usr/lib/glouton/glouton-inventory-privileged
       - src: bin/glouton-gather-facts
         dst: /usr/sbin/glouton-gather-facts
       - type: dir

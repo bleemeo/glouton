@@ -1,0 +1,8 @@
+/etc/pki/tls/certs/Makefile	openssl	x86_64
+/usr/bin/openssl	openssl	x86_64
+/usr/share/man/man1/openssl.1ssl.gz	openssl	x86_64
+file /opt/custom/bin/agent is not owned by any package
+/usr/lib64/libfoo.so.1	libfoo	x86_64
+/usr/libexec/libfoo/helper	libfoo	x86_64
+/usr/lib/libfoo.so.1	libfoo	i686
+/usr/libexec/libfoo/helper	libfoo	i686

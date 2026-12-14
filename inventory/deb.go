@@ -620,6 +620,14 @@ func (c *collector) run(ctx context.Context, name string, args ...string) ([]byt
 	return c.options.Runner.Run(ctx, gloutonexec.Option{SkipInContainer: true, Environ: cLocaleEnviron(), GraceDelay: time.Second}, name, args...)
 }
 
+// runFullStderr is run, the error ending with all the command wrote on stderr.
+func (c *collector) runFullStderr(ctx context.Context, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+
+	return c.options.Runner.Run(ctx, gloutonexec.Option{SkipInContainer: true, Environ: cLocaleEnviron(), GraceDelay: time.Second, FullStderr: true}, name, args...)
+}
+
 func cLocaleEnviron() []string {
 	environ := make([]string, 0, len(os.Environ())+1)
 

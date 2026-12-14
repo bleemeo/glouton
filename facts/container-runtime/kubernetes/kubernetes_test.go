@@ -1255,6 +1255,43 @@ func TestEnumerateContainersPODResolution(t *testing.T) {
 	}
 }
 
+// detailedContainer is a container whose runtime describes its image.
+type detailedContainer struct {
+	facts.FakeContainer
+
+	details facts.ImageDetails
+}
+
+func (c detailedContainer) ImageDetails(context.Context) (facts.ImageDetails, error) {
+	return c.details, nil
+}
+
+// The inventory asserts facts.ImageDetailer on the containers the runtime lists: a pod's
+// container must still describe its image through the runtime behind it.
+func TestWrappedContainerImageDetails(t *testing.T) {
+	t.Parallel()
+
+	want := facts.ImageDetails{ImageID: "sha256:abc", RepoDigests: []string{"nginx@sha256:def"}}
+
+	var wrapped facts.Container = wrappedContainer{Container: detailedContainer{details: want}}
+
+	detailer, ok := wrapped.(facts.ImageDetailer)
+	if !ok {
+		t.Fatal("a wrapped container is not an ImageDetailer")
+	}
+
+	got, err := detailer.ImageDetails(t.Context())
+	if diff := cmp.Diff(want, got); err != nil || diff != "" {
+		t.Errorf("ImageDetails() err = %v, (-want +got):\n%s", err, diff)
+	}
+
+	// A runtime that cannot describe its images: told apart from a failure.
+	plain := wrappedContainer{Container: facts.FakeContainer{}}
+	if _, err := plain.ImageDetails(t.Context()); !errors.Is(err, facts.ErrNoImageDetails) {
+		t.Errorf("ImageDetails() of a plain container: err = %v, want ErrNoImageDetails", err)
+	}
+}
+
 // Test the container log path on Docker and ContainerD runtimes.
 func TestContainerLogPath(t *testing.T) {
 	containerWithContainerD := wrappedContainer{

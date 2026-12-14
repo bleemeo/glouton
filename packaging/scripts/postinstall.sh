@@ -145,6 +145,8 @@ fi
 glouton-gather-facts 2> /dev/null
 # Retrive netstat that also needs root privilege
 glouton-netstat 2> /dev/null
+# The part of the software inventory that needs root is not run here: rpm runs this script
+# inside its transaction. glouton-inventory-privileged.timer runs it once Glouton (re)starts.
 
 
 # configure is the ordinary install and upgrade. The abort-* ones run when dpkg unwinds a

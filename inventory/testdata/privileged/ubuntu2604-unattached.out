@@ -1,0 +1,12 @@
+glouton-inventory-privileged 1
+generated_at 2026-12-08T09:41:20Z
+==== source needrestart exit 0
+NEEDRESTART-VER: 3.11
+NEEDRESTART-KCUR: 7.0.14-linuxkit
+NEEDRESTART-KSTA: 0
+NEEDRESTART-UCSTA: 0
+==== source pro-status exit 0
+{"_doc": "Content provided in json response is currently considered Experimental and may change", "_schema_version": "0.1", "account": {"created_at": "", "external_account_ids": [], "id": "", "name": ""}, "attached": false, "config": {"contract_url": "https://contracts.canonical.com", "data_dir": "/var/lib/ubuntu-advantage", "log_file": "/var/log/ubuntu-advantage.log", "log_level": "debug", "security_url": "https://ubuntu.com/security", "ua_config": {"apt_http_proxy": null, "apt_https_proxy": null, "apt_news": true, "apt_news_url": "https://motd.ubuntu.com/aptnews.json", "global_apt_http_proxy": null, "global_apt_https_proxy": null, "http_proxy": null, "https_proxy": null, "lxd_guest_attach": "off", "metering_timer": 14400, "poll_for_pro_license": null, "polling_error_retry_delay": null, "ua_apt_http_proxy": null, "ua_apt_https_proxy": null, "update_messaging_timer": 21600, "vulnerability_data_url_prefix": "https://security-metadata.canonical.com/oval/"}}, "config_path": "/etc/ubuntu-advantage/uaclient.conf", "contract": {"created_at": "", "id": "", "name": "", "products": [], "tech_support_level": "n/a"}, "effective": null, "environment_vars": [], "errors": [], "execution_details": "No Ubuntu Pro operations are running", "execution_status": "inactive", "expires": null, "features": {}, "machine_id": null, "notices": [], "result": "success", "services": [{"available": "yes", "description": "Scalable Android in the cloud", "description_override": null, "name": "anbox-cloud"}, {"available": "yes", "description": "Expanded Security Maintenance for Applications", "description_override": null, "name": "esm-apps"}, {"available": "yes", "description": "Expanded Security Maintenance for Infrastructure", "description_override": null, "name": "esm-infra"}, {"available": "yes", "description": "Management and administration tool for Ubuntu", "description_override": null, "name": "landscape"}, {"available": "yes", "description": "Canonical Livepatch service", "description_override": null, "name": "livepatch"}], "simulated": false, "version": "38ubuntu0~26.04", "warnings": []}
+==== source livepatch exit 127
+==== source kpatch exit 127
+==== end

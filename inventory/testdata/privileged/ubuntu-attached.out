@@ -1,0 +1,16 @@
+glouton-inventory-privileged 1
+generated_at 2026-12-08T09:00:00Z
+==== source needrestart exit 0
+NEEDRESTART-VER: 3.11
+NEEDRESTART-KCUR: 7.0.0-42-generic
+NEEDRESTART-KEXP: 7.0.0-43-generic
+NEEDRESTART-KSTA: 3
+NEEDRESTART-UCSTA: 0
+NEEDRESTART-SVC: ssh.service
+NEEDRESTART-SVC: systemd-journald.service
+==== source pro-status exit 0
+{"_schema_version": "0.1", "attached": true, "errors": [], "result": "success", "services": [{"available": "yes", "blocked_by": [], "description": "Expanded Security Maintenance for Applications", "description_override": null, "entitled": "yes", "name": "esm-apps", "status": "enabled", "status_details": "Ubuntu Pro: ESM Apps is active", "warning": null}, {"available": "yes", "blocked_by": [], "description": "Expanded Security Maintenance for Infrastructure", "description_override": null, "entitled": "yes", "name": "esm-infra", "status": "enabled", "status_details": "Ubuntu Pro: ESM Infra is active", "warning": null}, {"available": "yes", "blocked_by": [], "description": "Canonical Livepatch service", "description_override": null, "entitled": "yes", "name": "livepatch", "status": "enabled", "status_details": "", "warning": null}, {"available": "no", "blocked_by": [], "description": "Security Updates for the Robot Operating System", "description_override": null, "entitled": "yes", "name": "ros", "status": "n/a", "status_details": "", "warning": null}], "warnings": []}
+==== source livepatch exit 0
+{"client-version": "10.10.0", "architecture": "x86_64", "status": [{"kernel": "7.0.0-42.42-generic", "running": true, "livepatch": {"checkState": "checked", "patchState": "applied", "version": "42.1"}, "supported": "supported"}]}
+==== source kpatch exit 127
+==== end

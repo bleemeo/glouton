@@ -1,0 +1,10 @@
+glouton-inventory-privileged 1
+generated_at 2026-12-08T09:41:34Z
+==== source needs-restarting-services exit 0
+==== source pro-status exit 127
+==== source livepatch exit 127
+==== source kpatch exit 0
+Loaded patch modules:
+
+Installed patch modules:
+==== end

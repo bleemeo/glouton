@@ -1660,6 +1660,16 @@ type wrappedContainer struct {
 	pod corev1.Pod
 }
 
+// ImageDetails describes the image through the wrapped container's runtime: embedding the
+// facts.Container interface does not promote the methods of the container behind it.
+func (c wrappedContainer) ImageDetails(ctx context.Context) (facts.ImageDetails, error) {
+	if detailer, ok := c.Container.(facts.ImageDetailer); ok {
+		return detailer.ImageDetails(ctx)
+	}
+
+	return facts.ImageDetails{}, facts.ErrNoImageDetails
+}
+
 func (c wrappedContainer) Annotations() map[string]string {
 	return c.pod.Annotations
 }
