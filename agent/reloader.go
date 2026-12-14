@@ -49,6 +49,8 @@ const (
 var (
 	errWatcherDisabled = errors.New("reload disabled")
 	errStartupFailed   = errors.New("unable to start Glouton")
+	// errMandatoryTaskCrashed is returned when the agent stopped because a mandatory task crashed.
+	errMandatoryTaskCrashed = errors.New("mandatory task crashed")
 )
 
 // ReloadState is used to keep some components alive during reloads.
@@ -217,6 +219,8 @@ type agentReloader struct {
 
 	l              sync.Mutex
 	agentIsRunning bool
+	// agentErr is the error returned by the last agent run.
+	agentErr error
 }
 
 // StartReloadManager starts the agent with a config file watcher, the agent is
@@ -286,7 +290,10 @@ func (a *agentReloader) run() error {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
-	var wg sync.WaitGroup
+	var (
+		wg      sync.WaitGroup
+		stopErr error
+	)
 
 out:
 	for {
@@ -348,9 +355,12 @@ out:
 		case <-ticker.C:
 			a.l.Lock()
 			isRunning := a.agentIsRunning
+			agentErr := a.agentErr
 			a.l.Unlock()
 
 			if !isRunning {
+				stopErr = agentErr
+
 				break out
 			}
 		case sig := <-stopChan:
@@ -370,14 +380,15 @@ out:
 	close(stopChan)
 	a.reloadState.Close()
 
-	return nil
+	return stopErr
 }
 
 func (a *agentReloader) runAgent(ctx context.Context, loadedConfig LoadedConfig, signalChan chan os.Signal, firstRun bool) {
-	Run(ctx, a.reloadState, loadedConfig, signalChan, firstRun)
+	err := Run(ctx, a.reloadState, loadedConfig, signalChan, firstRun)
 
 	a.l.Lock()
 	a.agentIsRunning = false
+	a.agentErr = err
 	a.l.Unlock()
 }
 
