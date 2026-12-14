@@ -80,7 +80,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics"),
+					URL:       mustParse("http://sample:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 					},
@@ -107,7 +108,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics"),
+					URL:       mustParse("http://sample:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 					},
@@ -161,7 +163,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample1:9102/metrics"),
+					URL:       mustParse("http://sample1:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 					},
@@ -172,7 +175,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 					},
 				},
 				{
-					URL: mustParse("http://sample2:8080/metrics"),
+					URL:       mustParse("http://sample2:8080/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 						labelPromPort:   "8080",
@@ -201,7 +205,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:8080/metrics.txt"),
+					URL:       mustParse("http://sample:8080/metrics.txt"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 						labelPromPort:   "8080",
@@ -229,7 +234,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics.txt"),
+					URL:       mustParse("http://sample:9102/metrics.txt"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 						labelPromPath:   "metrics.txt",
@@ -255,7 +261,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics"),
+					URL:       mustParse("http://sample:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape: labelValueTrue,
 					},
@@ -283,7 +290,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics"),
+					URL:       mustParse("http://sample:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape:         labelValueTrue,
 						labelGloutonAllow:       "cpu_used,mem_used",
@@ -314,7 +322,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics"),
+					URL:       mustParse("http://sample:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape:         labelValueTrue,
 						labelGloutonAllow:       "",
@@ -346,7 +355,8 @@ func TestListExporters(t *testing.T) { //nolint:maintidx
 			},
 			want: []*scrapper.Target{
 				{
-					URL: mustParse("http://sample:9102/metrics"),
+					URL:       mustParse("http://sample:9102/metrics"),
+					MaxSeries: maxContainerSeries,
 					ContainerLabels: map[string]string{
 						labelPromScrape:         labelValueTrue,
 						labelGloutonAllow:       "something,else",

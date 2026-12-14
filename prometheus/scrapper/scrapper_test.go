@@ -18,8 +18,12 @@ package scrapper
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,6 +31,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/bleemeo/glouton/prometheus/registry"
 	"github.com/bleemeo/glouton/types"
 
 	dto "github.com/prometheus/client_model/go"
@@ -336,7 +341,7 @@ func Test_parserReader(t *testing.T) { //nolint:maintidx
 
 			var got []*dto.MetricFamily
 
-			got, err = parserReader(data, nil)
+			got, err = parserReader(data, nil, 0)
 			if err != nil {
 				t.Fatalf("parserReader() error = %v", err)
 			}
@@ -534,7 +539,7 @@ func Benchmark_parserReader(b *testing.B) {
 					if useRef {
 						_, err = parserReaderReference(data, nil)
 					} else {
-						_, err = parserReader(data, nil)
+						_, err = parserReader(data, nil, 0)
 					}
 
 					if err != nil {
@@ -543,5 +548,133 @@ func Benchmark_parserReader(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestReadAllBodySize(t *testing.T) {
+	t.Parallel()
+
+	chunk := bytes.Repeat([]byte("# padding\n"), 1024)
+
+	tests := []struct {
+		name    string
+		size    int // -1 sends without end.
+		wantErr error
+	}{
+		{name: "at limit", size: maxBodySize},
+		{name: "over limit", size: maxBodySize + 1, wantErr: errBodyTooLarge},
+		{name: "endless", size: -1, wantErr: errBodyTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for sent := 0; tt.size < 0 || sent < tt.size; {
+					n := len(chunk)
+					if tt.size >= 0 {
+						n = min(n, tt.size-sent)
+					}
+
+					if _, err := w.Write(chunk[:n]); err != nil || r.Context().Err() != nil {
+						return
+					}
+
+					sent += n
+				}
+			}))
+			defer srv.Close()
+
+			u, err := url.Parse(srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), defaultGatherTimeout)
+			defer cancel()
+
+			body, err := New(u, nil).readAll(ctx)
+
+			var readErr error
+			if targetErr, ok := errors.AsType[TargetError](err); ok {
+				readErr = targetErr.ReadErr
+			}
+
+			if !errors.Is(readErr, tt.wantErr) {
+				t.Fatalf("readAll() error = %v, want %v", err, tt.wantErr)
+			}
+
+			if tt.wantErr == nil && len(body) != tt.size {
+				t.Errorf("readAll() read %d bytes, want %d", len(body), tt.size)
+			}
+		})
+	}
+}
+
+func TestGatherMaxSeries(t *testing.T) {
+	t.Parallel()
+
+	const maxSeries = 1000
+
+	series := func(count int) []byte {
+		var buf bytes.Buffer
+
+		for i := range count {
+			fmt.Fprintf(&buf, "a{b=\"%d\"} 1\n", i)
+		}
+
+		return buf.Bytes()
+	}
+
+	families := func(count int) []byte {
+		var buf bytes.Buffer
+
+		for i := range count {
+			fmt.Fprintf(&buf, "# TYPE a%d gauge\n", i)
+		}
+
+		return buf.Bytes()
+	}
+
+	// Keeps the series whose label b is even.
+	evenOnly := func(lbls labels.Labels) bool {
+		b, err := strconv.Atoi(lbls.Get("b"))
+
+		return err == nil && b%2 == 0
+	}
+
+	tests := []struct {
+		name      string
+		data      []byte
+		maxSeries int
+		filter    func(lbls labels.Labels) bool
+		wantErr   error
+	}{
+		// One family holds every series.
+		{name: "at limit", data: series(maxSeries - 1), maxSeries: maxSeries},
+		{name: "over limit", data: series(maxSeries), maxSeries: maxSeries, wantErr: errTooManySeries},
+		{name: "no limit", data: series(10 * maxSeries)},
+		{name: "families without series", data: families(maxSeries + 1), maxSeries: maxSeries, wantErr: errTooManySeries},
+		{
+			name:      "filtered out series do not count",
+			data:      series(2 * (maxSeries - 1)),
+			maxSeries: maxSeries,
+			filter:    evenOnly,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := NewMock(tt.data, nil)
+			target.MaxSeries = tt.maxSeries
+
+			_, err := target.GatherWithState(t.Context(), registry.GatherState{HintMetricFilter: tt.filter})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("GatherWithState() error = %v, want %v", err, tt.wantErr)
+			}
+		})
 	}
 }
