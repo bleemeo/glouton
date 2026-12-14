@@ -16,7 +16,10 @@
 
 package facts
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 //nolint: gosmopolitan,gofmt,gofumpt,goimports
 func TestDecodeFile(t *testing.T) { //nolint:maintidx
@@ -703,6 +706,29 @@ FEDORA-2019-6a7f921663 enhancement    whois-nls-5.5.1-1.fc30.noarch`,
 		if gotUpdate != c.pendingUpdate || gotSecurity != c.pendingSecurity {
 			t.Errorf("decodeAPTGet([case %d]) == %d, %d want %d, %d", i, gotUpdate, gotSecurity, c.pendingUpdate, c.pendingSecurity)
 		}
+	}
+}
+
+func TestCommandEnviron(t *testing.T) {
+	environ := []string{
+		"PATH=/usr/bin:/bin",
+		"LANG=fr_FR.UTF-8",
+		"LANGUAGE=fr:en",
+		"LC_ALL=fr_FR.UTF-8",
+		"LC_MESSAGES=de_DE.UTF-8",
+		"HOME=/var/lib/glouton",
+		"LANGUAGES_SUPPORTED=fr",
+	}
+	want := []string{
+		"PATH=/usr/bin:/bin",
+		"HOME=/var/lib/glouton",
+		"LANGUAGES_SUPPORTED=fr",
+		"LC_ALL=C",
+	}
+
+	got := CommandEnviron(environ)
+	if !slices.Equal(got, want) {
+		t.Errorf("CommandEnviron() = %v, want %v", got, want)
 	}
 }
 
