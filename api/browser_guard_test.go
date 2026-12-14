@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/bleemeo/glouton/config"
 )
@@ -44,9 +45,26 @@ func TestDenyBrowserRequest(t *testing.T) {
 		wantDenied bool
 	}{
 		{
-			name:     "scraper without Sec-Fetch", // e.g. curl, Prometheus scraper, ...
-			host:     "glouton.default.svc.cluster.local:8015",
-			secFetch: "",
+			name: "scraper using an IP address", // e.g. curl, Prometheus scraper, ...
+			host: "10.0.0.5:8015",
+		},
+		{
+			name: "local scraper",
+			host: "localhost:8015",
+		},
+		{
+			name: "scraper using a configured name",
+			host: "glouton.example.com:8015",
+		},
+		{
+			name:       "scraper using a name not configured",
+			host:       "glouton.default.svc.cluster.local:8015",
+			wantDenied: true,
+		},
+		{
+			name:       "DNS rebinding from a plain HTTP page",
+			host:       "evil.example:8015",
+			wantDenied: true,
 		},
 		{
 			name:     "URL typed in the address bar",
@@ -230,6 +248,42 @@ func TestRouterSameOrigin(t *testing.T) {
 	}
 }
 
+// TestRouterHosts checks the Host of the requests without Sec-Fetch-Site, with
+// the default configuration.
+func TestRouterHosts(t *testing.T) {
+	t.Parallel()
+
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintln(w, "# a metric")
+	})
+
+	api := &API{Config: config.DefaultConfig(), PrometheusExporter: metrics}
+	api.init()
+
+	cases := []struct {
+		host       string
+		wantStatus int
+	}{
+		{host: "localhost:8015", wantStatus: http.StatusOK},
+		{host: "127.0.0.1:8015", wantStatus: http.StatusOK},
+		{host: "192.168.0.1:8015", wantStatus: http.StatusOK},
+		{host: "host.docker.internal:8015", wantStatus: http.StatusForbidden},
+		{host: "evil.example:8015", wantStatus: http.StatusForbidden},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil)
+		req.Host = tc.host
+
+		rec := httptest.NewRecorder()
+		api.router.ServeHTTP(rec, req)
+
+		if rec.Code != tc.wantStatus {
+			t.Errorf("Host %s: status = %d, want %d", tc.host, rec.Code, tc.wantStatus)
+		}
+	}
+}
+
 func TestIsLoopbackListener(t *testing.T) {
 	t.Parallel()
 
@@ -275,5 +329,61 @@ func TestIsLoopbackListenerReal(t *testing.T) {
 
 	if !isLoopbackListener(listener.Addr()) {
 		t.Errorf("isLoopbackListener(%s) = false, want true", listener.Addr())
+	}
+}
+
+func TestRefusalLog(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	rl := newRefusalLog(func() time.Time { return now })
+
+	steps := []struct {
+		advance time.Duration
+		reason  string
+		want    bool
+	}{
+		{reason: "a", want: true},
+		{reason: "a", want: false},
+		{reason: "b", want: true},
+		{advance: 59 * time.Minute, reason: "a", want: false},
+		{advance: time.Minute, reason: "a", want: true},
+		{reason: "b", want: true},
+		{reason: "b", want: false},
+	}
+
+	for i, step := range steps {
+		now = now.Add(step.advance)
+
+		if got := rl.shouldLog(step.reason); got != step.want {
+			t.Errorf("step %d (%s): shouldLog = %v, want %v", i, step.reason, got, step.want)
+		}
+	}
+}
+
+func TestRefusalLogMaxReasons(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	rl := newRefusalLog(func() time.Time { return now })
+
+	for i := range refusalLogMaxReasons {
+		if !rl.shouldLog(fmt.Sprintf("host-%d", i)) {
+			t.Fatalf("host-%d: shouldLog = false, want true", i)
+		}
+	}
+
+	if rl.shouldLog("one-too-many") {
+		t.Error("shouldLog = true once full, want false")
+	}
+
+	now = now.Add(refusalLogInterval)
+
+	if !rl.shouldLog("one-too-many") {
+		t.Error("shouldLog = false after the interval, want true")
+	}
+
+	if len(rl.lastLogByReason) != 1 {
+		t.Errorf("%d reasons remembered, want 1", len(rl.lastLogByReason))
 	}
 }
