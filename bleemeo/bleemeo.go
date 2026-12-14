@@ -430,7 +430,7 @@ func (c *Connector) Run(ctx context.Context) error {
 		logger.V(2).Printf("Bleemeo connector stopping")
 	}()
 
-	for ctx.Err() == nil {
+	for subCtx.Err() == nil {
 		if c.AgentID() != "" && c.isInitialized() {
 			wg.Add(1)
 
@@ -439,7 +439,7 @@ func (c *Connector) Run(ctx context.Context) error {
 				defer wg.Done()
 				defer cancel()
 
-				mqttErr = c.mqttRestarter(ctx)
+				mqttErr = c.mqttRestarter(subCtx)
 			}()
 
 			break
@@ -986,11 +986,11 @@ func (c *Connector) AgentID() string {
 }
 
 // InventoryEnabled tells whether the account allows sending the software inventory, as the
-// last configuration read from Bleemeo says.
-func (c *Connector) InventoryEnabled() bool {
+// last configuration read from Bleemeo says. known is false while there is none yet.
+func (c *Connector) InventoryEnabled() (enabled bool, known bool) {
 	cfg, ok := c.cache.CurrentAccountConfig()
 
-	return ok && cfg.SendInventory
+	return ok && cfg.SendInventory, ok
 }
 
 func (c *Connector) AgentIsClusterLeader() bool {

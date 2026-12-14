@@ -50,13 +50,27 @@ type Runner interface {
 type Options struct {
 	// HostRootPath is where the host's root is mounted when Glouton runs in a container, "/"
 	// or empty otherwise.
-	HostRootPath   string
-	InContainer    bool
-	Runner         Runner
-	GloutonVersion string
+	HostRootPath string
+	InContainer  bool
+	// PrivilegedDirectory is where Glouton and the root job exchange the request and the output
+	// (see PrivilegedOutputFile): PrivilegedDirectory on a host the package installed the job
+	// on, whatever agent.state_directory says; empty to collect without it.
+	PrivilegedDirectory string
+	Runner              Runner
+	GloutonVersion      string
+	// Services returns the services discovered on the host, outside containers; nil to
+	// collect without them.
+	Services func() []DiscoveredService
+	// Containers returns the host's containers, for the images they use; nil to collect
+	// without them.
+	Containers ContainersFunc
 	// Now and KernelRelease default to the clock and the running kernel; tests replace them.
 	Now           func() time.Time
 	KernelRelease func() (string, error)
+
+	// previousServices are the services of the previous document, which the manager passes:
+	// a service whose owner cannot be told now keeps its entry.
+	previousServices []Service
 }
 
 type collector struct {
@@ -69,8 +83,8 @@ type collector struct {
 // An error is returned when the document would be wrong rather than partial: when the OS
 // cannot be told, when the installed packages cannot be listed, or when a command listing the
 // pending updates or their advisories ran and failed. The API reads a document without a
-// package, or without a pending update, as packages removed and updates applied: the caller
-// keeps its previous document instead.
+// package or a pending update as packages removed and updates applied: the caller keeps its
+// previous document instead. The services are not such a source: see collectServices.
 func Collect(ctx context.Context, options Options) (Document, error) {
 	if options.InContainer && (options.HostRootPath == "" || options.HostRootPath == "/") {
 		return Document{}, ErrNoHostRoot
@@ -119,6 +133,12 @@ func Collect(ctx context.Context, options Options) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
+
+	c.applyPrivileged(&doc)
+
+	c.collectServices(ctx, &doc)
+
+	c.collectContainerImages(ctx, &doc)
 
 	doc.Normalize()
 
@@ -190,6 +210,12 @@ func (c *collector) exists(path string) bool {
 	return err == nil
 }
 
+// ownersKnowable tells a host where the packages owning the services can be asked about:
+// Glouton on the host (dpkg and rpm are not run from its container) with dpkg or rpm.
+func (c *collector) ownersKnowable() bool {
+	return !c.options.InContainer && (c.exists(dpkgStatusPath) || c.isRPMHost())
+}
+
 // unavailable tells a command that could not run at all on this host: Glouton runs in a
 // container, or the host does not have the command. That never changes from a collection to
 // the next, unlike a command that ran and failed (a timeout, a locked database).
@@ -197,7 +223,7 @@ func unavailable(err error) bool {
 	return errors.Is(err, gloutonexec.ErrExecutionSkipped) || errors.Is(err, exec.ErrNotFound)
 }
 
-// fail lists a source that could not be read.
+// fail lists a source that could not be read, and asks for a retry when the failure may pass.
 func (c *collector) fail(doc *Document, source string, err error) {
 	message := err.Error()
 	if errors.Is(err, gloutonexec.ErrExecutionSkipped) {
@@ -205,4 +231,30 @@ func (c *collector) fail(doc *Document, source string, err error) {
 	}
 
 	doc.Collector.Errors = append(doc.Collector.Errors, CollectorError{Source: source, Message: message})
+
+	if retryable(source, err) {
+		doc.RetryWanted = true
+	}
+}
+
+// errPermanent marks a failure that every collection meets again, such as more images than the
+// document holds: collecting sooner would not help.
+var errPermanent = errors.New("permanent")
+
+// rootJobSources are the sources read from the root job's output: a new output changes the
+// signature, which brings a collection, so a failure there is not retried.
+var rootJobSources = map[string]bool{ //nolint:gochecknoglobals
+	sourcePrivileged:            true,
+	"needrestart":               true,
+	"needs-restarting-services": true,
+	"pro-status":                true,
+	"livepatch":                 true,
+	"kpatch":                    true,
+}
+
+// retryable tells a failure that may pass by the next collection: a timeout, a locked package
+// database, a container runtime that did not answer. Not a command the host does not have, nor
+// Glouton in a container, nor a failure every collection meets again.
+func retryable(source string, err error) bool {
+	return !unavailable(err) && !errors.Is(err, errPermanent) && !rootJobSources[source]
 }

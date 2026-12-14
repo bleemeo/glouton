@@ -1,0 +1,149 @@
+#!/bin/sh
+#
+# Collects, as root, the parts of the software inventory an ordinary user cannot read, for
+# Glouton to merge into the inventory it sends to Bleemeo: the services running outdated
+# libraries, the Ubuntu Pro state and the live kernel patching state. Everything else of the
+# inventory Glouton reads itself, unprivileged.
+#
+# Run by glouton-inventory-privileged.service: hourly by its timer, and after each package
+# transaction, started in the background by glouton-hook-package-modified so that the package
+# manager does not wait for it. Where systemd does not run, /etc/cron.hourly/glouton and the
+# hook run it directly. It takes no argument and reads no input: the commands it runs are
+# fixed, and none of them changes the host (needrestart runs in list-only mode). Runs started
+# at the same time wait for each other.
+#
+# It does nothing unless Glouton asked for the inventory: Glouton creates
+# /var/lib/glouton/inventory-privileged.wanted when both the account and the local
+# configuration (inventory.enable) allow it, and removes it, with the output, otherwise.
+# The directory is fixed, on both sides, whatever Glouton's agent.state_directory.
+#
+# Output: /var/lib/glouton/inventory-privileged.out, one section per source, each opened by
+# a line "==== source <name> exit <code>" followed by the command's standard output. Exit 127
+# means the command is not installed, 124 that it was stopped after 60 seconds. The commands
+# run as root; the file is written as glouton, the owner of /var/lib/glouton, through
+# chroot --userspec, so that root never writes into a directory glouton controls.
+
+# /snap/bin: canonical-livepatch is a snap, and cron's PATH does not have it.
+export PATH="$PATH:/usr/sbin:/sbin:/snap/bin"
+
+STATE_DIR=/var/lib/glouton
+
+# One run at a time: the service (from the timer or the package's hook) and the cron may start
+# together. The lock is taken before looking for the request, which Glouton may
+# have withdrawn during the wait. It is in /run, which glouton cannot write to; a host without
+# /run goes without it.
+if command -v flock > /dev/null 2>&1 && [ -d /run ]; then
+    exec 9> /run/glouton-inventory-privileged.lock
+    flock -w 300 9 || exit 0
+fi
+
+# Without the request, an output left behind goes too: one a run published just as Glouton
+# withdrew the request, or the temporary file of a run that was stopped. Removed as glouton, as
+# they are written.
+if [ ! -e "$STATE_DIR/inventory-privileged.wanted" ]; then
+    for leftover in "$STATE_DIR"/inventory-privileged.out*; do
+        if [ -e "$leftover" ]; then
+            chroot --userspec=glouton:glouton --groups=glouton / rm -f "$leftover"
+        fi
+    done
+    exit 0
+fi
+
+# Nothing to collect for a stopped Glouton, which does not withdraw its request when it stops.
+# Whatever user it runs as: an admin may run it as root.
+if [ -d /run/systemd/system ] && command -v systemctl > /dev/null 2>&1; then
+    systemctl is-active --quiet glouton.service || exit 0
+elif command -v pgrep > /dev/null 2>&1; then
+    pgrep -x glouton > /dev/null 2>&1 || exit 0
+fi
+
+# limited COMMAND [ARGUMENTS...] runs a command at a low priority, stopped after 60 seconds.
+limited() {
+    if command -v timeout > /dev/null 2>&1; then
+        LC_ALL=C timeout 60 nice -n 10 "$@"
+    else
+        LC_ALL=C nice -n 10 "$@"
+    fi
+}
+
+# run_source NAME COMMAND [ARGUMENTS...] writes the section of one source.
+run_source() {
+    name=$1
+    shift
+
+    if ! command -v "$1" > /dev/null 2>&1; then
+        printf '==== source %s exit 127\n' "$name"
+        return
+    fi
+
+    output=$(limited "$@" 2> /dev/null)
+    code=$?
+
+    printf '==== source %s exit %d\n' "$name" "$code"
+    if [ -n "$output" ]; then
+        printf '%s\n' "$output"
+    fi
+}
+
+# needs_restarting_services lists the services to restart on rpm hosts. dnf5 has it as a
+# command, with --cacheonly so that it does not refresh the repositories over the network;
+# dnf4 has it as a plugin when dnf-utils is installed, and as the needs-restarting command.
+needs_restarting_services() {
+    # dnf with the command answers, failure included: the needs-restarting command is the same
+    # plugin without --cacheonly, which would refresh the repositories when dnf's cache is
+    # empty. It is for dnf without the command (yum's needs-restarting), and gives exit 127
+    # when it is not installed either.
+    if command -v dnf > /dev/null 2>&1 && limited dnf -q needs-restarting --help > /dev/null 2>&1; then
+        run_source needs-restarting-services dnf -q --cacheonly needs-restarting -s
+    else
+        run_source needs-restarting-services needs-restarting -s
+    fi
+}
+
+collect() {
+    printf 'glouton-inventory-privileged 1\n'
+    printf 'generated_at %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+    # needrestart where installed (deb hosts, and rpm hosts from EPEL), needs-restarting on the
+    # other rpm hosts, even with dpkg installed alongside.
+    if command -v needrestart > /dev/null 2>&1 || ! command -v rpm > /dev/null 2>&1; then
+        # -b: batch output; -r l: list only, never restart a service.
+        run_source needrestart needrestart -b -r l
+    else
+        needs_restarting_services
+    fi
+
+    run_source pro-status pro status --format json
+    run_source livepatch canonical-livepatch status --format json
+    run_source kpatch kpatch list
+
+    printf '==== end\n'
+}
+
+# Written to a file of its own, then renamed: a reader never sees a partial output, and a run
+# never writes into another's. The request is looked for again before the rename: Glouton may
+# have withdrawn it, and removed the output, while the commands ran.
+# shellcheck disable=SC2016 # Expanded by the inner shell, from its arguments.
+if ! collect | chroot --userspec=glouton:glouton --groups=glouton / sh -c '
+    tmp=$(mktemp "$1/inventory-privileged.out.XXXXXX") || exit 1
+    # A run stopped while writing (by its timeout, or as the package is removed) leaves nothing.
+    trap '\''rm -f "$tmp"; exit 1'\'' HUP INT TERM
+    if cat > "$tmp" && chmod 0640 "$tmp"; then
+        if [ ! -e "$1/inventory-privileged.wanted" ]; then
+            rm -f "$tmp"
+            exit 0
+        fi
+        mv -f "$tmp" "$1/inventory-privileged.out" && exit 0
+    fi
+    rm -f "$tmp"
+    exit 1
+' sh "$STATE_DIR"; then
+    # The hook and the cron discard what is written to stderr: syslog keeps it, and systemd
+    # records the service as failed.
+    message="unable to write $STATE_DIR/inventory-privileged.out as glouton"
+    printf 'glouton-inventory-privileged: %s\n' "$message" >&2
+    if command -v logger > /dev/null 2>&1; then
+        logger -t glouton-inventory-privileged "$message"
+    fi
+    exit 1
+fi

@@ -22,8 +22,18 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bleemeo/glouton/logger"
+)
+
+const (
+	// refusalLogInterval is how often the same refusal is logged at the default level.
+	refusalLogInterval = time.Hour
+	// refusalLogMaxReasons bounds the number of refusal reasons remembered, since the
+	// reason contains the Host sent by the client.
+	refusalLogMaxReasons = 100
 )
 
 // browserGuard returns a middleware rejecting the requests a browser made on
@@ -35,15 +45,25 @@ import (
 //
 // Only browsers send Sec-Fetch-Site, and only browsers can be lured into
 // making such a request: requests without that header (Prometheus scrapers,
-// curl, Grafana...) are served as before. This is therefore not an
-// authentication: it doesn't protect a listener reachable from the network.
+// curl, Grafana...) are served, provided they use an allowed Host. This is
+// therefore not an authentication: it doesn't protect a listener reachable
+// from the network.
 func browserGuard(allowedHosts []string) func(http.Handler) http.Handler {
 	allowed := normalizeHosts(allowedHosts)
+	refusals := newRefusalLog(time.Now)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if reason, hint := denyBrowserRequest(r, allowed); reason != "" {
-				logger.V(1).Printf("API: refusing %s %s: %s", r.Method, r.URL.Path, reason)
+				if refusals.shouldLog(reason) {
+					logger.Printf(
+						"API: refusing %s %q from %s: %s. %s This refusal is logged at most once per hour.",
+						r.Method, r.URL.Path, r.RemoteAddr, reason, hint,
+					)
+				} else {
+					logger.V(1).Printf("API: refusing %s %q from %s: %s", r.Method, r.URL.Path, r.RemoteAddr, reason)
+				}
+
 				http.Error(w, "Glouton refused this request: "+reason+".\n"+hint, http.StatusForbidden)
 
 				return
@@ -57,28 +77,27 @@ func browserGuard(allowedHosts []string) func(http.Handler) http.Handler {
 // denyBrowserRequest returns why the request must be refused, together with a
 // hint at what to do about it, or two empty strings when it may proceed.
 func denyBrowserRequest(r *http.Request, allowedHosts []string) (reason string, hint string) {
-	site := r.Header.Get("Sec-Fetch-Site")
-	if site == "" {
-		// Not a browser, or a browser too old to tell us. Nothing to check
-		// here: the absence of CORS headers is what keeps a website from
-		// reading our answers on those browsers.
-		return "", ""
-	}
-
-	// The name the browser used must be one we know we answer to. Any other
+	// The name the client used must be one we know we answer to. Any other
 	// name points to us only because an attacker's DNS said so (DNS
 	// rebinding), and the browser then believes its own origin is us.
+	// Browsers send no Sec-Fetch-Site to a plain HTTP URL whose host is a name
+	// other than localhost, which is what a DNS rebinding page uses, so this
+	// is checked on every request.
 	if !isAllowedHost(r.Host, allowedHosts) {
 		return fmt.Sprintf("unexpected Host %q", r.Host),
-			"Only the browsers reaching Glouton by an IP address or by one of " +
+			"Only the clients reaching Glouton by an IP address or by one of " +
 				"web.listener.allowed_hosts are answered, because a website could otherwise " +
-				"point that name at Glouton and read what it serves. If you reach Glouton " +
-				"through a proxy, either make the proxy send the address Glouton listens on " +
-				"as the Host header, or add this name to web.listener.allowed_hosts."
+				"point that name at Glouton and read what it serves. " +
+				"If you reach Glouton through a proxy, either make the proxy send the address " +
+				"Glouton listens on as the Host header, or add this name to " +
+				"web.listener.allowed_hosts."
 	}
 
-	// The user typed the URL, or the page doing the request was served by us.
-	if site == "none" || site == "same-origin" {
+	site := r.Header.Get("Sec-Fetch-Site")
+
+	// Not a browser, the user typed the URL, or the page doing the request was
+	// served by us.
+	if site == "" || site == "none" || site == "same-origin" {
 		return "", ""
 	}
 
@@ -128,4 +147,49 @@ func isAllowedHost(host string, allowedHosts []string) bool {
 	}
 
 	return slices.Contains(allowedHosts, name)
+}
+
+// refusalLog tells which refusals to log at the default level: each reason
+// at most once per refusalLogInterval.
+type refusalLog struct {
+	now func() time.Time
+
+	l               sync.Mutex
+	lastLogByReason map[string]time.Time
+}
+
+func newRefusalLog(now func() time.Time) *refusalLog {
+	return &refusalLog{
+		now:             now,
+		lastLogByReason: make(map[string]time.Time),
+	}
+}
+
+// shouldLog reports whether a refusal for reason is to be logged at the
+// default level, and records it if so.
+func (rl *refusalLog) shouldLog(reason string) bool {
+	rl.l.Lock()
+	defer rl.l.Unlock()
+
+	now := rl.now()
+
+	if last, ok := rl.lastLogByReason[reason]; ok && now.Sub(last) < refusalLogInterval {
+		return false
+	}
+
+	if len(rl.lastLogByReason) >= refusalLogMaxReasons {
+		for r, last := range rl.lastLogByReason {
+			if now.Sub(last) >= refusalLogInterval {
+				delete(rl.lastLogByReason, r)
+			}
+		}
+
+		if len(rl.lastLogByReason) >= refusalLogMaxReasons {
+			return false
+		}
+	}
+
+	rl.lastLogByReason[reason] = now
+
+	return true
 }

@@ -16,9 +16,14 @@
 
 package obfuscation
 
-import "strings"
+import (
+	"strings"
 
-// ObfuscateEnv replaces in place the values of the keys that might be sensitive with '*****'.
+	"github.com/bleemeo/glouton/config"
+)
+
+// ObfuscateEnv replaces in place the values of the keys that might be sensitive with '*****',
+// and the credentials and secret query parameters of the other values that are URLs.
 func ObfuscateEnv(env []string) {
 	for i, e := range env {
 		parts := strings.SplitN(e, "=", 2)
@@ -27,8 +32,14 @@ func ObfuscateEnv(env []string) {
 		}
 
 		key, value := parts[0], parts[1]
-		if isSensitive(key) && value != "" {
-			env[i] = key + "=*****"
+		if value == "" {
+			continue
+		}
+
+		if isSensitive(key) {
+			env[i] = key + "=" + config.CensoredValue
+		} else {
+			env[i] = key + "=" + config.CensorURLSecrets(value)
 		}
 	}
 }

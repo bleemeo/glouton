@@ -17,9 +17,13 @@
 package agent
 
 import (
+	"context"
+	"os"
 	"runtime"
+	"time"
 
 	bleemeoTypes "github.com/bleemeo/glouton/bleemeo/types"
+	"github.com/bleemeo/glouton/facts"
 	"github.com/bleemeo/glouton/inventory"
 	"github.com/bleemeo/glouton/version"
 )
@@ -35,26 +39,93 @@ func (a *agent) setupInventory() bleemeoTypes.InventorySource {
 	if a.config.Inventory.Enable {
 		a.inventoryManager = inventory.NewManager(
 			inventory.Options{
-				HostRootPath:   a.hostRootPath,
-				InContainer:    a.config.Container.Type != "",
-				Runner:         a.commandRunner,
-				GloutonVersion: version.Version,
+				HostRootPath:        a.hostRootPath,
+				InContainer:         a.config.Container.Type != "",
+				PrivilegedDirectory: privilegedInventoryDirectory(),
+				Runner:              a.commandRunner,
+				GloutonVersion:      version.Version,
+				Services:            a.inventoryServices,
+				Containers:          a.inventoryContainers,
 			},
 			a.inventoryAllowed,
 		)
+	} else {
+		// The local opt-out: the root job stops, and what it collected goes.
+		a.stopPrivilegedInventory()
 	}
 
 	return inventorySource{enabled: a.config.Inventory.Enable, manager: a.inventoryManager}
 }
 
+// stopPrivilegedInventory removes the request for the inventory's root job, and its output: for
+// the local opt-out, and when Bleemeo, the only receiver of the inventory, is disabled. Also
+// without the job installed: an earlier version may have left them.
+func (a *agent) stopPrivilegedInventory() {
+	if runtime.GOOS != "linux" || a.config.Container.Type != "" {
+		return
+	}
+
+	inventory.RequestPrivileged(inventory.PrivilegedDirectory, false)
+}
+
+// privilegedInventoryDirectory is where Glouton and the inventory's root job exchange their
+// files, empty when the package did not install the job: there is then nothing to merge.
+func privilegedInventoryDirectory() string {
+	if _, err := os.Stat(inventory.PrivilegedJob); err != nil {
+		return ""
+	}
+
+	return inventory.PrivilegedDirectory
+}
+
 // inventoryAllowed tells whether the account allows the inventory: its commands are not run
-// otherwise.
-func (a *agent) inventoryAllowed() bool {
+// otherwise. known is false while the account's configuration is not known yet.
+func (a *agent) inventoryAllowed() (allowed bool, known bool) {
 	a.l.Lock()
 	connector := a.bleemeoConnector
 	a.l.Unlock()
 
-	return connector != nil && connector.InventoryEnabled()
+	if connector == nil {
+		return false, false
+	}
+
+	return connector.InventoryEnabled()
+}
+
+// inventoryServices returns the active services discovered outside containers, whose
+// executable a host package may own. A service with an executable is made inactive only when
+// that file is gone (uninstalled), not when it stops or fails its check.
+func (a *agent) inventoryServices() []inventory.DiscoveredService {
+	if a.discovery == nil {
+		return nil
+	}
+
+	services, _ := a.discovery.GetLatestDiscovery()
+	result := make([]inventory.DiscoveredService, 0, len(services))
+
+	for _, service := range services {
+		if !service.Active || service.ContainerID != "" || service.ExePath == "" {
+			continue
+		}
+
+		result = append(result, inventory.DiscoveredService{
+			Name:     service.Name,
+			Instance: service.Instance,
+			ExePath:  service.ExePath,
+		})
+	}
+
+	return result
+}
+
+// inventoryContainers returns the host's containers, running or stopped, except those the
+// configuration ignores, from the runtime's cache.
+func (a *agent) inventoryContainers(ctx context.Context) ([]facts.Container, error) {
+	if a.containerRuntime == nil {
+		return nil, nil
+	}
+
+	return a.containerRuntime.Containers(ctx, time.Hour, false)
 }
 
 // inventorySource is the inventory as the Bleemeo connector reads it. With inventory.enable

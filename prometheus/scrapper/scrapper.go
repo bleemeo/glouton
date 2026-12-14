@@ -38,9 +38,17 @@ import (
 	"github.com/prometheus/prometheus/model/textparse"
 )
 
-const defaultGatherTimeout = 10 * time.Second
+const (
+	defaultGatherTimeout = 10 * time.Second
+	// maxBodySize is the size of the largest response read from an exporter.
+	maxBodySize = 64 << 20
+)
 
-var errParseError = errors.New("text format parsing error: ")
+var (
+	errParseError    = errors.New("text format parsing error: ")
+	errBodyTooLarge  = errors.New("response body too large")
+	errTooManySeries = errors.New("too many series")
+)
 
 type TargetError struct {
 	// First 32kb of response
@@ -79,7 +87,11 @@ type Target struct {
 	BearerToken     string
 	ExtraLabels     map[string]string
 	ContainerLabels map[string]string
-	mockResponse    []byte
+	// MaxSeries is the number of series and metric families kept from one response, 0 for
+	// no limit. Above it, the scrape fails. maxBodySize does not bound what parsing makes of
+	// the response: each kept series costs a few hundred bytes, many times the size of its line.
+	MaxSeries    int
+	mockResponse []byte
 }
 
 func NewMock(content []byte, extraLabels map[string]string) *Target {
@@ -129,7 +141,7 @@ func (t *Target) GatherWithState(ctx context.Context, state registry.GatherState
 		return nil, fmt.Errorf("read from %s: %w", u.String(), err)
 	}
 
-	return parserReader(body, state.HintMetricFilter)
+	return parserReader(body, state.HintMetricFilter, t.MaxSeries)
 }
 
 func (t *Target) readAll(ctx context.Context) ([]byte, error) {
@@ -175,17 +187,24 @@ func (t *Target) readAll(ctx context.Context) ([]byte, error) {
 		}
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
 	if err != nil {
-		err = TargetError{
+		return body, TargetError{
 			ReadErr: err,
 		}
 	}
 
-	return body, err
+	if len(body) > maxBodySize {
+		return nil, TargetError{
+			ReadErr: fmt.Errorf("%w: more than %d bytes", errBodyTooLarge, maxBodySize),
+		}
+	}
+
+	return body, nil
 }
 
-func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.MetricFamily, error) {
+// parserReader parses data, keeping at most maxSeries series and metric families, 0 for no limit.
+func parserReader(data []byte, filter func(lbls labels.Labels) bool, maxSeries int) ([]*dto.MetricFamily, error) {
 	var (
 		et  textparse.Entry
 		err error
@@ -198,6 +217,7 @@ func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.Met
 
 	result := make([]*dto.MetricFamily, 0)
 	nameToIdx := make(map[string]int)
+	entries := 0
 
 	for {
 		et, err = p.Next()
@@ -248,6 +268,19 @@ func parserReader(data []byte, filter func(lbls labels.Labels) bool) ([]*dto.Met
 		}
 
 		idx, entryExists := nameToIdx[metricName]
+
+		if !entryExists {
+			entries++
+		}
+
+		if et == textparse.EntrySeries {
+			entries++
+		}
+
+		if maxSeries > 0 && entries > maxSeries {
+			return nil, fmt.Errorf("%w: more than %d series and metric families", errTooManySeries, maxSeries)
+		}
+
 		if !entryExists {
 			idx = len(result)
 			nameToIdx[metricName] = idx

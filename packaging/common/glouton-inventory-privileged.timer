@@ -1,0 +1,10 @@
+# Runs glouton-inventory-privileged hourly, also on hosts without a cron daemon. glouton.service
+# pulls it in and stops it with itself: it needs no enabling of its own.
+[Unit]
+Description=Glouton software inventory, the part that needs root
+PartOf=glouton.service
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min

@@ -47,6 +47,7 @@ import (
 	"github.com/containerd/containerd/v2/core/events"
 	"github.com/containerd/containerd/v2/pkg/namespaces"
 	"github.com/containerd/containerd/v2/pkg/oci"
+	"github.com/containerd/typeurl/v2"
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -1425,5 +1426,44 @@ func TestContainerdDiagnosticArchiveNetNamespace(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("containers in containerd.json = %v, want %v", got, want)
+	}
+}
+
+// rawAny is a container extension as containerd returns it.
+type rawAny struct {
+	typeURL string
+	value   []byte
+}
+
+func (a rawAny) GetTypeUrl() string { return a.typeURL } //nolint:staticcheck // The name typeurl.Any requires.
+func (a rawAny) GetValue() []byte   { return a.value }
+
+func TestCRIImageRef(t *testing.T) {
+	t.Parallel()
+
+	metadata := func(value string) map[string]typeurl.Any {
+		return map[string]typeurl.Any{
+			criMetadataExtension: rawAny{typeURL: "github.com/containerd/containerd/pkg/cri/store/container/Metadata", value: []byte(value)},
+		}
+	}
+
+	cases := map[string]struct {
+		extensions map[string]typeurl.Any
+		want       string
+	}{
+		"created through CRI": {
+			metadata(`{"Version":"v1","Metadata":{"ID":"abc","Name":"nginx","ImageRef":"sha256:0123abcd"}}`),
+			"sha256:0123abcd",
+		},
+		"not through CRI":     {nil, ""},
+		"unknown version":     {metadata(`{"Version":"v2","Metadata":{"ImageRef":"sha256:0123abcd"}}`), ""},
+		"not a digest":        {metadata(`{"Version":"v1","Metadata":{"ImageRef":"nginx:1.27"}}`), ""},
+		"unreadable metadata": {metadata(`not json`), ""},
+	}
+
+	for name, tc := range cases {
+		if got := criImageRef(tc.extensions); got != tc.want {
+			t.Errorf("%s: criImageRef() = %q, want %q", name, got, tc.want)
+		}
 	}
 }
