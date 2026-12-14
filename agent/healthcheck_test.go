@@ -17,8 +17,12 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/bleemeo/glouton/task"
 )
 
 func TestHealthCheckStuckMessage(t *testing.T) {
@@ -106,5 +110,52 @@ func TestRunHealthCheckBlocked(t *testing.T) {
 
 	if lastHealthCheck.Before(start) {
 		t.Errorf("lastHealthCheck = %v, want after %v", lastHealthCheck, start)
+	}
+}
+
+var errTaskFailed = errors.New("task failed")
+
+// TestRunHealthCheckMandatoryTaskCrashed checks that the agent stops with an
+// error when a mandatory task crashed.
+func TestRunHealthCheckMandatoryTaskCrashed(t *testing.T) {
+	registry := task.NewRegistry(t.Context())
+	defer registry.Close()
+
+	id, err := registry.AddTask(func(context.Context) error { return errTaskFailed }, "connector")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for {
+		if running, _ := registry.IsRunning(id); !running {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("task is still running")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	a := &agent{
+		taskRegistry: registry,
+		taskIDs:      map[string]int{"Bleemeo SAAS connector": id},
+		cancel:       cancel,
+	}
+
+	a.runHealthCheck(ctx)
+
+	if ctx.Err() == nil {
+		t.Error("the agent wasn't stopped")
+	}
+
+	if !errors.Is(a.stopErr, errMandatoryTaskCrashed) || !errors.Is(a.stopErr, errTaskFailed) {
+		t.Errorf("stopErr = %v, want %v wrapping %v", a.stopErr, errMandatoryTaskCrashed, errTaskFailed)
 	}
 }

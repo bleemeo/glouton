@@ -148,6 +148,8 @@ type agent struct {
 	stateDir     string
 	cancel       context.CancelFunc
 	context      context.Context //nolint:containedctx
+	// stopErr is the reason the agent stopped by itself. It's protected by l.
+	stopErr error
 
 	hostRootPath           string
 	commandRunner          *gloutonexec.Runner
@@ -457,8 +459,9 @@ func parseLogLevel(level string) (int, bool) {
 	}
 }
 
-// Run runs Glouton with the given configuration.
-func Run(ctx context.Context, reloadState ReloadState, loadedConfig LoadedConfig, signalChan chan os.Signal, firstRun bool) {
+// Run runs Glouton with the given configuration. It returns an error when the
+// agent stopped because of a failure.
+func Run(ctx context.Context, reloadState ReloadState, loadedConfig LoadedConfig, signalChan chan os.Signal, firstRun bool) error {
 	agent := &agent{reloadState: reloadState}
 
 	// The configuration is already loaded and valid at this point: any error
@@ -467,10 +470,10 @@ func Run(ctx context.Context, reloadState ReloadState, loadedConfig LoadedConfig
 	if !agent.init(ctx, loadedConfig, firstRun) {
 		os.Exit(1)
 
-		return
+		return nil
 	}
 
-	agent.run(ctx, signalChan)
+	return agent.run(ctx, signalChan)
 }
 
 // BleemeoAccountID returns the Account UUID of Bleemeo
@@ -705,7 +708,8 @@ func (a *agent) rebuildDynamicMetricAllowDenyList(services []discovery.Service) 
 }
 
 // Run will start the agent. It will terminate when sigquit/sigterm/sigint is received.
-func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:maintidx
+// It returns an error when the agent stopped because of a failure.
+func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) error { //nolint:maintidx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -771,7 +775,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 			logger.Printf("Not starting Glouton since installation for creation of a cloud image was requested and agent is still running on the same machine")
 			logger.Printf("If this is wrong and agent should run on this machine, remove %s file", a.config.Agent.CloudImageCreationFile)
 
-			return
+			return nil
 		}
 	}
 
@@ -870,7 +874,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 		logger.Printf("Unable to create the metrics registry: %v", err)
 		logger.Printf("The metrics registry is required for Glouton. Exiting.")
 
-		return
+		return fmt.Errorf("%w: %w", errStartupFailed, err)
 	}
 
 	a.store.SetNewMetricCallback(a.newMetricsCallback)
@@ -1182,7 +1186,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 		if err != nil {
 			logger.Printf("unable to start Bleemeo SAAS connector: %v", err)
 
-			return
+			return fmt.Errorf("%w: %w", errStartupFailed, err)
 		}
 
 		a.l.Lock()
@@ -1420,7 +1424,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	if err != nil {
 		logger.V(0).Printf("Unable to initialize system collector: %v", err)
 
-		return
+		return fmt.Errorf("%w: %w", errStartupFailed, err)
 	}
 
 	// When running on Kubernetes, the runtime can resolve pod labels for filesystem
@@ -1433,7 +1437,7 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	if err = discovery.AddDefaultInputs(a.commandRunner, a.gathererRegistry, conf, a.vethProvider, k8sResolver); err != nil {
 		logger.Printf("Unable to initialize system collector: %v", err)
 
-		return
+		return fmt.Errorf("%w: %w", errStartupFailed, err)
 	}
 
 	// Register inputs that are not associated to a service.
@@ -1525,6 +1529,11 @@ func (a *agent) run(ctx context.Context, sighupChan chan os.Signal) { //nolint:m
 	lateTasks.Wait()
 
 	logger.V(2).Printf("Agent stopped")
+
+	a.l.Lock()
+	defer a.l.Unlock()
+
+	return a.stopErr
 }
 
 // Registers inputs that are not associated to a service.
@@ -1894,6 +1903,11 @@ func (a *agent) runHealthCheck(ctx context.Context) {
 		if crashed, err := a.doesTaskCrashed(ctx, name); crashed && err != nil {
 			logger.Printf("Task %#v crashed: %v", name, err)
 			logger.Printf("Stopping the agent as task %#v is critical", name)
+
+			a.l.Lock()
+			a.stopErr = fmt.Errorf("%w: task %q crashed: %w", errMandatoryTaskCrashed, name, err)
+			a.l.Unlock()
+
 			a.cancel()
 		}
 	}
