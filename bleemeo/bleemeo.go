@@ -430,7 +430,7 @@ func (c *Connector) Run(ctx context.Context) error {
 		logger.V(2).Printf("Bleemeo connector stopping")
 	}()
 
-	for ctx.Err() == nil {
+	for subCtx.Err() == nil {
 		if c.AgentID() != "" && c.isInitialized() {
 			wg.Add(1)
 
@@ -439,7 +439,7 @@ func (c *Connector) Run(ctx context.Context) error {
 				defer wg.Done()
 				defer cancel()
 
-				mqttErr = c.mqttRestarter(ctx)
+				mqttErr = c.mqttRestarter(subCtx)
 			}()
 
 			break
