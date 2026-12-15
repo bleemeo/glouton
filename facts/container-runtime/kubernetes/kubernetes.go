@@ -465,7 +465,7 @@ func (k *Kubernetes) getCertificateExpiration(ctx context.Context, config *rest.
 	var err error
 
 	if config.TLSClientConfig.Insecure {
-		tlsConfig.InsecureSkipVerify = true
+		tlsConfig.InsecureSkipVerify = true //nolint:gosec // the kubeconfig asks to skip verification.
 	}
 
 	if caData == nil {

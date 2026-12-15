@@ -60,7 +60,7 @@ default:
 # actual change moves.
 .go-test:
   extends: [.go, .ui-placeholder]
-  image: docker.io/golangci/golangci-lint:v2.15.0
+  image: docker.io/golangci/golangci-lint:v2.16.0
   needs: []
   before_script:
     - !reference [.ui-placeholder, before_script]
@@ -127,7 +127,7 @@ test-race:
 lint:
   stage: check
   extends: [.go, .ui-placeholder, .go-heavy]
-  image: docker.io/golangci/golangci-lint:v2.15.0
+  image: docker.io/golangci/golangci-lint:v2.16.0
   needs: []
   variables:
     CACHE_NAME: lint-$GOOS
@@ -155,7 +155,7 @@ lint:
 dependency-scan:
   stage: check
   image:
-    name: aquasec/trivy:0.76.1
+    name: aquasec/trivy:0.77.0
     entrypoint: [""]
   needs: []
   variables:
@@ -179,7 +179,7 @@ dependency-scan:
 govulncheck:
   extends: [.go, .ui-placeholder, .go-heavy]
   stage: check
-  image: docker.io/golangci/golangci-lint:v2.15.0
+  image: docker.io/golangci/golangci-lint:v2.16.0
   needs: []
   variables:
     CACHE_NAME: govulncheck
@@ -208,7 +208,7 @@ build:
   stage: build
   extends: .go
   image:
-    name: docker.io/goreleaser/goreleaser:v2.20.3
+    name: docker.io/goreleaser/goreleaser:v2.20.6
     entrypoint: [""]
   needs: [webui]
   variables:
