@@ -2,7 +2,7 @@
 
 set -e
 
-LINTER_VERSION=v2.15.0
+LINTER_VERSION=v2.16.0
 
 USER_UID=$(id -u)
 
