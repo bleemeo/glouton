@@ -270,6 +270,11 @@ docker-image:
       - $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
     push: true
     cache: true
+    # BuildKit's attestations, in the image's index: its SBOM per
+    # platform and how it was built. They travel wherever the whole index
+    # is copied, and the forge shows the SBOM on the tag.
+    sbom: true
+    provenance: max
 
 # The wixl (GNOME msitools) image generate_installer.sh builds, for the
 # msi job: from the start of the pipeline, so that it is ready before the
